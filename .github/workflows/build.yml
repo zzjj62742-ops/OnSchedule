@@ -98,7 +98,12 @@ jobs:
                   f"{receivers}\n    </application>",
                   1,
               )
-          manifest = manifest.replace('android:label="tickflow"', 'android:label="轻滴清单"')
+          manifest = manifest.replace('android:label="tickflow"', 'android:label="@string/onschedule_name"')
+          assert 'android:label="@string/onschedule_name"' in manifest
+          for folder, label in [("values", "OnSchedule"), ("values-zh", "如期清单")]:
+              target = manifest_path.parent / "res" / folder / "brand.xml"
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_text(f'<resources><string name="onschedule_name">{label}</string></resources>', encoding="utf-8")
           manifest_path.write_text(manifest, encoding="utf-8")
 
           # 3. Patch android/app/build.gradle for coreLibraryDesugaring, signing & disable R8 shrinking crashes
@@ -229,7 +234,7 @@ jobs:
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: TickFlow-Android-APK
+          name: OnSchedule-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-windows:
@@ -253,6 +258,12 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue test\widget_test.dart
           Copy-Item -Force assets\app_icon.ico windows\runner\resources\app_icon.ico
 
+          # Keep ProductName and CompanyName stable for path_provider settings.
+          $rc = 'windows/runner/Runner.rc'
+          (Get-Content $rc -Raw).Replace('"FileDescription", "tickflow"', '"FileDescription", "OnSchedule"').Replace('"tickflow.exe"', '"OnSchedule.exe"') | Set-Content $rc -Encoding utf8
+          $main = 'windows/runner/main.cpp'
+          (Get-Content $main -Raw).Replace('L"tickflow"', 'L"OnSchedule"') | Set-Content $main -Encoding utf8
+
       - name: Ensure C++ ATL for flutter_secure_storage
         shell: pwsh
         run: |
@@ -272,13 +283,15 @@ jobs:
 
       - name: Package Windows ZIP
         shell: pwsh
-        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "TickFlow-Windows-x64.zip" -Force
+        run: |
+          Rename-Item -LiteralPath "build/windows/x64/runner/Release/tickflow.exe" -NewName "OnSchedule.exe"
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "OnSchedule-Windows-x64.zip" -Force
 
       - name: Upload Windows ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: TickFlow-Windows-x64
-          path: TickFlow-Windows-x64.zip
+          name: OnSchedule-Windows-x64
+          path: OnSchedule-Windows-x64.zip
 
   release:
     name: Publish GitHub Release
@@ -289,13 +302,13 @@ jobs:
       - name: Download Android APK
         uses: actions/download-artifact@v4
         with:
-          name: TickFlow-Android-APK
+          name: OnSchedule-Android-APK
           path: dist
 
       - name: Download Windows ZIP
         uses: actions/download-artifact@v4
         with:
-          name: TickFlow-Windows-x64
+          name: OnSchedule-Windows-x64
           path: dist
 
       - name: Upload assets to GitHub Release
@@ -303,10 +316,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          mv dist/app-release.apk "dist/TickFlow-Android-${TAG_NAME}.apk"
-          mv dist/TickFlow-Windows-x64.zip "dist/TickFlow-Windows-x64-${TAG_NAME}.zip"
+          mv dist/app-release.apk "dist/OnSchedule-Android-${TAG_NAME}.apk"
+          mv dist/OnSchedule-Windows-x64.zip "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip"
           if gh release view "${TAG_NAME}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" "dist/TickFlow-Android-${TAG_NAME}.apk" "dist/TickFlow-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --clobber
+            gh release upload "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --clobber
           else
-            gh release create "${TAG_NAME}" "dist/TickFlow-Android-${TAG_NAME}.apk" "dist/TickFlow-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --title "${TAG_NAME}" --generate-notes
+            gh release create "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --title "${TAG_NAME}" --generate-notes
           fi

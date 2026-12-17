@@ -127,11 +127,11 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     try {
       final jsonStr = await widget.controller.exportBackupJson();
       final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
-      final fileName = 'tickflow_backup_$stamp.json';
+      final fileName = 'OnSchedule_backup_$stamp.json';
       final bytes = Uint8List.fromList(utf8.encode(jsonStr));
 
       final outputPath = await FilePicker.platform.saveFile(
-        dialogTitle: '导出轻滴清单本地备份',
+        dialogTitle: '导出如期清单本地备份',
         fileName: fileName,
         type: FileType.custom,
         allowedExtensions: const ['json'],
@@ -159,7 +159,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   Future<void> _importBackup() async {
     try {
       final picked = await FilePicker.platform.pickFiles(
-        dialogTitle: '选择轻滴清单备份文件 (.json)',
+        dialogTitle: '选择如期清单备份文件 (.json)',
         type: FileType.custom,
         allowedExtensions: const ['json'],
         withData: true,
@@ -312,7 +312,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('开机自动启动'),
-                  subtitle: const Text('登录 Windows 时自动启动轻滴清单'),
+                  subtitle: const Text('登录 Windows 时自动启动如期清单'),
                   value: _autoStart,
                   onChanged: (v) async {
                     setState(() => _autoStart = v);

@@ -815,7 +815,7 @@ class AppController extends ChangeNotifier {
     final subtasks = await _db.getAllSubtasks();
     final attachments = await _db.getAllAttachments();
     final payload = {
-      'app': 'TickFlow',
+      'app': 'OnSchedule',
       'version': 1,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'lists': lists.map((e) => e.toJson()).toList(),

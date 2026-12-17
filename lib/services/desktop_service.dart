@@ -115,7 +115,7 @@ class DesktopService with WindowListener, TrayListener {
       size: Size(1120, 740),
       minimumSize: Size(680, 500),
       center: true,
-      title: '轻滴清单',
+      title: '如期清单 · OnSchedule',
       titleBarStyle: TitleBarStyle.normal,
     );
 
@@ -139,11 +139,11 @@ class DesktopService with WindowListener, TrayListener {
 
     try {
       await trayManager.setIcon('assets/app_icon.ico');
-      await trayManager.setToolTip('轻滴清单');
+      await trayManager.setToolTip('如期清单 · OnSchedule');
       await trayManager.setContextMenu(
         Menu(
           items: [
-            MenuItem(key: 'show', label: '打开轻滴清单'),
+            MenuItem(key: 'show', label: '打开如期清单'),
             MenuItem(key: 'sync', label: '立即同步（坚果云）'),
             MenuItem.separator(),
             MenuItem(key: 'exit', label: '退出程序'),

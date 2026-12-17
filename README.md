@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="assets/app_icon.png" alt="轻滴清单 TickFlow" width="84" />
-  <h1>轻滴清单 (TickFlow)</h1>
+  <img src="assets/app_icon.png" alt="如期清单 OnSchedule" width="84" />
+  <h1>如期清单 (OnSchedule)</h1>
   <p>一款极简、轻量、支持 <b>Windows + Android 双端互通</b> 的跨平台待办清单软件</p>
   <p>本地优先（SQLite 离线可用） · 坚果云 / WebDAV 自动双向同步 · 图片与文件附件</p>
 
@@ -60,10 +60,10 @@
 ## 配置坚果云 WebDAV 双端同步
 
 1. 登录 [坚果云网页版](https://www.jianguoyun.com/)，进入右上角 **账户信息 → 安全选项 → 第三方应用管理**。
-2. 点击 **添加应用**（名称填 `TickFlow`），生成一串**应用密码**（注意：不是坚果云登录密码）。
-3. 打开轻滴清单（Windows / Android），点击左下角 **齿轮设置图标**，填写：
+2. 点击 **添加应用**（名称填 `OnSchedule`），生成一串**应用密码**（注意：不是坚果云登录密码）。
+3. 打开如期清单（Windows / Android），点击左下角 **齿轮设置图标**，填写：
    - **WebDAV 服务器地址**：`https://dav.jianguoyun.com/dav/`（默认已填）
-   - **同步文件夹名**：`TickFlow`（双端保持一致即可）
+   - **同步文件夹名**：默认沿用 `TickFlow`，升级时请保留原来的文件夹名，两端保持一致。
    - **坚果云账号**：你的坚果云登录邮箱
    - **WebDAV 应用密码**：刚才生成的第三方应用密码
 4. 点击 **测试连接 → 保存并立即同步**，即可开启双端自动同步。
@@ -73,8 +73,8 @@
 ## 获取安装包 / 自行构建
 
 1. 前往仓库右侧 **[Releases](../../releases)** 页面，直接下载最新版本的安装包（推荐，永久保存）：
-   - **`TickFlow-Windows-x64-*.zip`**：解压后直接运行 `tickflow.exe`。
-   - **`TickFlow-Android-*.apk`**：传至安卓手机直接安装（已配置固定签名，新版可直接覆盖升级）。
+   - **`OnSchedule-Windows-x64-*.zip`**：解压后直接运行 `OnSchedule.exe`。
+   - **`OnSchedule-Android-*.apk`**：传至安卓手机直接安装（已配置固定签名，新版可直接覆盖升级）。
 2. 也可在仓库顶部的 **Actions** 页面查看最新一次绿色构建记录，在底部的 **Artifacts** 中下载临时构建产物。
 
 如需本地开发运行（需 Flutter `3.27.x`）：

@@ -673,9 +673,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   Icon(Icons.check_circle, color: cs.primary, size: 26),
                   const SizedBox(width: 8),
-                  const Text(
-                    '轻滴清单',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('如期清单',
+                          style: TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold)),
+                      Text('OnSchedule',
+                          style: TextStyle(fontSize: 12, letterSpacing: 0.5)),
+                    ],
                   ),
                   if (!inDrawer) ...[
                     const Spacer(),

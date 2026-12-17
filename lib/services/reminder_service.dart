@@ -80,7 +80,7 @@ class ReminderService {
       const androidDetails = AndroidNotificationDetails(
         'tickflow_reminders',
         '任务提醒',
-        channelDescription: '轻滴清单的任务到期提醒通知',
+        channelDescription: '如期清单的任务到期提醒通知',
         importance: Importance.max,
         priority: Priority.high,
       );
@@ -131,7 +131,7 @@ class ReminderService {
         .replaceAll('"', '&quot;')
         .replaceAll("'", '&apos;');
 
-    final safeTitle = xmlEscape(title.trim().isEmpty ? '轻滴清单提醒' : title.trim());
+    final safeTitle = xmlEscape(title.trim().isEmpty ? '如期清单提醒' : title.trim());
     final safeBody =
         xmlEscape(body.trim().isEmpty ? '您有一条待办任务到期提醒' : body.trim());
     final toastXml =

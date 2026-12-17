@@ -16,17 +16,17 @@ Future<void> main() async {
     exit(0);
   }
   await DesktopService.instance.initWindow();
-  runApp(const TickFlowApp());
+  runApp(const OnScheduleApp());
 }
 
-class TickFlowApp extends StatefulWidget {
-  const TickFlowApp({super.key});
+class OnScheduleApp extends StatefulWidget {
+  const OnScheduleApp({super.key});
 
   @override
-  State<TickFlowApp> createState() => _TickFlowAppState();
+  State<OnScheduleApp> createState() => _OnScheduleAppState();
 }
 
-class _TickFlowAppState extends State<TickFlowApp> {
+class _OnScheduleAppState extends State<OnScheduleApp> {
   late final _controller = AppController(
       onCompleted: () => _playDing(_ding), onFinish: () => _playDing(_finish));
   late final Future<AudioPool?> _finish = _loadDing("finish.wav");
@@ -71,7 +71,7 @@ class _TickFlowAppState extends State<TickFlowApp> {
     const seed = Color(0xFF4772FA);
 
     return MaterialApp(
-      title: '轻滴清单',
+      title: '如期清单 · OnSchedule',
       debugShowCheckedModeBanner: false,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [

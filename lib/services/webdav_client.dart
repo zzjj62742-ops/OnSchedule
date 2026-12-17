@@ -44,7 +44,7 @@ class WebDavClient {
     final token = base64Encode(utf8.encode('$username:$password'));
     return {
       'Authorization': 'Basic $token',
-      'User-Agent': 'TickFlow/1.0',
+      'User-Agent': 'OnSchedule/3.0.1',
     };
   }
 
