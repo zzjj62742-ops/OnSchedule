@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -27,7 +28,8 @@ class ReminderService {
 
     if (Platform.isAndroid) {
       try {
-        const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+        const androidInit =
+            AndroidInitializationSettings('@mipmap/ic_launcher');
         const initSettings = InitializationSettings(android: androidInit);
         await _plugin.initialize(initSettings);
 
@@ -70,7 +72,12 @@ class ReminderService {
 
   Future<void> scheduleForTask(TaskItem task) async {
     await cancelForTask(task.id);
-    if (task.isCompleted || task.isTrashed || task.isDeleted || task.reminderAt == null) return;
+    if (task.isCompleted ||
+        task.isTrashed ||
+        task.isDeleted ||
+        task.reminderAt == null) {
+      return;
+    }
 
     final localTime = task.reminderAt!.toLocal();
     if (localTime.isBefore(DateTime.now())) return;
@@ -109,9 +116,38 @@ class ReminderService {
     }
   }
 
+  DateTime? _focusEnd;
+  String _focusMessage = '';
+  static const _focusId = 0x7fffffff;
+  Future<void> scheduleFocus(DateTime? end, String message) async {
+    if (!Platform.isAndroid || !_initialized) return;
+    _focusEnd = end;
+    _focusMessage = message;
+    try {
+      await _plugin.cancel(_focusId);
+      if (end == null || _focusEnd != end || !end.isAfter(DateTime.now())) {
+        return;
+      }
+      await _plugin.zonedSchedule(
+          _focusId,
+          '如期清单 · 番茄钟',
+          message,
+          tz.TZDateTime.from(end, tz.local),
+          const NotificationDetails(
+              android: AndroidNotificationDetails('focus_timer', '番茄钟',
+                  importance: Importance.high, priority: Priority.high)),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime);
+    } catch (e) {
+      debugPrint('番茄钟通知未能设置：$e');
+    }
+  }
+
   Future<void> rescheduleAll(List<TaskItem> tasks) async {
     if (!Platform.isAndroid || !_initialized) return;
     await _plugin.cancelAll();
+    if (_focusEnd != null) await scheduleFocus(_focusEnd, _focusMessage);
     for (final task in tasks) {
       if (!task.isCompleted &&
           !task.isTrashed &&
@@ -168,7 +204,10 @@ $notifier.Show($toast)
     _desktopTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       final now = DateTime.now();
       for (final task in getTasks()) {
-        if (task.isCompleted || task.isTrashed || task.isDeleted || task.reminderAt == null) {
+        if (task.isCompleted ||
+            task.isTrashed ||
+            task.isDeleted ||
+            task.reminderAt == null) {
           continue;
         }
         final target = task.reminderAt!.toLocal();

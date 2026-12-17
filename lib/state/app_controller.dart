@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,10 +12,12 @@ import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
 import '../services/attachment_service.dart';
+import '../services/backup.dart';
 import '../services/database_service.dart';
 import '../services/reminder_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
+import '../services/sync_history.dart';
 
 enum TaskSort {
   smart('智能排序'),
@@ -27,6 +31,12 @@ enum TaskSort {
 enum SmartFilter { all, today, next7Days, calendar, completed, trash }
 
 class AppController extends ChangeNotifier {
+  final theme = ValueNotifier(ThemeMode.system);
+  void setTheme(ThemeMode mode) {
+    theme.value = mode;
+    _prefs?.setString('theme', mode.name);
+  }
+
   final _uuid = const Uuid();
   final DatabaseService _db;
   final VoidCallback? onCompleted, onFinish;
@@ -76,6 +86,7 @@ class AppController extends ChangeNotifier {
   String _searchQuery = '';
 
   WebDavConfig _webDavConfig = const WebDavConfig();
+  bool _restoring = false;
   bool _isSyncing = false;
   bool _lastSyncFailed = false;
   String? _syncStatusMessage;
@@ -93,6 +104,20 @@ class AppController extends ChangeNotifier {
   String get searchQuery => _searchQuery;
   WebDavConfig get webDavConfig => _webDavConfig;
   bool get isSyncing => _isSyncing;
+  SyncHistory? get history =>
+      _prefs == null ? null : SyncHistory(_prefs!, _webDavConfig);
+  bool get waitingForNetwork => _syncStatusMessage?.startsWith('等待联网') ?? false;
+  Future<void> restoreVersion(TaskItem task) async {
+    await createTask(
+        title: '恢复 · ${task.title}',
+        notes: task.notes,
+        priority: task.priority,
+        dueDate: task.dueDate,
+        repeatRule: task.repeatRule,
+        reminderAt: task.reminderAt,
+        listId: getListById(task.listId)?.id ?? TaskList.inboxId);
+  }
+
   bool get lastSyncFailed => _lastSyncFailed;
   String? get syncStatusMessage => _syncStatusMessage;
   bool get isLoading => _isLoading;
@@ -155,6 +180,25 @@ class AppController extends ChangeNotifier {
     return _tasks
         .where((t) => !_finished(t) && !t.isTrashed && t.listId == listId)
         .length;
+  }
+
+  List<TaskItem> get widgetTasks => _filterTasks(
+      smart: SmartFilter.all, listId: null, query: '', sort: TaskSort.smart);
+
+  Future<void> _refreshWidget() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final rows = widgetTasks
+          .take(4)
+          .map((t) => t.title.replaceAll('\n', ' '))
+          .toList();
+      await const MethodChannel('onschedule/widget')
+          .invokeMethod<void>('refresh', rows);
+    } on PlatformException catch (e) {
+      debugPrint('Widget: $e');
+    } on MissingPluginException {
+      debugPrint('Widget unavailable');
+    }
   }
 
   List<TaskItem> get visibleTasks {
@@ -265,6 +309,10 @@ class AppController extends ChangeNotifier {
     try {
       await ReminderService.instance.init();
       _prefs = await SharedPreferences.getInstance();
+      theme.value = ThemeMode.values
+              .where((m) => m.name == _prefs?.getString('theme'))
+              .firstOrNull ??
+          ThemeMode.system;
     } catch (_) {}
     try {
       _webDavConfig = await SettingsService.instance.loadWebDavConfig();
@@ -303,6 +351,7 @@ class AppController extends ChangeNotifier {
   Future<void> _reloadFromDb({bool rescheduleReminders = false}) async {
     _lists = await _db.getAllLists();
     _tasks = await _db.getAllTasks();
+    unawaited(_refreshWidget());
     _subtasks = await _db.getAllSubtasks();
     _attachments = await _db.getAllAttachments();
     if (rescheduleReminders) {
@@ -805,7 +854,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<SyncResult> syncNow({bool silent = false}) async {
-    if (_isSyncing) {
+    if (_isSyncing || _restoring) {
       return SyncResult(
         success: false,
         message: '正在同步中，请稍候…',
@@ -818,20 +867,27 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
 
-    final result = await SyncService.instance.syncNow(_webDavConfig);
-    if (result.success) {
-      _lastSyncFailed = false;
-      _webDavConfig = _webDavConfig.copyWith(lastSyncAt: result.syncedAt);
-      if (result.dataChanged) {
-        await _reloadFromDb(rescheduleReminders: true);
+    final journal = history;
+    try {
+      final result = await SyncService.instance.syncNow(_webDavConfig);
+      try {
+        await journal?.log(result.message);
+      } catch (e) {
+        debugPrint('Sync history: $e');
       }
-    } else {
-      _lastSyncFailed = true;
+      if (result.success) {
+        _lastSyncFailed = false;
+        _webDavConfig = _webDavConfig.copyWith(lastSyncAt: result.syncedAt);
+      } else {
+        _lastSyncFailed = true;
+      }
+      if (result.dataChanged) await _reloadFromDb(rescheduleReminders: true);
+      _syncStatusMessage = result.message;
+      return result;
+    } finally {
+      _isSyncing = false;
+      notifyListeners();
     }
-    _isSyncing = false;
-    _syncStatusMessage = result.message;
-    notifyListeners();
-    return result;
   }
 
   // ---------- Local JSON Backup / Restore ----------
@@ -853,58 +909,42 @@ class AppController extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
-  Future<String> importBackupJson(String jsonStr) async {
-    final decoded = jsonDecode(jsonStr);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('备份文件格式无效');
+  Future<String> importBackup(Backup backup) async {
+    if (_isSyncing || _restoring) throw StateError('正在同步或恢复，请稍后重试');
+    _restoring = true;
+    try {
+      final data = jsonDecode(backup.json);
+      final now = DateTime.now().toUtc();
+      final lists = [
+        for (final row in data['lists'])
+          TaskList.fromJson(row).copyWith(isDeleted: false, updatedAt: now)
+      ];
+      final tasks = [
+        for (final row in data['tasks'])
+          TaskItem.fromJson(row).copyWith(isDeleted: false, updatedAt: now)
+      ];
+      final subs = [
+        for (final row in data['subtasks'] ?? [])
+          SubtaskItem.fromJson(row).copyWith(isDeleted: false, updatedAt: now)
+      ];
+      final attachments = Backup.attachments(data)
+          .map((a) => a.copyWith(isDeleted: false, updatedAt: now))
+          .toList();
+      await backup.restore(
+          AttachmentService.instance.getLocalFile,
+          () => _db.applySyncedData(
+              lists: lists,
+              tasks: tasks,
+              subtasks: subs,
+              attachments: attachments));
+      await _reloadFromDb(rescheduleReminders: true);
+      notifyListeners();
+      _scheduleAutoSync();
+      final n = tasks.length, m = backup.files.length;
+      return '已恢复 $n 条任务和 $m 个附件文件';
+    } finally {
+      _restoring = false;
     }
-    final rawLists = decoded['lists'];
-    final rawTasks = decoded['tasks'];
-    if (rawLists is! List || rawTasks is! List) {
-      throw const FormatException('备份文件缺少清单或任务数据');
-    }
-    final rawSubtasks = decoded['subtasks'] is List
-        ? decoded['subtasks'] as List
-        : const <dynamic>[];
-    final rawAttachments = decoded['attachments'] is List
-        ? decoded['attachments'] as List
-        : const <dynamic>[];
-
-    final now = DateTime.now().toUtc();
-    var listCount = 0;
-    for (final item in rawLists) {
-      if (item is Map<String, dynamic>) {
-        final l = TaskList.fromJson(item);
-        await _db.upsertList(l.copyWith(isDeleted: false, updatedAt: now));
-        listCount++;
-      }
-    }
-    var taskCount = 0;
-    for (final item in rawTasks) {
-      if (item is Map<String, dynamic>) {
-        final t = TaskItem.fromJson(item);
-        await _db.upsertTask(t.copyWith(isDeleted: false, updatedAt: now));
-        taskCount++;
-      }
-    }
-    for (final item in rawSubtasks) {
-      if (item is Map<String, dynamic>) {
-        final s = SubtaskItem.fromJson(item);
-        await _db.upsertSubtask(s.copyWith(isDeleted: false, updatedAt: now));
-      }
-    }
-    for (final item in rawAttachments) {
-      if (item is Map<String, dynamic>) {
-        final a = AttachmentItem.fromJson(item);
-        await _db
-            .upsertAttachment(a.copyWith(isDeleted: false, updatedAt: now));
-      }
-    }
-
-    await _reloadFromDb(rescheduleReminders: true);
-    notifyListeners();
-    _scheduleAutoSync();
-    return '已成功恢复 $listCount 个清单、$taskCount 条任务';
   }
 
   @override
@@ -919,6 +959,7 @@ class AppController extends ChangeNotifier {
     _autoSyncDebounce?.cancel();
     _periodicSyncTimer?.cancel();
     ReminderService.instance.dispose();
+    theme.dispose();
     super.dispose();
   }
 }

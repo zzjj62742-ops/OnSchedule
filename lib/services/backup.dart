@@ -1,0 +1,138 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import '../models/attachment_item.dart';
+
+typedef FileLookup = Future<File> Function(String name);
+
+class Backup {
+  final String json;
+  final Map<String, List<int>> files;
+  final int count;
+  Backup(this.json, this.files, this.count);
+
+  static List<AttachmentItem> attachments(Map<String, dynamic> data) {
+    if (data['lists'] is! List ||
+        data['tasks'] is! List ||
+        (data['app'] != null && data['app'] != 'OnSchedule')) {
+      throw const FormatException('无效的如期清单备份');
+    }
+    final names = <String>{};
+    return [
+      for (final row in (data['attachments'] ?? []) as List)
+        () {
+          final item = AttachmentItem.fromJson(row);
+          final name = item.remoteName;
+          if (!RegExp(r'^[a-zA-Z0-9_-]+(?:\.[^\\/:*?"<>|\x00-\x1f]+)?$')
+                  .hasMatch(name) ||
+              name.endsWith('.') ||
+              name.endsWith(' ') ||
+              !names.add(name.toLowerCase())) {
+            throw const FormatException('附件名无效或重复');
+          }
+          return item;
+        }()
+    ];
+  }
+
+  static const limit = 128 * 1024 * 1024;
+  static Future<Uint8List> pack(String json, FileLookup lookup) async {
+    final archive = Archive();
+    var total = 0;
+    void add(String path, List<int> bytes) {
+      total += bytes.length;
+      if (total > limit) throw const FormatException('备份内容超过 128 MiB');
+      archive.addFile(ArchiveFile(path, bytes.length, bytes));
+    }
+
+    add('data.json', utf8.encode(json));
+    final hashes = <String, String>{};
+    for (final item in attachments(jsonDecode(json))) {
+      final name = item.remoteName;
+      final file = await lookup(name);
+      if (!await file.exists() || await file.length() != item.fileSize) {
+        throw FormatException('附件缺失或大小不符，请先同步：${item.fileName}');
+      }
+      if (total + item.fileSize > limit) {
+        throw const FormatException('备份内容超过 128 MiB');
+      }
+      final bytes = await file.readAsBytes();
+      hashes[name] = sha256.convert(bytes).toString();
+      add('attachments/$name', bytes);
+    }
+    add('manifest.json',
+        utf8.encode(jsonEncode({'version': 1, 'sha256': hashes})));
+    return Uint8List.fromList(ZipEncoder().encode(archive)!);
+  }
+
+  static Backup read(Uint8List bytes, {required bool zipped}) {
+    final files = <String, List<int>>{};
+    Archive? zip;
+    if (zipped) {
+      zip = ZipDecoder().decodeBytes(bytes);
+      var total = 0;
+      final names = <String>{};
+      for (final entry in zip) {
+        total += entry.size;
+        if (entry.size < 0 || total > limit || !names.add(entry.name)) {
+          throw const FormatException('备份过大或包含重复文件');
+        }
+      }
+    }
+    List<int> extract(String name) {
+      final file = zip!.findFile(name);
+      if (file == null || !file.isFile) throw FormatException('备份缺少 $name');
+      final content = file.content as List<int>;
+      if (content.length != file.size || getCrc32(content) != file.crc32) {
+        throw FormatException('文件损坏：$name');
+      }
+      return content;
+    }
+
+    final json = utf8.decode(zipped ? extract('data.json') : bytes);
+    final data = jsonDecode(json) as Map<String, dynamic>;
+    final items = attachments(data);
+    if (zipped) {
+      final manifest = jsonDecode(utf8.decode(extract('manifest.json')));
+      if (manifest['version'] != 1) throw const FormatException('不支持此备份版本');
+      for (final item in items) {
+        final name = item.remoteName;
+        final raw = extract('attachments/$name');
+        if (raw.length != item.fileSize ||
+            sha256.convert(raw).toString() != manifest['sha256'][name]) {
+          throw FormatException('附件校验失败：${item.fileName}');
+        }
+        files[name] = raw;
+      }
+    }
+    return Backup(json, files, (data['tasks'] as List).length);
+  }
+
+  Future<void> restore(
+      FileLookup lookup, Future<void> Function() commit) async {
+    final created = <File>[];
+    try {
+      for (final entry in files.entries) {
+        final file = await lookup(entry.key);
+        if (await file.exists()) {
+          if (sha256.convert(await file.readAsBytes()) !=
+              sha256.convert(entry.value)) {
+            throw FormatException('本地已有不同内容的同名附件：${entry.key}');
+          }
+          continue;
+        }
+        await file.create(exclusive: true);
+        created.add(file);
+        await file.writeAsBytes(entry.value, flush: true);
+      }
+      await commit();
+    } catch (_) {
+      for (final file in created) {
+        if (await file.exists()) await file.delete();
+      }
+      rethrow;
+    }
+  }
+}

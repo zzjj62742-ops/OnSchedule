@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:async';
+import 'sync_history.dart';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -56,7 +59,8 @@ class SyncService {
     for (final item in remote) {
       final id = getId(item);
       final existing = map[id];
-      if (existing == null || getUpdatedAt(item).isAfter(getUpdatedAt(existing))) {
+      if (existing == null ||
+          getUpdatedAt(item).isAfter(getUpdatedAt(existing))) {
         map[id] = item;
       }
     }
@@ -114,8 +118,10 @@ class SyncService {
       final attachmentsFolder = '$folder/attachments';
       final dataFile = '$folder/sync_data.json';
       final folderCacheKey = '${config.serverUrl}|${config.username}|$folder';
-      final scope =
-          sha256.convert(utf8.encode(folderCacheKey)).toString().substring(0, 16);
+      final scope = sha256
+          .convert(utf8.encode(folderCacheKey))
+          .toString()
+          .substring(0, 16);
       final syncedAttachmentsKey = '${_kSyncedAttachmentsKey}_$scope';
       final cleanedDeletedAttachmentsKey =
           '${_kCleanedDeletedAttachmentsKey}_$scope';
@@ -144,6 +150,7 @@ class SyncService {
       );
 
       final prefs = await SharedPreferences.getInstance();
+      final history = SyncHistory(prefs, config);
       final knownRemoteAttachments =
           (prefs.getStringList(syncedAttachmentsKey) ?? []).toSet();
       final cleanedDeletedAttachments =
@@ -181,6 +188,7 @@ class SyncService {
       );
 
       if (downloadRes.notModified && canUse304FastPath) {
+        if (!history.hasCheckpoint) await history.checkpoint(localTasks);
         final now = DateTime.now();
         await SettingsService.instance.updateLastSyncAt(now);
         return SyncResult(
@@ -232,6 +240,7 @@ class SyncService {
         getId: (e) => e.id,
         getUpdatedAt: (e) => e.updatedAt,
       );
+      final conflicts = await history.preserve(localTasks, remoteTasks);
       final mergedTasks = mergeByUpdatedAt<TaskItem>(
         local: localTasks,
         remote: remoteTasks,
@@ -257,6 +266,7 @@ class SyncService {
 
       var uploaded = 0;
       var downloaded = 0;
+      var missing = 0;
 
       for (final att in mergedAttachments) {
         final remotePath = '$attachmentsFolder/${att.remoteName}';
@@ -290,7 +300,10 @@ class SyncService {
           }
         } else {
           final bytes = await client.downloadBytes(remotePath);
-          if (bytes != null) {
+          if (bytes == null || bytes.length != att.fileSize) {
+            missing++;
+            continue;
+          } else {
             await attachmentSvc.saveDownloadedBytes(att.remoteName, bytes);
             downloaded++;
             if (knownRemoteAttachments.add(att.remoteName)) {
@@ -353,6 +366,7 @@ class SyncService {
       if (localChanged) {
         await db.applySyncedData(
           lists: prunedLists,
+          expectedTasks: localTasks,
           tasks: prunedTasks,
           subtasks: prunedSubtasks,
           attachments: prunedAttachments,
@@ -377,10 +391,19 @@ class SyncService {
           dataFile,
           jsonBytes,
           contentType: 'application/json; charset=utf-8',
+          createOnly: !hasRemoteSnapshot,
           ifMatch: hasRemoteSnapshot ? downloadRes.etag : null,
         );
       }
 
+      await history.checkpoint(prunedTasks);
+      if (missing > 0) {
+        return SyncResult(
+            success: false,
+            message: '任务已同步，$missing 个附件缺失或大小不符，将重试',
+            dataChanged: true,
+            syncedAt: DateTime.now());
+      }
       // Persist ETag & synced local digest so idle polls return HTTP 304 (0 bytes)
       await prefs.setString(lastSyncedLocalDigestKey, finalDigest);
       if (finalEtag != null && finalEtag.isNotEmpty) {
@@ -397,7 +420,8 @@ class SyncService {
           : (needUploadJson || localChanged ? '' : '（已是最新）');
       return SyncResult(
         success: true,
-        message: '同步成功$extra',
+        message:
+            conflicts > 0 ? '同步成功$extra，已保存 $conflicts 个冲突版本' : '同步成功$extra',
         uploadedAttachments: uploaded,
         downloadedAttachments: downloaded,
         dataChanged: localChanged || uploaded > 0 || downloaded > 0,
@@ -408,7 +432,11 @@ class SyncService {
       _ensuredFolders.clear();
       return SyncResult(
         success: false,
-        message: '同步失败：$e',
+        message: e is SocketException || e is TimeoutException
+            ? '等待联网 · 连接失败或超时'
+            : e is WebDavException || e is StateError
+                ? '同步失败：$e'
+                : '同步失败：${e.runtimeType}，请检查服务器与本地数据',
         syncedAt: DateTime.now(),
       );
     } finally {

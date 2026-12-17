@@ -1,6 +1,6 @@
-import 'dart:convert';
+import '../services/backup.dart';
+import '../services/attachment_service.dart';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -127,14 +127,15 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     try {
       final jsonStr = await widget.controller.exportBackupJson();
       final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
-      final fileName = 'OnSchedule_backup_$stamp.json';
-      final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+      final fileName = 'OnSchedule_backup_$stamp.zip';
+      final bytes =
+          await Backup.pack(jsonStr, AttachmentService.instance.getLocalFile);
 
       final outputPath = await FilePicker.platform.saveFile(
         dialogTitle: '导出如期清单本地备份',
         fileName: fileName,
         type: FileType.custom,
-        allowedExtensions: const ['json'],
+        allowedExtensions: const ['zip'],
         bytes: bytes,
       );
       if (outputPath == null) return;
@@ -159,29 +160,26 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   Future<void> _importBackup() async {
     try {
       final picked = await FilePicker.platform.pickFiles(
-        dialogTitle: '选择如期清单备份文件 (.json)',
+        dialogTitle: '选择如期清单备份文件 (.json / .zip)',
         type: FileType.custom,
-        allowedExtensions: const ['json'],
+        allowedExtensions: const ['json', 'zip'],
         withData: true,
       );
       if (picked == null || picked.files.isEmpty) return;
 
       final file = picked.files.first;
-      String jsonStr;
-      if (file.path != null && file.path!.isNotEmpty) {
-        jsonStr = await File(file.path!).readAsString();
-      } else if (file.bytes != null) {
-        jsonStr = utf8.decode(file.bytes!);
-      } else {
-        throw const FormatException('无法读取所选文件');
-      }
-
+      final bytes = file.bytes ?? await File(file.path!).readAsBytes();
+      final zipped = file.name.toLowerCase().endsWith('.zip');
+      final backup = Backup.read(bytes, zipped: zipped);
+      final count = backup.count, n = backup.files.length;
+      final info = zipped ? '包含 $n 个附件原件。' : '旧版 JSON 不含附件原件。';
       if (!mounted) return;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('确认从备份恢复'),
-          content: Text('确定要从「${file.name}」恢复清单和任务数据吗？同 ID 的任务会被更新为备份内容。'),
+          content:
+              Text('确定要从「${file.name}」恢复 $count 条任务吗？$info同 ID 的任务会被更新为备份内容。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -196,7 +194,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       );
       if (confirmed != true) return;
 
-      final msg = await widget.controller.importBackupJson(jsonStr);
+      final msg = await widget.controller.importBackup(backup);
       if (!mounted) return;
       setState(() {
         _statusText = msg;
@@ -223,7 +221,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         children: [
           Icon(Icons.cloud_sync_outlined),
           SizedBox(width: 8),
-          Text('坚果云 / WebDAV 双端同步'),
+          Expanded(child: Text('设置与同步')),
         ],
       ),
       content: SizedBox(
@@ -233,6 +231,19 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              DropdownButtonFormField<ThemeMode>(
+                  decoration: const InputDecoration(labelText: '外观'),
+                  value: widget.controller.theme.value,
+                  items: const [
+                    DropdownMenuItem(
+                        value: ThemeMode.system, child: Text('跟随系统')),
+                    DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
+                    DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) widget.controller.setTheme(v);
+                  }),
+              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -296,10 +307,53 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('修改任务后自动后台同步'),
-                subtitle: Text('上次同步：$lastSyncStr'),
+                subtitle: Text('上次成功：$lastSyncStr'),
                 value: _autoSync,
                 onChanged: (v) => setState(() => _autoSync = v),
               ),
+              ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, _) {
+                    final ctrl = widget.controller;
+                    final history = ctrl.history;
+                    final versions = history?.versions ?? [];
+                    return Column(children: [
+                      ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: const Text('同步记录'),
+                          subtitle: Text(ctrl.isSyncing
+                              ? '正在同步…'
+                              : ctrl.syncStatusMessage ?? '最近 30 次'),
+                          children: [
+                            for (final line in history?.events ?? <String>[])
+                              ListTile(dense: true, title: Text(line))
+                          ]),
+                      if (versions.isNotEmpty)
+                        ExpansionTile(
+                            tilePadding: EdgeInsets.zero,
+                            title: Text('冲突版本 · ${versions.length}'),
+                            children: [
+                              for (final t in versions)
+                                ListTile(
+                                    title: Text(t.title),
+                                    subtitle: Text(
+                                        '${DateFormat("MM-dd HH:mm").format(t.updatedAt.toLocal())}  ${t.notes}',
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis),
+                                    trailing: TextButton(
+                                        onPressed: () async {
+                                          await ctrl.restoreVersion(t);
+                                          if (mounted) {
+                                            setState(() {
+                                              _statusText = '已恢复为新任务，原任务保持不变';
+                                              _statusIsError = false;
+                                            });
+                                          }
+                                        },
+                                        child: const Text('恢复副本')))
+                            ])
+                    ]);
+                  }),
               if (Platform.isWindows) ...[
                 const Divider(),
                 const Padding(
@@ -334,7 +388,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               const Padding(
                 padding: EdgeInsets.only(top: 4, bottom: 8),
                 child: Text(
-                  '本地数据备份（JSON）',
+                  '完整备份（ZIP，含附件，最大 128 MiB）',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),

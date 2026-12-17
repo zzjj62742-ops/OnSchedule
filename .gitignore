@@ -17,3 +17,6 @@ ios/
 macos/
 linux/
 web/
+
+.flutter-plugins
+.flutter-plugins-dependencies

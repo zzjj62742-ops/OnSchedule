@@ -272,6 +272,7 @@ class DatabaseService {
   // ---------- Batch Upsert for Sync ----------
 
   Future<void> applySyncedData({
+    List<TaskItem>? expectedTasks,
     required List<TaskList> lists,
     required List<TaskItem> tasks,
     required List<SubtaskItem> subtasks,
@@ -279,6 +280,17 @@ class DatabaseService {
   }) async {
     final db = await database;
     await db.transaction((txn) async {
+      if (expectedTasks != null) {
+        final rows = await txn.query('tasks', columns: ['id', 'updated_at']);
+        final expected = {
+          for (final task in expectedTasks)
+            task.id: task.updatedAt.millisecondsSinceEpoch
+        };
+        if (rows.length != expected.length ||
+            rows.any((row) => expected[row['id']] != row['updated_at'])) {
+          throw StateError('本机任务已变化，将在下次同步时重试');
+        }
+      }
       for (final list in lists) {
         await txn.insert(
           'task_lists',

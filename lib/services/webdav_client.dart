@@ -22,8 +22,9 @@ class WebDavException implements Exception {
   WebDavException(this.message, {this.statusCode});
 
   @override
-  String toString() =>
-      statusCode != null ? 'WebDAV ($statusCode): $message' : 'WebDAV: $message';
+  String toString() => statusCode != null
+      ? 'WebDAV ($statusCode): $message'
+      : 'WebDAV: $message';
 }
 
 class WebDavClient {
@@ -44,14 +45,13 @@ class WebDavClient {
     final token = base64Encode(utf8.encode('$username:$password'));
     return {
       'Authorization': 'Basic $token',
-      'User-Agent': 'OnSchedule/3.0.6',
+      'User-Agent': 'OnSchedule/3.1.0',
     };
   }
 
   Uri _resolve(String relativePath) {
-    final cleaned = relativePath.startsWith('/')
-        ? relativePath.substring(1)
-        : relativePath;
+    final cleaned =
+        relativePath.startsWith('/') ? relativePath.substring(1) : relativePath;
     return Uri.parse('$baseUrl$cleaned');
   }
 
@@ -161,11 +161,13 @@ class WebDavClient {
     String relativePath,
     Uint8List bytes, {
     String contentType = 'application/octet-stream',
+    bool createOnly = false,
     String? ifMatch,
   }) async {
     final headers = {
       ..._authHeaders,
       'Content-Type': contentType,
+      if (createOnly) 'If-None-Match': '*',
       if (ifMatch != null && ifMatch.isNotEmpty) 'If-Match': ifMatch,
     };
     final res = await _client
@@ -175,7 +177,8 @@ class WebDavClient {
       throw WebDavException('远端数据已被其他设备更新，请重试合并', statusCode: 412);
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
-      throw WebDavException('上传认证失败，请检查 WebDAV 账号密码', statusCode: res.statusCode);
+      throw WebDavException('上传认证失败，请检查 WebDAV 账号密码',
+          statusCode: res.statusCode);
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw WebDavException('上传失败: $relativePath', statusCode: res.statusCode);
