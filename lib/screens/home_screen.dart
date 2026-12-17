@@ -1,9 +1,8 @@
 import 'dart:io';
-import 'dart:async';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
 import '../models/planning.dart';
-import '../widgets/daily_progress.dart';
+import '../widgets/task_motion.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -44,7 +43,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       modifiers: [HotKeyModifier.alt],
       scope: HotKeyScope.system);
   bool _adding = false;
-  late final Timer _clock;
 
   Future<void> _register() async {
     try {
@@ -101,11 +99,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     widget.controller.completionNotice = _completed;
     if (Platform.isWindows) _register();
-    var date = DateTime.now();
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      final now = DateTime.now();
-      if (!DateUtils.isSameDay(date, now)) setState(() => date = now);
-    });
     WidgetsBinding.instance.addObserver(this);
     DesktopService.instance.initTray(
       onSync: _triggerSync,
@@ -171,7 +164,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.controller.completionNotice = null;
-    _clock.cancel();
     _confetti.dispose();
     if (Platform.isWindows) hotKeyManager.unregister(_shortcut);
     WidgetsBinding.instance.removeObserver(this);
@@ -452,10 +444,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
         ),
-        if (!task.isCompleted) ...[
-          const PopupMenuItem(value: 'tomorrow', child: Text('推迟到明天')),
-          const PopupMenuItem(value: 'week', child: Text('推迟一周')),
-        ],
         const PopupMenuDivider(height: 8),
         PopupMenuItem<String>(
           enabled: false,
@@ -529,10 +517,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
 
     if (action == null || !mounted) return;
-    if (action == 'tomorrow' || action == 'week') {
-      await ctrl.updateTask(
-          postponeTo(task, DateTime.now(), action == 'week' ? 7 : 1));
-    } else if (action == 'pin') {
+    if (action == 'pin') {
       await ctrl.toggleTaskPinned(task);
     } else if (action == 'toggle') {
       await ctrl.toggleTaskCompleted(task);
@@ -1074,7 +1059,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           )
         else ...[
-          if (!inTrash && !_isMultiSelectMode) DailyProgress(ctrl.review),
           if (_isMultiSelectMode)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

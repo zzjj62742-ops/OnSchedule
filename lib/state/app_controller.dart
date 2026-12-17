@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../models/planning.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/attachment_item.dart';
@@ -26,7 +25,6 @@ class AppController extends ChangeNotifier {
   SharedPreferences? _prefs;
   final _recent = <String, Timer>{};
   bool isNew(String id) => _recent.containsKey(id);
-  DayReview get review => DayReview(_tasks, DateTime.now());
   String get _key => 'order_${_activeListId ?? _activeSmartFilter?.name}';
   bool get canSort =>
       _searchQuery.trim().isEmpty &&
@@ -467,10 +465,17 @@ class AppController extends ChangeNotifier {
         notifyListeners();
         onCompleted?.call();
       }
-      final today = review.pending.any((t) => t.id == task.id);
+      final now = DateTime.now();
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      bool dueToday(TaskItem t) =>
+          !t.isCompleted &&
+          !t.isTrashed &&
+          !t.isDeleted &&
+          (t.dueDate?.isBefore(tomorrow) ?? false);
+      final today = dueToday(task);
       final next = await _saveCompletion(task);
       if (!task.isCompleted) {
-        final finish = today && review.pending.isEmpty && !_celebrated;
+        final finish = today && !_tasks.any(dueToday) && !_celebrated;
         if (finish) {
           _celebrated = true;
           onFinish?.call();

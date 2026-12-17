@@ -59,6 +59,8 @@ void main() {
     expect(ctrl.visibleTasks.last.id, before);
     await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
     await tester.pumpAndSettle();
+    expect(find.text('复盘'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
     await tester.tap(find.byTooltip('标记为已完成').first);
     await tester.pumpAndSettle();
@@ -68,6 +70,8 @@ void main() {
     expect(ctrl.visibleTasks.length, 2);
     tester.view.physicalSize = const Size(1240, 800);
     await tester.pumpAndSettle();
+    expect(find.text('复盘'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();

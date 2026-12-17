@@ -1,36 +1,3 @@
-import 'task_item.dart';
-
-class DayReview {
-  final done = <TaskItem>[];
-  final pending = <TaskItem>[];
-  int get total => done.length + pending.length;
-  DayReview(Iterable<TaskItem> tasks, DateTime now) {
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(now.year, now.month, now.day + 1);
-    for (final t in tasks) {
-      if (t.isDeleted || t.isTrashed) continue;
-      if (t.isCompleted) {
-        final at = t.completedAt;
-        if (at != null && !at.isBefore(start) && at.isBefore(end)) done.add(t);
-      } else if (t.dueDate?.isBefore(end) == true) {
-        pending.add(t);
-      }
-    }
-  }
-}
-
-TaskItem postponeTo(TaskItem task, DateTime now, int days) {
-  final due = task.dueDate?.toLocal();
-  final target = DateTime(
-      now.year, now.month, now.day + days, due?.hour ?? 18, due?.minute ?? 0);
-  final reminder = task.reminderAt;
-  return task.copyWith(
-      dueDate: target.toUtc(),
-      reminderAt: reminder == null
-          ? null
-          : target.subtract((due ?? reminder).difference(reminder)).toUtc());
-}
-
 typedef ParsedTask = ({String title, DateTime? due, DateTime? reminder});
 
 ParsedTask parseTask(String input, DateTime now) {
