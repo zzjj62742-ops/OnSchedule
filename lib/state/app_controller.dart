@@ -118,7 +118,7 @@ class AppController extends ChangeNotifier {
         case SmartFilter.next7Days:
           return '最近7天';
         case SmartFilter.calendar:
-          return '月历视图';
+          return '月历';
         case SmartFilter.completed:
           return '已完成';
         case SmartFilter.trash:

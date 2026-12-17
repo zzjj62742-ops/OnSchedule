@@ -80,7 +80,12 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
     expect(find.byTooltip('排序'), findsOneWidget);
-    expect(find.text('任务视图'), findsOneWidget);
+    expect(find.text('智能清单'), findsOneWidget);
+    expect(find.text('月历'), findsOneWidget);
+    await tester.tap(find.text('月历'));
+    await tester.pumpAndSettle();
+    expect(ctrl.currentSectionTitle, '月历');
+    expect(ctrl.activeSmartFilter, SmartFilter.calendar);
     expect(find.text('我的清单'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();

@@ -740,7 +740,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(10, 2, 10, 14),
                 children: [
-                  section('任务视图', [
+                  section('智能清单', [
                     navItem(
                       icon: Icons.inbox_outlined,
                       iconColor: ctrl.activeSmartFilter == SmartFilter.all
@@ -772,12 +772,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       selected: ctrl.activeSmartFilter == SmartFilter.trash,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.trash),
                     ),
+                    Divider(
+                      height: 14,
+                      thickness: 1,
+                      indent: 10,
+                      endIndent: 10,
+                      color: cs.outlineVariant.withAlpha(160),
+                    ),
                     navItem(
                       icon: Icons.calendar_month_outlined,
                       iconColor: ctrl.activeSmartFilter == SmartFilter.calendar
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '月历视图',
+                      label: '月历',
                       count: 0,
                       selected: ctrl.activeSmartFilter == SmartFilter.calendar,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.calendar),
