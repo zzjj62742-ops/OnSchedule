@@ -63,9 +63,10 @@ void main() {
     expect(find.byTooltip('排序'), findsOneWidget);
     await tester.tap(find.byTooltip('排序'));
     await tester.pumpAndSettle();
-    expect(find.text('按分类'), findsOneWidget);
-    expect(find.text('按重要程度'), findsOneWidget);
-    await tester.tap(find.text('按截止日期'));
+    expect(find.text('智能排序'), findsOneWidget);
+    expect(find.text('按分类'), findsNothing);
+    expect(find.text('优先级别'), findsOneWidget);
+    await tester.tap(find.text('截止时间'));
     await tester.pumpAndSettle();
     expect(ctrl.visibleTasks.first.title, 'second');
     await tester.tap(find.byTooltip('标记为已完成').first);
@@ -90,24 +91,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
   });
-  testWidgets('sorts by list, keeping pinned tasks first', (tester) async {
+  testWidgets('smart sort prioritizes urgent work and respects pins',
+      (tester) async {
     final ctrl = AppController(database: _MemoryDb());
     final now = DateTime.now();
-    ctrl.lists.addAll([
-      for (final id in ['z', 'a'])
-        TaskList(id: id, name: id, colorValue: 0, sortOrder: 0, updatedAt: now)
-    ]);
-    for (final id in ['a', 'z', 'pin']) {
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    void add(String id, {DateTime? due, bool high = false}) {
       ctrl.allTasks.add(TaskItem(
           id: id,
           title: id,
-          listId: id == 'pin' ? 'a' : id,
+          listId: 'inbox',
           createdAt: now,
           updatedAt: now,
-          isPinned: id == 'pin'));
+          dueDate: due,
+          isPinned: id == 'pin',
+          priority: high ? TaskPriority.high : TaskPriority.none));
     }
-    ctrl.setTaskSort(TaskSort.category);
-    expect(ctrl.visibleTasks.map((t) => t.id), ['pin', 'z', 'a']);
+
+    add('normal');
+    add('future', due: tomorrow);
+    add('high', high: true);
+    add('today', due: tomorrow.subtract(const Duration(microseconds: 1)));
+    add('late', due: now.subtract(const Duration(hours: 1)));
+    add('pin');
+    expect(ctrl.taskSort, TaskSort.smart);
+    expect(ctrl.visibleTasks.map((t) => t.id),
+        ['pin', 'late', 'today', 'high', 'future', 'normal']);
+    ctrl.setTaskSort(TaskSort.priority);
+    expect(ctrl.visibleTasks[1].id, 'high');
+    ctrl.setTaskSort(TaskSort.date);
+    expect(ctrl.visibleTasks[1].id, 'late');
     ctrl.dispose();
   });
   testWidgets('undo restores the repeat and removes its next occurrence',

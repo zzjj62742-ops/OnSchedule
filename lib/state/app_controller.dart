@@ -16,9 +16,9 @@ import '../services/settings_service.dart';
 import '../services/sync_service.dart';
 
 enum TaskSort {
-  date('按截止日期'),
-  priority('按重要程度'),
-  category('按分类');
+  smart('智能排序'),
+  date('截止时间'),
+  priority('优先级别');
 
   final String label;
   const TaskSort(this.label);
@@ -46,7 +46,7 @@ class AppController extends ChangeNotifier {
         return TaskSort.values
                 .where((mode) => mode.name == saved)
                 .firstOrNull ??
-            TaskSort.priority;
+            TaskSort.smart;
       });
   void setTaskSort(TaskSort mode) {
     _sorts[_sortKey] = mode;
@@ -222,7 +222,16 @@ class AppController extends ChangeNotifier {
 
     final result = items.toList();
     if (sort == null) return result;
-    final rank = {for (var i = 0; i < _lists.length; i++) _lists[i].id: i};
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    int urgency(TaskItem task) {
+      final due = task.dueDate;
+      if (due != null && due.isBefore(now)) return 0;
+      if (due != null && due.isBefore(tomorrow)) return 1;
+      if (task.priority == TaskPriority.high) return 2;
+      return due != null ? 3 : 4;
+    }
+
     result.sort((a, b) {
       if (_finished(a) != _finished(b)) {
         return _finished(a) ? 1 : -1;
@@ -230,10 +239,9 @@ class AppController extends ChangeNotifier {
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;
       }
-      if (sort == TaskSort.category && a.listId != b.listId) {
-        final group = (rank[a.listId] ?? rank.length)
-            .compareTo(rank[b.listId] ?? rank.length);
-        return group != 0 ? group : a.listId.compareTo(b.listId);
+      if (sort == TaskSort.smart && !_finished(a)) {
+        final group = urgency(a).compareTo(urgency(b));
+        if (group != 0) return group;
       }
       final priority = b.priority.value.compareTo(a.priority.value);
       if (sort == TaskSort.priority && priority != 0) return priority;
