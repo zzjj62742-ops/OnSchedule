@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/planning.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/attachment_item.dart';
@@ -19,11 +21,31 @@ enum SmartFilter { all, today, next7Days, calendar, completed, trash }
 class AppController extends ChangeNotifier {
   final _uuid = const Uuid();
   final DatabaseService _db;
-  final VoidCallback? onCompleted;
+  final VoidCallback? onCompleted, onFinish;
+  void Function(bool, Future<bool> Function())? completionNotice;
+  SharedPreferences? _prefs;
+  final _recent = <String, Timer>{};
+  bool isNew(String id) => _recent.containsKey(id);
+  DayReview get review => DayReview(_tasks, DateTime.now());
+  String get _key => 'order_${_activeListId ?? _activeSmartFilter?.name}';
+  bool get canSort =>
+      _searchQuery.trim().isEmpty &&
+      ![SmartFilter.completed, SmartFilter.trash, SmartFilter.calendar]
+          .contains(_activeSmartFilter);
+  void reorder(int from, int to) {
+    final rows = visibleTasks;
+    if (!canSort || from >= rows.length || to > rows.length) return;
+    if (from < to) to--;
+    if (from == to || rows[from].isPinned != rows[to].isPinned) return;
+    rows.insert(to, rows.removeAt(from));
+    _prefs?.setStringList(_key, rows.map((t) => t.id).toList());
+    notifyListeners();
+  }
+
   final _savingCompletion = <String>{};
   final _completionTimers = <String, Timer>{};
 
-  AppController({DatabaseService? database, this.onCompleted})
+  AppController({DatabaseService? database, this.onCompleted, this.onFinish})
       : _db = database ?? DatabaseService.instance;
 
   bool isCompleting(String id) => _completionTimers.containsKey(id);
@@ -123,11 +145,25 @@ class AppController extends ChangeNotifier {
         .length;
   }
 
-  List<TaskItem> get visibleTasks => _filterTasks(
-        smart: _activeSmartFilter,
-        listId: _activeListId,
-        query: _searchQuery,
-      );
+  List<TaskItem> get visibleTasks {
+    final rows = _filterTasks(
+      smart: _activeSmartFilter,
+      listId: _activeListId,
+      query: _searchQuery,
+    );
+    final order = canSort ? _prefs?.getStringList(_key) : null;
+    if (order != null) {
+      final rank = {for (var i = 0; i < order.length; i++) order[i]: i};
+      final old = {for (var i = 0; i < rows.length; i++) rows[i].id: i};
+      rows.sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        final x = rank[a.id], y = rank[b.id];
+        if (x == null && y == null) return old[a.id]!.compareTo(old[b.id]!);
+        return (x ?? -1).compareTo(y ?? -1);
+      });
+    }
+    return rows;
+  }
 
   List<TaskItem> _filterTasks({
     required SmartFilter? smart,
@@ -208,6 +244,7 @@ class AppController extends ChangeNotifier {
 
     try {
       await ReminderService.instance.init();
+      _prefs = await SharedPreferences.getInstance();
     } catch (_) {}
     try {
       _webDavConfig = await SettingsService.instance.loadWebDavConfig();
@@ -328,7 +365,8 @@ class AppController extends ChangeNotifier {
       final item = custom[i];
       final targetOrder = i + 1;
       if (item.sortOrder != targetOrder) {
-        updatedCustom.add(item.copyWith(sortOrder: targetOrder, updatedAt: now));
+        updatedCustom
+            .add(item.copyWith(sortOrder: targetOrder, updatedAt: now));
       } else {
         updatedCustom.add(item);
       }
@@ -354,7 +392,8 @@ class AppController extends ChangeNotifier {
 
     // Move tasks in this list back to Inbox
     for (final t in _tasks.where((t) => t.listId == listId)) {
-      await _db.upsertTask(t.copyWith(listId: TaskList.inboxId, updatedAt: now));
+      await _db
+          .upsertTask(t.copyWith(listId: TaskList.inboxId, updatedAt: now));
     }
     await _db.upsertList(target.copyWith(isDeleted: true, updatedAt: now));
     if (_activeListId == listId) {
@@ -394,6 +433,9 @@ class AppController extends ChangeNotifier {
     await _db.upsertTask(task);
     await ReminderService.instance.scheduleForTask(task);
     await _reloadFromDb();
+    _recent[task.id] = Timer(const Duration(milliseconds: 850), () {
+      _recent.remove(task.id);
+    });
     _selectedTaskId = task.id;
     notifyListeners();
     _scheduleAutoSync();
@@ -417,24 +459,72 @@ class AppController extends ChangeNotifier {
     if (isCompleting(task.id) || !_savingCompletion.add(task.id)) return;
     try {
       if (!task.isCompleted) {
-        _completionTimers[task.id] = Timer(const Duration(milliseconds: 550), () {
+        _completionTimers[task.id] =
+            Timer(const Duration(milliseconds: 800), () {
           _completionTimers.remove(task.id);
           notifyListeners();
         });
         notifyListeners();
         onCompleted?.call();
       }
-      await _saveCompletion(task);
+      final today = review.pending.any((t) => t.id == task.id);
+      final next = await _saveCompletion(task);
+      if (!task.isCompleted) {
+        final finish = today && review.pending.isEmpty && !_celebrated;
+        if (finish) {
+          _celebrated = true;
+          onFinish?.call();
+        }
+        completionNotice?.call(finish, () => _undo(task, next));
+      }
     } catch (_) {
       _completionTimers.remove(task.id)?.cancel();
       notifyListeners();
       rethrow;
     } finally {
       _savingCompletion.remove(task.id);
+      if (_savingCompletion.isEmpty) _celebrated = false;
     }
   }
 
-  Future<void> _saveCompletion(TaskItem task) async {
+  bool _celebrated = false;
+  Future<bool> _undo(TaskItem original, TaskItem? next) async {
+    final current = _tasks
+        .where((t) => t.id == original.id && t.isCompleted && !t.isTrashed)
+        .firstOrNull;
+    if (current == null) return false;
+    final now = DateTime.now().toUtc();
+    final restored = current.copyWith(
+        isCompleted: false,
+        clearCompletedAt: true,
+        repeatRule: original.repeatRule,
+        updatedAt: now);
+    if (next != null) {
+      final copy = _tasks.where((t) => t.id == next.id).firstOrNull;
+      if (copy == null ||
+          copy.updatedAt.millisecondsSinceEpoch !=
+              next.updatedAt.millisecondsSinceEpoch ||
+          attachmentsForTask(next.id).isNotEmpty ||
+          subtasksForTask(next.id).any((s) =>
+              s.updatedAt.millisecondsSinceEpoch !=
+              next.updatedAt.millisecondsSinceEpoch)) {
+        return false;
+      }
+      await _db.undoRepeat(restored, next.id, now);
+      await ReminderService.instance.cancelForTask(next.id);
+    } else {
+      await _db.upsertTask(restored);
+    }
+    _completionTimers.remove(original.id)?.cancel();
+    await ReminderService.instance.scheduleForTask(restored);
+    await _reloadFromDb();
+    notifyListeners();
+    _scheduleAutoSync();
+    return true;
+  }
+
+  Future<TaskItem?> _saveCompletion(TaskItem task) async {
+    TaskItem? spawned;
     final now = DateTime.now().toUtc();
     final nextCompleted = !task.isCompleted;
 
@@ -472,6 +562,7 @@ class AppController extends ChangeNotifier {
           createdAt: now,
           updatedAt: now,
         );
+        spawned = nextTask;
         await _db.upsertTask(nextTask);
         await ReminderService.instance.scheduleForTask(nextTask);
 
@@ -504,6 +595,7 @@ class AppController extends ChangeNotifier {
     await _reloadFromDb();
     notifyListeners();
     _scheduleAutoSync();
+    return spawned;
   }
 
   Future<void> deleteTask(TaskItem task) async {
@@ -519,7 +611,8 @@ class AppController extends ChangeNotifier {
         // Already in Trash -> permanently delete
         await _db.upsertTask(task.copyWith(isDeleted: true, updatedAt: now));
         for (final sub in subtasksForTask(task.id)) {
-          await _db.upsertSubtask(sub.copyWith(isDeleted: true, updatedAt: now));
+          await _db
+              .upsertSubtask(sub.copyWith(isDeleted: true, updatedAt: now));
         }
         for (final att in attachmentsForTask(task.id)) {
           await _db
@@ -562,7 +655,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<int> clearCompletedTasks() async {
-    final completed = _tasks.where((t) => t.isCompleted && !t.isTrashed).toList();
+    final completed =
+        _tasks.where((t) => t.isCompleted && !t.isTrashed).toList();
     await deleteTasksBatch(completed);
     return completed.length;
   }
@@ -775,7 +869,8 @@ class AppController extends ChangeNotifier {
     for (final item in rawAttachments) {
       if (item is Map<String, dynamic>) {
         final a = AttachmentItem.fromJson(item);
-        await _db.upsertAttachment(a.copyWith(isDeleted: false, updatedAt: now));
+        await _db
+            .upsertAttachment(a.copyWith(isDeleted: false, updatedAt: now));
       }
     }
 
@@ -787,6 +882,9 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final t in _recent.values) {
+      t.cancel();
+    }
     for (final timer in _completionTimers.values) {
       timer.cancel();
     }

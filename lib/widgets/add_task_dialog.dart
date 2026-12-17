@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/attachment_item.dart';
 import '../models/task_item.dart';
+import '../models/planning.dart';
 import '../models/task_list.dart';
 import '../state/app_controller.dart';
 
@@ -41,6 +42,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   final _notesCtrl = TextEditingController();
   late String _listId;
   TaskPriority _priority = TaskPriority.none;
+  bool _manualDue = false;
   DateTime? _dueDate;
   DateTime? _reminderAt;
   RepeatRule _repeatRule = RepeatRule.none;
@@ -105,6 +107,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
       if (forReminder) {
         _reminderAt = combined;
       } else {
+        _manualDue = true;
         _dueDate = combined;
       }
     });
@@ -136,7 +139,8 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     setState(() => _isPasting = true);
 
     final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
-    final tempPath = p.join(Directory.systemTemp.path, 'tickflow_clip_$stamp.png');
+    final tempPath =
+        p.join(Directory.systemTemp.path, 'tickflow_clip_$stamp.png');
     final escapedPath = tempPath.replaceAll("'", "''");
     final psScript = '''
 Add-Type -AssemblyName System.Windows.Forms
@@ -171,7 +175,8 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
         _pendingAttachments.add(
           _PendingAttachment(
             path: tempPath,
-            displayName: '截图_${DateFormat('HHmmss').format(DateTime.now())}.png',
+            displayName:
+                '截图_${DateFormat('HHmmss').format(DateTime.now())}.png',
             isImage: true,
             isTempFile: true,
           ),
@@ -194,13 +199,14 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
     if (title.isEmpty || _isSubmitting) return;
     setState(() => _isSubmitting = true);
 
+    final parsed = parseTask(title, DateTime.now());
     final task = await widget.controller.createTask(
-      title: title,
+      title: parsed.title,
       listId: _listId,
       notes: _notesCtrl.text.trim(),
       priority: _priority,
-      dueDate: _dueDate,
-      reminderAt: _reminderAt,
+      dueDate: _manualDue ? _dueDate : parsed.due ?? _dueDate,
+      reminderAt: _reminderAt ?? (_manualDue ? null : parsed.reminder),
       repeatRule: _repeatRule,
     );
 
@@ -216,6 +222,7 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
 
   @override
   Widget build(BuildContext context) {
+    final parsed = parseTask(_titleCtrl.text, DateTime.now());
     final lists = widget.controller.lists;
     final fmt = DateFormat('M月d日 HH:mm');
     final cs = Theme.of(context).colorScheme;
@@ -229,13 +236,18 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
           children: [
             TextField(
               controller: _titleCtrl,
+              onChanged: (_) => setState(() {}),
               autofocus: true,
               decoration: const InputDecoration(
-                hintText: '准备做什么？',
+                hintText: '例如：明天下午3点开组会',
                 border: OutlineInputBorder(),
               ),
               onSubmitted: (_) => _submit(),
             ),
+            if (!_manualDue && parsed.due != null)
+              Text(
+                  '识别为 ${fmt.format(parsed.due!)}  ${parsed.reminder != null && _reminderAt == null ? "到时提醒" : ""}',
+                  style: TextStyle(color: cs.primary)),
             const SizedBox(height: 10),
             TextField(
               controller: _notesCtrl,
@@ -355,7 +367,8 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
                     if (Platform.isWindows)
                       TextButton.icon(
                         onPressed: _isPasting ? null : () => _pasteScreenshot(),
-                        icon: const Icon(Icons.content_paste_outlined, size: 16),
+                        icon:
+                            const Icon(Icons.content_paste_outlined, size: 16),
                         label: const Text('粘贴截图'),
                       ),
                     TextButton.icon(
@@ -417,7 +430,8 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
                                   const Icon(Icons.image, size: 16),
                             ),
                           )
-                        : const Icon(Icons.insert_drive_file_outlined, size: 16),
+                        : const Icon(Icons.insert_drive_file_outlined,
+                            size: 16),
                     label: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 160),
                       child: Text(

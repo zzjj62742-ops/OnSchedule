@@ -97,7 +97,8 @@ class DatabaseService {
       ''');
 
       await db.execute('CREATE INDEX idx_tasks_list_id ON tasks(list_id)');
-      await db.execute('CREATE INDEX idx_subtasks_task_id ON subtasks(task_id)');
+      await db
+          .execute('CREATE INDEX idx_subtasks_task_id ON subtasks(task_id)');
       await db.execute(
         'CREATE INDEX idx_attachments_task_id ON attachments(task_id)',
       );
@@ -198,6 +199,22 @@ class DatabaseService {
     return rows.map(TaskItem.fromMap).toList();
   }
 
+  Future<void> undoRepeat(
+      TaskItem restored, String nextId, DateTime now) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final removed = {
+        'is_deleted': 1,
+        'updated_at': now.millisecondsSinceEpoch
+      };
+      await txn.update('subtasks', removed,
+          where: 'task_id = ?', whereArgs: [nextId]);
+      await txn.update('tasks', removed, where: 'id = ?', whereArgs: [nextId]);
+      await txn.update('tasks', restored.toMap(),
+          where: 'id = ?', whereArgs: [restored.id]);
+    });
+  }
+
   Future<void> upsertTask(TaskItem task) async {
     final db = await database;
     await db.insert(
@@ -209,7 +226,8 @@ class DatabaseService {
 
   // ---------- Subtasks ----------
 
-  Future<List<SubtaskItem>> getAllSubtasks({bool includeDeleted = false}) async {
+  Future<List<SubtaskItem>> getAllSubtasks(
+      {bool includeDeleted = false}) async {
     final db = await database;
     final rows = await db.query(
       'subtasks',
