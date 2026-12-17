@@ -80,6 +80,8 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
     expect(find.byTooltip('排序'), findsOneWidget);
+    expect(find.text('任务视图'), findsOneWidget);
+    expect(find.text('我的清单'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
   });
