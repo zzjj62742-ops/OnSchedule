@@ -18,7 +18,18 @@ enum SmartFilter { all, today, next7Days, calendar, completed, trash }
 
 class AppController extends ChangeNotifier {
   final _uuid = const Uuid();
-  final _db = DatabaseService.instance;
+  final DatabaseService _db;
+  final VoidCallback? onCompleted;
+  final _savingCompletion = <String>{};
+  final _completionTimers = <String, Timer>{};
+
+  AppController({DatabaseService? database, this.onCompleted})
+      : _db = database ?? DatabaseService.instance;
+
+  bool isCompleting(String id) => _completionTimers.containsKey(id);
+
+  // Keep the checked row in its original group while the write takes effect.
+  bool _finished(TaskItem task) => task.isCompleted && !isCompleting(task.id);
 
   List<TaskList> _lists = [];
   List<TaskItem> _tasks = [];
@@ -108,7 +119,7 @@ class AppController extends ChangeNotifier {
 
   int countForList(String listId) {
     return _tasks
-        .where((t) => !t.isCompleted && !t.isTrashed && t.listId == listId)
+        .where((t) => !_finished(t) && !t.isTrashed && t.listId == listId)
         .length;
   }
 
@@ -140,17 +151,17 @@ class AppController extends ChangeNotifier {
 
       switch (smart) {
         case SmartFilter.all:
-          items = items.where((t) => !t.isCompleted && !t.isTrashed);
+          items = items.where((t) => !_finished(t) && !t.isTrashed);
           break;
         case SmartFilter.today:
           items = items.where((t) {
-            if (t.isCompleted || t.isTrashed || t.dueDate == null) return false;
+            if (_finished(t) || t.isTrashed || t.dueDate == null) return false;
             return !t.dueDate!.toLocal().isAfter(endOfToday);
           });
           break;
         case SmartFilter.next7Days:
           items = items.where((t) {
-            if (t.isCompleted || t.isTrashed || t.dueDate == null) return false;
+            if (_finished(t) || t.isTrashed || t.dueDate == null) return false;
             return !t.dueDate!.toLocal().isAfter(endOf7Days);
           });
           break;
@@ -158,7 +169,7 @@ class AppController extends ChangeNotifier {
           items = items.where((t) => !t.isTrashed && t.dueDate != null);
           break;
         case SmartFilter.completed:
-          items = items.where((t) => t.isCompleted && !t.isTrashed);
+          items = items.where((t) => _finished(t) && !t.isTrashed);
           break;
         case SmartFilter.trash:
           items = items.where((t) => t.isTrashed);
@@ -166,14 +177,14 @@ class AppController extends ChangeNotifier {
       }
     } else if (listId != null) {
       items = items.where(
-        (t) => !t.isCompleted && !t.isTrashed && t.listId == listId,
+        (t) => !_finished(t) && !t.isTrashed && t.listId == listId,
       );
     }
 
     final result = items.toList();
     result.sort((a, b) {
-      if (a.isCompleted != b.isCompleted) {
-        return a.isCompleted ? 1 : -1;
+      if (_finished(a) != _finished(b)) {
+        return _finished(a) ? 1 : -1;
       }
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;
@@ -403,6 +414,27 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> toggleTaskCompleted(TaskItem task) async {
+    if (isCompleting(task.id) || !_savingCompletion.add(task.id)) return;
+    try {
+      if (!task.isCompleted) {
+        _completionTimers[task.id] = Timer(const Duration(milliseconds: 550), () {
+          _completionTimers.remove(task.id);
+          notifyListeners();
+        });
+        notifyListeners();
+        onCompleted?.call();
+      }
+      await _saveCompletion(task);
+    } catch (_) {
+      _completionTimers.remove(task.id)?.cancel();
+      notifyListeners();
+      rethrow;
+    } finally {
+      _savingCompletion.remove(task.id);
+    }
+  }
+
+  Future<void> _saveCompletion(TaskItem task) async {
     final now = DateTime.now().toUtc();
     final nextCompleted = !task.isCompleted;
 
@@ -755,6 +787,10 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final timer in _completionTimers.values) {
+      timer.cancel();
+    }
+    _completionTimers.clear();
     _autoSyncDebounce?.cancel();
     _periodicSyncTimer?.cancel();
     ReminderService.instance.dispose();

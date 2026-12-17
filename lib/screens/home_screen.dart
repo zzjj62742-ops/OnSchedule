@@ -1181,6 +1181,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     final subtasks = ctrl.subtasksForTask(task.id);
                     final attachments = ctrl.attachmentsForTask(task.id);
                     return TaskTile(
+                      key: ValueKey(task.id),
+                      isCompleting: ctrl.isCompleting(task.id),
                       task: task,
                       list: ctrl.getListById(task.listId),
                       subtaskCount: subtasks.length,

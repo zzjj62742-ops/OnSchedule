@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -25,16 +27,37 @@ class TickFlowApp extends StatefulWidget {
 }
 
 class _TickFlowAppState extends State<TickFlowApp> {
-  final AppController _controller = AppController();
+  late final _controller = AppController(onCompleted: _playDing);
+  late final Future<AudioPool?> _ding = _loadDing();
+
+  Future<AudioPool?> _loadDing() async {
+    try {
+      return await AudioPool.createFromAsset(path: 'ding.wav', maxPlayers: 3);
+    } catch (error) {
+      debugPrint('Could not load completion sound: $error');
+      return null;
+    }
+  }
+
+  Future<void> _playDing() async {
+    try {
+      final pool = await _ding;
+      if (mounted) await pool?.start();
+    } catch (error) {
+      debugPrint('Could not play completion sound: $error');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    unawaited(_ding);
     _controller.initialize();
   }
 
   @override
   void dispose() {
+    unawaited(_ding.then((pool) async => pool?.dispose()));
     _controller.dispose();
     super.dispose();
   }

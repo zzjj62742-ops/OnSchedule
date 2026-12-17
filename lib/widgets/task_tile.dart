@@ -14,6 +14,7 @@ class TaskTile extends StatelessWidget {
   final bool isMultiSelectMode;
   final bool isCheckedForBatch;
   final bool showCompleteButton;
+  final bool isCompleting;
   final VoidCallback onToggle;
   final VoidCallback onTap;
   final void Function(TapDownDetails details)? onSecondaryTapDown;
@@ -29,6 +30,7 @@ class TaskTile extends StatelessWidget {
     this.isMultiSelectMode = false,
     this.isCheckedForBatch = false,
     this.showCompleteButton = true,
+    this.isCompleting = false,
     required this.onToggle,
     required this.onTap,
     this.onSecondaryTapDown,
@@ -59,6 +61,7 @@ class TaskTile extends StatelessWidget {
     final cs = theme.colorScheme;
 
     final isHighlighted = isSelected || isCheckedForBatch;
+    final completed = isCompleting || task.isCompleted;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -121,10 +124,10 @@ class TaskTile extends StatelessWidget {
                             child: Text(
                               task.title,
                               style: theme.textTheme.bodyLarge?.copyWith(
-                                decoration: task.isCompleted
+                                decoration: completed
                                     ? TextDecoration.lineThrough
                                     : null,
-                                color: task.isCompleted
+                                color: completed
                                     ? cs.onSurface.withAlpha(110)
                                     : cs.onSurface,
                                 fontWeight: FontWeight.w500,
@@ -285,10 +288,20 @@ class TaskTile extends StatelessWidget {
                 if (!isMultiSelectMode && showCompleteButton)
                   Padding(
                     padding: const EdgeInsets.only(left: 10),
-                    child: _CompleteCheckBox(
-                      isCompleted: task.isCompleted,
-                      priority: task.priority,
-                      onToggle: onToggle,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: isCompleting ? 1 : 0),
+                      duration: const Duration(milliseconds: 240),
+                      builder: (_, t, child) => Transform.scale(
+                        scale: isCompleting
+                            ? 1 + 0.16 * (1 - (2 * t - 1).abs())
+                            : 1,
+                        child: child,
+                      ),
+                      child: _CompleteCheckBox(
+                        isCompleted: completed,
+                        priority: task.priority,
+                        onToggle: onToggle,
+                      ),
                     ),
                   ),
               ],
