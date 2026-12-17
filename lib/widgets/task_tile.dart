@@ -64,10 +64,11 @@ class TaskTile extends StatelessWidget {
     final completed = isCompleting || task.isCompleted;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
       child: Material(
-        color: isHighlighted ? cs.primary.withAlpha(18) : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        color: isHighlighted ? Color.alphaBlend(cs.primary.withAlpha(22),cs.surface) : cs.surfaceContainerLowest,
+        shape:RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
+          side:BorderSide(color:isHighlighted?cs.primary.withAlpha(145):cs.outlineVariant.withAlpha(185))),
         clipBehavior: Clip.antiAlias,
         child: GestureDetector(
           onSecondaryTapDown: onSecondaryTapDown,

@@ -32,6 +32,11 @@ enum SmartFilter { all, today, next7Days, calendar, completed, trash }
 
 class AppController extends ChangeNotifier {
   final theme = ValueNotifier(ThemeMode.system);
+  Future<void> setDueHour(int hour) async {
+    await ReminderService.instance.setHour(hour, _tasks);
+    notifyListeners();
+  }
+
   void setTheme(ThemeMode mode) {
     theme.value = mode;
     _prefs?.setString('theme', mode.name);

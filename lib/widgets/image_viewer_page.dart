@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'attachment_menu.dart';
 import 'package:flutter/services.dart';
 
 class ImageViewerDialog extends StatefulWidget {
@@ -145,9 +146,12 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                             child: GestureDetector(
                               // Consume tap on the image itself so it doesn't close
                               onTap: () {},
-                              onSecondaryTap:
+                              onSecondaryTapUp:
                                   Platform.isWindows && widget.onCopy != null
-                                      ? () => widget.onCopy!(idx)
+                                      ? (e) => attachmentMenu(
+                                          context,
+                                          e.globalPosition,
+                                          () => widget.onCopy!(idx))
                                       : null,
                               onLongPress:
                                   !Platform.isWindows && widget.onSave != null
@@ -200,8 +204,7 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                                         right: 12,
                                         bottom: 12,
                                         child: AnimatedOpacity(
-                                          opacity:
-                                              _isImageHovered ? 1.0 : 0.0,
+                                          opacity: _isImageHovered ? 1.0 : 0.0,
                                           duration:
                                               const Duration(milliseconds: 160),
                                           child: IgnorePointer(

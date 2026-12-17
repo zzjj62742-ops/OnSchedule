@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -18,9 +19,40 @@ class ReminderService {
   bool _initialized = false;
   Timer? _desktopTimer;
   final Set<String> _firedKeys = {};
+  SharedPreferences? _prefs;
+  int defaultHour = 8;
+  Future<void> setHour(int hour, List<TaskItem> tasks) async {
+    defaultHour = hour;
+    await _prefs?.setInt('dueHour', hour);
+    await rescheduleAll(tasks);
+  }
+
+  DateTime? automaticTime(DateTime? deadline, DateTime created) {
+    if (defaultHour < 0 || deadline == null) return null;
+    final due = deadline.toLocal();
+    final morning = DateTime(due.year, due.month, due.day, defaultHour);
+    return morning.isAfter(due) || created.isAfter(morning) ? due : morning;
+  }
+
+  DateTime? effectiveTime(TaskItem task) {
+    if (task.isCompleted || task.isTrashed || task.isDeleted) return null;
+    return task.reminderAt?.toLocal() ??
+        automaticTime(task.dueDate, task.createdAt);
+  }
+
+  String autoLabel(DateTime? deadline, DateTime created) {
+    final time = automaticTime(deadline, created);
+    if (time == null) return '定时提醒';
+    return '自动 ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}';
+  }
 
   Future<void> init() async {
     if (_initialized) return;
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      defaultHour = _prefs?.getInt('dueHour') ?? 8;
+      _firedKeys.addAll(_prefs?.getStringList('remindersSent') ?? []);
+    } catch (_) {}
     try {
       tz_data.initializeTimeZones();
       _configureLocalTimeZone();
@@ -72,14 +104,8 @@ class ReminderService {
 
   Future<void> scheduleForTask(TaskItem task) async {
     await cancelForTask(task.id);
-    if (task.isCompleted ||
-        task.isTrashed ||
-        task.isDeleted ||
-        task.reminderAt == null) {
-      return;
-    }
-
-    final localTime = task.reminderAt!.toLocal();
+    final localTime = effectiveTime(task);
+    if (localTime == null) return;
     if (localTime.isBefore(DateTime.now())) return;
 
     if (Platform.isAndroid) {
@@ -149,10 +175,7 @@ class ReminderService {
     await _plugin.cancelAll();
     if (_focusEnd != null) await scheduleFocus(_focusEnd, _focusMessage);
     for (final task in tasks) {
-      if (!task.isCompleted &&
-          !task.isTrashed &&
-          !task.isDeleted &&
-          task.reminderAt != null) {
+      if (effectiveTime(task) != null) {
         await scheduleForTask(task);
       }
     }
@@ -198,31 +221,40 @@ $notifier.Show($toast)
 
   void startForegroundWatcher({
     required List<TaskItem> Function() getTasks,
-    required void Function(TaskItem task) onReminderTriggered,
+    required void Function(List<TaskItem> tasks) onReminderTriggered,
   }) {
     _desktopTimer?.cancel();
     _desktopTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       final now = DateTime.now();
+      final pending = <TaskItem>[];
+      final today = DateTime(now.year, now.month, now.day);
       for (final task in getTasks()) {
-        if (task.isCompleted ||
-            task.isTrashed ||
-            task.isDeleted ||
-            task.reminderAt == null) {
+        final target = effectiveTime(task);
+        if (target == null || target.isAfter(now)) continue;
+        final automatic = task.reminderAt == null;
+        if (now.difference(target).inMinutes > 2 &&
+            !(automatic && Platform.isWindows && !target.isBefore(today))) {
           continue;
         }
-        final target = task.reminderAt!.toLocal();
-        final diff = now.difference(target);
-        final key = '${task.id}_${target.millisecondsSinceEpoch}';
-        if (diff.inSeconds >= 0 &&
-            diff.inMinutes <= 2 &&
-            !_firedKeys.contains(key)) {
-          _firedKeys.add(key);
-          if (Platform.isWindows) {
-            unawaited(showWindowsToast('任务提醒：${task.title}', task.notes));
-          }
-          onReminderTriggered(task);
-        }
+        final key = '${target.millisecondsSinceEpoch}_${task.id}';
+        if (_firedKeys.add(key)) pending.add(task);
       }
+      if (pending.isEmpty) return;
+      _firedKeys.removeWhere((key) =>
+          (int.tryParse(key.split('_').first) ?? 0) <
+          today.subtract(const Duration(days: 1)).millisecondsSinceEpoch);
+      unawaited(_prefs?.setStringList('remindersSent', _firedKeys.toList()));
+      if (Platform.isWindows) {
+        final first = pending.first;
+        unawaited(showWindowsToast(
+            pending.length == 1
+                ? '任务提醒：${first.title}'
+                : '有 ${pending.length} 条任务待处理',
+            pending.length == 1
+                ? first.notes
+                : pending.take(4).map((t) => t.title).join('、')));
+      }
+      onReminderTriggered(pending);
     });
   }
 

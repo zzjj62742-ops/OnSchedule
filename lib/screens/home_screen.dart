@@ -160,8 +160,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     ReminderService.instance.startForegroundWatcher(
       getTasks: () => widget.controller.allTasks,
-      onReminderTriggered: (task) {
+      onReminderTriggered: (tasks) {
         if (!mounted) return;
+        if (tasks.length > 1) {
+          showDialog<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                      title: Text('任务提醒 · ${tasks.length}'),
+                      content: SizedBox(
+                          width: 360,
+                          child: SingleChildScrollView(
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                for (final t in tasks)
+                                  Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 6),
+                                      child: Text('•  ${t.title}'))
+                              ]))),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('知道了'))
+                      ]));
+          return;
+        }
+        final task = tasks.single;
         showDialog<void>(
           context: context,
           builder: (_) => AlertDialog(
@@ -1390,12 +1416,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           entering: ctrl.isNew(task.id),
                           leaving:
                               ctrl.hideCompleted && ctrl.isCompleting(task.id),
-                          child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                  border: Border(
-                                      bottom: BorderSide(
-                                          color: cs.outlineVariant
-                                              .withAlpha(65)))),
+                          child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
                               child: GestureDetector(
                                   onLongPressStart: Platform.isAndroid
                                       ? (d) => _showTaskContextMenu(

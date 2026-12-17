@@ -13,6 +13,7 @@ import '../models/task_item.dart';
 import '../models/planning.dart';
 import '../models/task_list.dart';
 import '../state/app_controller.dart';
+import '../services/reminder_service.dart';
 
 class _PendingAttachment {
   final String path;
@@ -113,10 +114,10 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     });
   }
 
-  Future<void> _pickFiles({required bool imagesOnly}) async {
+  Future<void> _pickFiles() async {
     final result = await FilePicker.platform.pickFiles(
       allowMultiple: true,
-      type: imagesOnly ? FileType.image : FileType.any,
+      type: FileType.any,
     );
     if (result == null || result.files.isEmpty) return;
 
@@ -134,7 +135,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     });
   }
 
-  Future<void> _pasteScreenshot({bool silentIfNoImage = false}) async {
+  Future<void> _pasteScreenshot() async {
     if (!Platform.isWindows || _isPasting) return;
     setState(() => _isPasting = true);
 
@@ -183,15 +184,6 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
         );
       }
     });
-
-    if (!saved && !silentIfNoImage) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('剪贴板里当前没有图片（先截图后再点粘贴或按 Ctrl+V）'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
   }
 
   Future<void> _submit() async {
@@ -252,9 +244,10 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
             TextField(
               controller: _notesCtrl,
               maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: '备注描述（可选）',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintMaxLines: 2,
+                hintText: Platform.isWindows ? '添加备注，或按 Ctrl+V 粘贴图片' : '添加备注…',
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -272,7 +265,13 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
                 ActionChip(
                   avatar: const Icon(Icons.notifications_outlined, size: 16),
                   label: Text(
-                    _reminderAt == null ? '定时提醒' : fmt.format(_reminderAt!),
+                    _reminderAt != null
+                        ? fmt.format(_reminderAt!)
+                        : (!_manualDue && parsed.reminder != null
+                            ? '到时提醒'
+                            : ReminderService.instance.autoLabel(
+                                _manualDue ? _dueDate : parsed.due ?? _dueDate,
+                                DateTime.now())),
                   ),
                   onPressed: () => _pickDateTime(forReminder: true),
                 ),
@@ -361,28 +360,10 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (Platform.isWindows)
-                      TextButton.icon(
-                        onPressed: _isPasting ? null : () => _pasteScreenshot(),
-                        icon:
-                            const Icon(Icons.content_paste_outlined, size: 16),
-                        label: const Text('粘贴截图'),
-                      ),
-                    TextButton.icon(
-                      onPressed: () => _pickFiles(imagesOnly: true),
-                      icon: const Icon(Icons.image_outlined, size: 16),
-                      label: const Text('传图片'),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => _pickFiles(imagesOnly: false),
-                      icon: const Icon(Icons.upload_file_outlined, size: 16),
-                      label: const Text('传文件'),
-                    ),
-                  ],
-                ),
+                IconButton(
+                    tooltip: '添加图片或文件',
+                    onPressed: _pickFiles,
+                    icon: const Icon(Icons.add_rounded)),
               ],
             ),
             if (_pendingAttachments.isEmpty)
@@ -401,9 +382,7 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
                   color: _isDragging ? cs.primary.withAlpha(20) : null,
                 ),
                 child: Text(
-                  Platform.isWindows
-                      ? '可直接拖入图片/文件，或按 Ctrl+V 粘贴截图'
-                      : '可在此直接选择图片或文件，随任务一起创建',
+                  Platform.isWindows ? '可将图片或文件拖到这里' : '点 + 添加图片或文件',
                   style: TextStyle(
                     fontSize: 12,
                     color: cs.onSurface.withAlpha(140),
@@ -462,7 +441,7 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.keyV &&
               HardwareKeyboard.instance.isControlPressed) {
-            unawaited(_pasteScreenshot(silentIfNoImage: true));
+            unawaited(_pasteScreenshot());
           }
           // Return ignored so TextFields always handle normal Ctrl+V text paste!
           return KeyEventResult.ignored;

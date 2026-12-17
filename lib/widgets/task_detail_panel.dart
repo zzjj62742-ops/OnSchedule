@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'attachment_menu.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
@@ -12,6 +13,7 @@ import '../models/attachment_item.dart';
 import '../models/task_item.dart';
 import '../services/attachment_service.dart';
 import '../state/app_controller.dart';
+import '../services/reminder_service.dart';
 import 'image_viewer_page.dart';
 
 class TaskDetailPanel extends StatefulWidget {
@@ -138,24 +140,17 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     }
   }
 
-  Future<void> _pasteScreenshot({bool silentIfNoImage = false}) async {
+  Future<void> _pasteScreenshot() async {
     if (!Platform.isWindows || _isPastingImage) return;
     setState(() => _isPastingImage = true);
-    final ok = await widget.controller
-        .pasteClipboardImageAttachment(widget.task.id);
+    final ok =
+        await widget.controller.pasteClipboardImageAttachment(widget.task.id);
     if (mounted) {
       setState(() => _isPastingImage = false);
       if (ok) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('已从剪贴板粘贴截图为图片附件'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      } else if (!silentIfNoImage) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('剪贴板里当前没有图片（先截图后再点粘贴或按 Ctrl+V）'),
             duration: Duration(seconds: 2),
           ),
         );
@@ -453,8 +448,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
           controller: _notesCtrl,
           maxLines: null,
           minLines: 3,
-          decoration: const InputDecoration(
-            hintText: '添加任务详细说明或笔记…',
+          decoration: InputDecoration(
+            hintMaxLines: 2,
+            hintText: Platform.isWindows ? '添加备注，或按 Ctrl+V 粘贴图片' : '添加备注…',
             border: InputBorder.none,
           ),
           onChanged: (_) => _scheduleTextSave(),
@@ -482,7 +478,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             _SchedulePill(
               icon: Icons.notifications_active_outlined,
               label: task.reminderAt == null
-                  ? '定时提醒'
+                  ? ReminderService.instance
+                      .autoLabel(task.dueDate, task.createdAt)
                   : _formatShortDateTime(task.reminderAt!),
               isActive: task.reminderAt != null,
               onTap: () => _pickDateTime(forReminder: true),
@@ -616,239 +613,220 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.attach_file,
+            Row(
+              children: [
+                Icon(
+                  Icons.attach_file,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    attachments.isEmpty ? '附件' : '附件 ${attachments.length}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '添加图片或文件',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _addAttachments(imagesOnly: false),
+                  icon: Icon(
+                    Icons.add_rounded,
                     size: 18,
                     color: cs.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      attachments.isEmpty ? '附件' : '附件 ${attachments.length}',
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (attachments.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Center(
+                  child: Text(
+                    Platform.isWindows ? '可将图片或文件拖到这里' : '点 + 添加图片或文件',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: cs.onSurface.withAlpha(110),
+                    ),
+                  ),
+                ),
+              ),
+            if (images.isNotEmpty) ...[
+              Builder(
+                builder: (context) {
+                  final safeIdx =
+                      _currentImageIndex.clamp(0, images.length - 1);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: 220,
+                        child: Stack(
+                          children: [
+                            ScrollConfiguration(
+                              behavior:
+                                  ScrollConfiguration.of(context).copyWith(
+                                dragDevices: {
+                                  PointerDeviceKind.touch,
+                                  PointerDeviceKind.mouse,
+                                  PointerDeviceKind.trackpad,
+                                },
+                              ),
+                              child: PageView.builder(
+                                controller: _imagePageCtrl,
+                                itemCount: images.length,
+                                onPageChanged: (i) =>
+                                    setState(() => _currentImageIndex = i),
+                                itemBuilder: (_, idx) {
+                                  final img = images[idx];
+                                  return Center(
+                                    child: FutureBuilder<File>(
+                                      future: AttachmentService.instance
+                                          .getLocalFile(img.remoteName),
+                                      builder: (_, snap) {
+                                        return _HoverableImageCard(
+                                          file: snap.data,
+                                          onTap: () => _openAttachment(
+                                            img,
+                                            allImages: images,
+                                          ),
+                                          onCopy: Platform.isWindows
+                                              ? () => _copyAttachment(img)
+                                              : null,
+                                          onSave: !Platform.isWindows
+                                              ? () => _saveAttachment(img)
+                                              : null,
+                                          onDelete: () => widget.controller
+                                              .deleteAttachment(img),
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            if (images.length > 1 && safeIdx > 0)
+                              Positioned(
+                                left: 4,
+                                top: 0,
+                                bottom: 0,
+                                child: Center(
+                                  child: IconButton.filled(
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: Colors.black45,
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(32, 32),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                    tooltip: '上一张',
+                                    icon: const Icon(Icons.chevron_left,
+                                        size: 22),
+                                    onPressed: () => _goToImagePage(
+                                        safeIdx - 1, images.length),
+                                  ),
+                                ),
+                              ),
+                            if (images.length > 1 &&
+                                safeIdx < images.length - 1)
+                              Positioned(
+                                right: 4,
+                                top: 0,
+                                bottom: 0,
+                                child: Center(
+                                  child: IconButton.filled(
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: Colors.black45,
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(32, 32),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                    tooltip: '下一张',
+                                    icon: const Icon(Icons.chevron_right,
+                                        size: 22),
+                                    onPressed: () => _goToImagePage(
+                                        safeIdx + 1, images.length),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (images.length > 1) ...[
+                        const SizedBox(height: 6),
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${safeIdx + 1} / ${images.length}',
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+            ...files.map(
+              (att) => GestureDetector(
+                onSecondaryTapUp: Platform.isWindows
+                    ? (e) => attachmentMenu(
+                        context, e.globalPosition, () => _copyAttachment(att),
+                        open: () => _openAttachment(att))
+                    : null,
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: cs.outlineVariant.withAlpha(90)),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.insert_drive_file_outlined,
+                        color: cs.primary),
+                    title: Text(
+                      att.fileName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
-                  ),
-                  if (Platform.isWindows)
-                    IconButton(
-                      tooltip: '粘贴截图 (Ctrl+V)',
-                      visualDensity: VisualDensity.compact,
-                      onPressed:
-                          _isPastingImage ? null : () => _pasteScreenshot(),
-                      icon: Icon(
-                        Icons.content_paste_outlined,
-                        size: 18,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: '上传图片',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _addAttachments(imagesOnly: true),
-                    icon: Icon(
-                      Icons.image_outlined,
-                      size: 18,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '上传文件',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _addAttachments(imagesOnly: false),
-                    icon: Icon(
-                      Icons.upload_file_outlined,
-                      size: 18,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-
-              if (attachments.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Center(
-                    child: Text(
+                    subtitle: Text(
                       Platform.isWindows
-                          ? '拖入文件，或 Ctrl+V 粘贴截图'
-                          : '点击上方图标上传图片或文件',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurface.withAlpha(110),
-                      ),
+                          ? att.formattedSize
+                          : '${att.formattedSize} · 长按保存',
+                    ),
+                    onTap: () => _openAttachment(att),
+                    onLongPress:
+                        !Platform.isWindows ? () => _saveAttachment(att) : null,
+                    trailing: IconButton(
+                      tooltip: '删除附件',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      onPressed: () => widget.controller.deleteAttachment(att),
                     ),
                   ),
-                ),
-
-        if (images.isNotEmpty) ...[
-          Builder(
-            builder: (context) {
-              final safeIdx = _currentImageIndex.clamp(0, images.length - 1);
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: 220,
-                    child: Stack(
-                      children: [
-                        ScrollConfiguration(
-                          behavior: ScrollConfiguration.of(context).copyWith(
-                            dragDevices: {
-                              PointerDeviceKind.touch,
-                              PointerDeviceKind.mouse,
-                              PointerDeviceKind.trackpad,
-                            },
-                          ),
-                          child: PageView.builder(
-                            controller: _imagePageCtrl,
-                            itemCount: images.length,
-                            onPageChanged: (i) =>
-                                setState(() => _currentImageIndex = i),
-                            itemBuilder: (_, idx) {
-                              final img = images[idx];
-                              return Center(
-                                child: FutureBuilder<File>(
-                                  future: AttachmentService.instance
-                                      .getLocalFile(img.remoteName),
-                                  builder: (_, snap) {
-                                    return _HoverableImageCard(
-                                      file: snap.data,
-                                      onTap: () => _openAttachment(
-                                        img,
-                                        allImages: images,
-                                      ),
-                                      onCopy: Platform.isWindows
-                                          ? () => _copyAttachment(img)
-                                          : null,
-                                      onSave: !Platform.isWindows
-                                          ? () => _saveAttachment(img)
-                                          : null,
-                                      onDelete: () => widget.controller
-                                          .deleteAttachment(img),
-                                    );
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        if (images.length > 1 && safeIdx > 0)
-                          Positioned(
-                            left: 4,
-                            top: 0,
-                            bottom: 0,
-                            child: Center(
-                              child: IconButton.filled(
-                                style: IconButton.styleFrom(
-                                  backgroundColor: Colors.black45,
-                                  foregroundColor: Colors.white,
-                                  minimumSize: const Size(32, 32),
-                                  padding: EdgeInsets.zero,
-                                ),
-                                tooltip: '上一张',
-                                icon: const Icon(Icons.chevron_left, size: 22),
-                                onPressed: () =>
-                                    _goToImagePage(safeIdx - 1, images.length),
-                              ),
-                            ),
-                          ),
-                        if (images.length > 1 && safeIdx < images.length - 1)
-                          Positioned(
-                            right: 4,
-                            top: 0,
-                            bottom: 0,
-                            child: Center(
-                              child: IconButton.filled(
-                                style: IconButton.styleFrom(
-                                  backgroundColor: Colors.black45,
-                                  foregroundColor: Colors.white,
-                                  minimumSize: const Size(32, 32),
-                                  padding: EdgeInsets.zero,
-                                ),
-                                tooltip: '下一张',
-                                icon: const Icon(Icons.chevron_right, size: 22),
-                                onPressed: () =>
-                                    _goToImagePage(safeIdx + 1, images.length),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (images.length > 1) ...[
-                    const SizedBox(height: 6),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${safeIdx + 1} / ${images.length}',
-                          style: TextStyle(
-                            color: cs.onSurfaceVariant,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        ...files.map(
-          (att) => GestureDetector(
-            onSecondaryTap:
-                Platform.isWindows ? () => _copyAttachment(att) : null,
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 6),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant.withAlpha(90)),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: ListTile(
-                dense: true,
-                leading:
-                    Icon(Icons.insert_drive_file_outlined, color: cs.primary),
-                title: Text(
-                  att.fileName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  Platform.isWindows
-                      ? '${att.formattedSize} · 右键复制'
-                      : '${att.formattedSize} · 长按保存',
-                ),
-                onTap: () => _openAttachment(att),
-                onLongPress:
-                    !Platform.isWindows ? () => _saveAttachment(att) : null,
-                trailing: IconButton(
-                  tooltip: '删除附件',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  onPressed: () => widget.controller.deleteAttachment(att),
                 ),
               ),
             ),
-          ),
-        ),
           ],
         ),
       ],
@@ -862,7 +840,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.keyV &&
               HardwareKeyboard.instance.isControlPressed) {
-            unawaited(_pasteScreenshot(silentIfNoImage: true));
+            unawaited(_pasteScreenshot());
           }
           // Return ignored so TextFields always handle normal Ctrl+V text paste!
           return KeyEventResult.ignored;
@@ -987,7 +965,11 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
           children: [
             GestureDetector(
               onTap: widget.onTap,
-              onSecondaryTap: widget.onCopy,
+              onSecondaryTapUp: widget.onCopy == null
+                  ? null
+                  : (e) => attachmentMenu(
+                      context, e.globalPosition, widget.onCopy!,
+                      open: widget.onTap),
               onLongPress: widget.onSave,
               child: Container(
                 decoration: BoxDecoration(

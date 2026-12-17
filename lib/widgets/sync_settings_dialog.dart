@@ -10,6 +10,7 @@ import '../services/desktop_service.dart';
 import '../services/settings_service.dart';
 import '../services/webdav_client.dart';
 import '../state/app_controller.dart';
+import '../services/reminder_service.dart';
 
 class SyncSettingsDialog extends StatefulWidget {
   final AppController controller;
@@ -242,6 +243,23 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   ],
                   onChanged: (v) {
                     if (v != null) widget.controller.setTheme(v);
+                  }),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                  decoration: const InputDecoration(
+                      labelText: '截止日默认提醒',
+                      helperText:
+                          '仅用于未单独设提醒的任务。早于选定时间截止，或当天错过该时段后新建的任务，会在截止时提醒。',
+                      helperMaxLines: 4),
+                  value: ReminderService.instance.defaultHour,
+                  items: const [
+                    DropdownMenuItem(value: 6, child: Text('早上 06:00')),
+                    DropdownMenuItem(value: 7, child: Text('早上 07:00')),
+                    DropdownMenuItem(value: 8, child: Text('早上 08:00')),
+                    DropdownMenuItem(value: -1, child: Text('关闭自动提醒')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) widget.controller.setDueHour(v);
                   }),
               const SizedBox(height: 16),
               Container(
