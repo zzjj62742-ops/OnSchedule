@@ -52,16 +52,22 @@ void main() {
     addTearDown(() => tester.view.resetDevicePixelRatio());
     tester.view.physicalSize = const Size(360, 720);
     await tester.runAsync(ctrl.initialize);
-    await ctrl.createTask(title: 'first');
-    await ctrl.createTask(title: 'second');
-    final before = ctrl.visibleTasks.first.id;
-    ctrl.reorder(0, 2);
-    expect(ctrl.visibleTasks.last.id, before);
+    await ctrl.createTask(title: 'first', priority: TaskPriority.high);
+    await ctrl.createTask(title: 'second', dueDate: DateTime(2035));
+    expect(ctrl.visibleTasks.first.title, 'first');
     await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
     await tester.pumpAndSettle();
     expect(find.text('复盘'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
+    expect(find.byIcon(Icons.drag_indicator), findsNothing);
+    expect(find.byTooltip('排序'), findsOneWidget);
+    await tester.tap(find.byTooltip('排序'));
+    await tester.pumpAndSettle();
+    expect(find.text('按分类'), findsOneWidget);
+    expect(find.text('按重要程度'), findsOneWidget);
+    await tester.tap(find.text('按截止日期'));
+    await tester.pumpAndSettle();
+    expect(ctrl.visibleTasks.first.title, 'second');
     await tester.tap(find.byTooltip('标记为已完成').first);
     await tester.pumpAndSettle();
     expect(ctrl.visibleTasks.length, 1);
@@ -72,8 +78,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('复盘'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
+    expect(find.byIcon(Icons.drag_indicator), findsNothing);
+    expect(find.byTooltip('排序'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+    ctrl.dispose();
+  });
+  testWidgets('sorts by list, keeping pinned tasks first', (tester) async {
+    final ctrl = AppController(database: _MemoryDb());
+    final now = DateTime.now();
+    ctrl.lists.addAll([
+      for (final id in ['z', 'a'])
+        TaskList(id: id, name: id, colorValue: 0, sortOrder: 0, updatedAt: now)
+    ]);
+    for (final id in ['a', 'z', 'pin']) {
+      ctrl.allTasks.add(TaskItem(
+          id: id,
+          title: id,
+          listId: id == 'pin' ? 'a' : id,
+          createdAt: now,
+          updatedAt: now,
+          isPinned: id == 'pin'));
+    }
+    ctrl.setTaskSort(TaskSort.category);
+    expect(ctrl.visibleTasks.map((t) => t.id), ['pin', 'z', 'a']);
     ctrl.dispose();
   });
   testWidgets('undo restores the repeat and removes its next occurrence',

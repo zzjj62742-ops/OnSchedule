@@ -926,6 +926,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _sortButton() {
+    final ctrl = widget.controller;
+    return PopupMenuButton<TaskSort>(
+      tooltip: '排序',
+      icon: const Icon(Icons.sort, size: 22),
+      onSelected: ctrl.setTaskSort,
+      itemBuilder: (_) => [
+        for (final mode in TaskSort.values)
+          CheckedPopupMenuItem(
+              value: mode,
+              checked: ctrl.taskSort == mode,
+              child: Text(mode.label)),
+      ],
+    );
+  }
+
   Widget _buildTaskListPane({required bool isWide}) {
     final ctrl = widget.controller;
     final tasks = ctrl.visibleTasks;
@@ -1017,6 +1033,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     onPressed: _toggleMultiSelectMode,
                   ),
+                if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                    ctrl.searchQuery.trim().isNotEmpty)
+                  _sortButton(),
                 IconButton(
                   tooltip: '搜索任务',
                   icon: const Icon(Icons.search, size: 20),
@@ -1235,9 +1254,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   )
-                : ReorderableListView.builder(
-                    buildDefaultDragHandles: false,
-                    onReorder: ctrl.reorder,
+                : ListView.builder(
                     padding: const EdgeInsets.only(bottom: 80),
                     itemCount: tasks.length,
                     itemBuilder: (_, index) {
@@ -1247,78 +1264,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       return TaskMotion(
                           key: ValueKey(task.id),
                           entering: ctrl.isNew(task.id),
-                          leaving: ctrl.canSort && ctrl.isCompleting(task.id),
+                          leaving:
+                              ctrl.hideCompleted && ctrl.isCompleting(task.id),
                           child: DecoratedBox(
                               decoration: BoxDecoration(
                                   border: Border(
                                       bottom: BorderSide(
                                           color: cs.outlineVariant
                                               .withAlpha(65)))),
-                              child: Row(children: [
-                                if (ctrl.canSort && !_isMultiSelectMode)
-                                  ReorderableDragStartListener(
-                                      index: index,
-                                      child: MouseRegion(
-                                          cursor: SystemMouseCursors.grab,
-                                          child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 5,
-                                                      vertical: 12),
-                                              child: Icon(Icons.drag_indicator,
-                                                  size: 17,
-                                                  color: cs.outline
-                                                      .withAlpha(130))))),
-                                Expanded(
-                                    child: GestureDetector(
-                                        onLongPressStart: Platform.isAndroid
-                                            ? (d) => _showTaskContextMenu(
-                                                task, d.globalPosition)
-                                            : null,
-                                        child: TaskTile(
-                                          isCompleting:
-                                              ctrl.isCompleting(task.id),
-                                          task: task,
-                                          list: ctrl.getListById(task.listId),
-                                          subtaskCount: subtasks.length,
-                                          completedSubtaskCount: subtasks
-                                              .where((s) => s.isCompleted)
-                                              .length,
-                                          attachmentCount: attachments.length,
-                                          isSelected: isWide &&
-                                              ctrl.selectedTaskId == task.id,
-                                          isMultiSelectMode: _isMultiSelectMode,
-                                          isCheckedForBatch: _batchSelectedIds
-                                              .contains(task.id),
-                                          onToggle: () =>
-                                              ctrl.toggleTaskCompleted(task),
-                                          onSecondaryTapDown:
-                                              (Platform.isWindows ||
-                                                      Platform.isMacOS ||
-                                                      Platform.isLinux)
-                                                  ? (d) => _showTaskContextMenu(
-                                                        task,
-                                                        d.globalPosition,
-                                                      )
-                                                  : null,
-                                          onTap: () {
-                                            if (_isMultiSelectMode) {
-                                              setState(() {
-                                                if (_batchSelectedIds
-                                                    .contains(task.id)) {
-                                                  _batchSelectedIds
-                                                      .remove(task.id);
-                                                } else {
-                                                  _batchSelectedIds
-                                                      .add(task.id);
-                                                }
-                                              });
-                                              return;
-                                            }
-                                            openTaskEditor(task.id);
-                                          },
-                                        )))
-                              ])));
+                              child: GestureDetector(
+                                  onLongPressStart: Platform.isAndroid
+                                      ? (d) => _showTaskContextMenu(
+                                          task, d.globalPosition)
+                                      : null,
+                                  child: TaskTile(
+                                    isCompleting: ctrl.isCompleting(task.id),
+                                    task: task,
+                                    list: ctrl.getListById(task.listId),
+                                    subtaskCount: subtasks.length,
+                                    completedSubtaskCount: subtasks
+                                        .where((s) => s.isCompleted)
+                                        .length,
+                                    attachmentCount: attachments.length,
+                                    isSelected: isWide &&
+                                        ctrl.selectedTaskId == task.id,
+                                    isMultiSelectMode: _isMultiSelectMode,
+                                    isCheckedForBatch:
+                                        _batchSelectedIds.contains(task.id),
+                                    onToggle: () =>
+                                        ctrl.toggleTaskCompleted(task),
+                                    onSecondaryTapDown: (Platform.isWindows ||
+                                            Platform.isMacOS ||
+                                            Platform.isLinux)
+                                        ? (d) => _showTaskContextMenu(
+                                              task,
+                                              d.globalPosition,
+                                            )
+                                        : null,
+                                    onTap: () {
+                                      if (_isMultiSelectMode) {
+                                        setState(() {
+                                          if (_batchSelectedIds
+                                              .contains(task.id)) {
+                                            _batchSelectedIds.remove(task.id);
+                                          } else {
+                                            _batchSelectedIds.add(task.id);
+                                          }
+                                        });
+                                        return;
+                                      }
+                                      openTaskEditor(task.id);
+                                    },
+                                  ))));
                     },
                   ),
           ),
@@ -1387,6 +1384,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         size: 20,
                       ),
                     ),
+                    if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                        ctrl.searchQuery.trim().isNotEmpty)
+                      _sortButton(),
                     IconButton(
                       tooltip: '搜索任务',
                       icon: const Icon(Icons.search),

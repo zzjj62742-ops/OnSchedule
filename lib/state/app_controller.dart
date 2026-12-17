@@ -15,6 +15,15 @@ import '../services/reminder_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
 
+enum TaskSort {
+  date('按截止日期'),
+  priority('按重要程度'),
+  category('按分类');
+
+  final String label;
+  const TaskSort(this.label);
+}
+
 enum SmartFilter { all, today, next7Days, calendar, completed, trash }
 
 class AppController extends ChangeNotifier {
@@ -25,18 +34,23 @@ class AppController extends ChangeNotifier {
   SharedPreferences? _prefs;
   final _recent = <String, Timer>{};
   bool isNew(String id) => _recent.containsKey(id);
-  String get _key => 'order_${_activeListId ?? _activeSmartFilter?.name}';
-  bool get canSort =>
+  String get _sortKey =>
+      'task_sort_${_activeListId ?? _activeSmartFilter?.name}';
+  bool get hideCompleted =>
       _searchQuery.trim().isEmpty &&
       ![SmartFilter.completed, SmartFilter.trash, SmartFilter.calendar]
           .contains(_activeSmartFilter);
-  void reorder(int from, int to) {
-    final rows = visibleTasks;
-    if (!canSort || from >= rows.length || to > rows.length) return;
-    if (from < to) to--;
-    if (from == to || rows[from].isPinned != rows[to].isPinned) return;
-    rows.insert(to, rows.removeAt(from));
-    _prefs?.setStringList(_key, rows.map((t) => t.id).toList());
+  final _sorts = <String, TaskSort>{};
+  TaskSort get taskSort => _sorts.putIfAbsent(_sortKey, () {
+        final saved = _prefs?.getString(_sortKey);
+        return TaskSort.values
+                .where((mode) => mode.name == saved)
+                .firstOrNull ??
+            TaskSort.priority;
+      });
+  void setTaskSort(TaskSort mode) {
+    _sorts[_sortKey] = mode;
+    _prefs?.setString(_sortKey, mode.name);
     notifyListeners();
   }
 
@@ -148,18 +162,8 @@ class AppController extends ChangeNotifier {
       smart: _activeSmartFilter,
       listId: _activeListId,
       query: _searchQuery,
+      sort: taskSort,
     );
-    final order = canSort ? _prefs?.getStringList(_key) : null;
-    if (order != null) {
-      final rank = {for (var i = 0; i < order.length; i++) order[i]: i};
-      final old = {for (var i = 0; i < rows.length; i++) rows[i].id: i};
-      rows.sort((a, b) {
-        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
-        final x = rank[a.id], y = rank[b.id];
-        if (x == null && y == null) return old[a.id]!.compareTo(old[b.id]!);
-        return (x ?? -1).compareTo(y ?? -1);
-      });
-    }
     return rows;
   }
 
@@ -167,6 +171,7 @@ class AppController extends ChangeNotifier {
     required SmartFilter? smart,
     required String? listId,
     required String query,
+    TaskSort? sort,
   }) {
     Iterable<TaskItem> items = _tasks;
     final q = query.trim().toLowerCase();
@@ -216,6 +221,8 @@ class AppController extends ChangeNotifier {
     }
 
     final result = items.toList();
+    if (sort == null) return result;
+    final rank = {for (var i = 0; i < _lists.length; i++) _lists[i].id: i};
     result.sort((a, b) {
       if (_finished(a) != _finished(b)) {
         return _finished(a) ? 1 : -1;
@@ -223,15 +230,22 @@ class AppController extends ChangeNotifier {
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;
       }
-      if (a.priority.value != b.priority.value) {
-        return b.priority.value.compareTo(a.priority.value);
+      if (sort == TaskSort.category && a.listId != b.listId) {
+        final group = (rank[a.listId] ?? rank.length)
+            .compareTo(rank[b.listId] ?? rank.length);
+        return group != 0 ? group : a.listId.compareTo(b.listId);
       }
-      if (a.dueDate != null && b.dueDate != null) {
-        return a.dueDate!.compareTo(b.dueDate!);
+      final priority = b.priority.value.compareTo(a.priority.value);
+      if (sort == TaskSort.priority && priority != 0) return priority;
+      final x = a.dueDate, y = b.dueDate;
+      if (x == null && y != null) return 1;
+      if (x != null && y == null) return -1;
+      if (x != null && y != null && !x.isAtSameMomentAs(y)) {
+        return x.compareTo(y);
       }
-      if (a.dueDate != null) return -1;
-      if (b.dueDate != null) return 1;
-      return b.createdAt.compareTo(a.createdAt);
+      if (priority != 0) return priority;
+      final created = b.createdAt.compareTo(a.createdAt);
+      return created != 0 ? created : a.id.compareTo(b.id);
     });
     return result;
   }
