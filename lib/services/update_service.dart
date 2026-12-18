@@ -105,6 +105,43 @@ class UpdateService extends ChangeNotifier {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(hours: 1), (_) => poll());
     poll();
+    // The Windows installer needs four seconds to confirm startup and exit.
+    unawaited(Future<void>.delayed(const Duration(seconds: 10), () async {
+      try {
+        await cleanInstalledPackages(await getTemporaryDirectory(), current);
+      } catch (e) {
+        debugPrint('Update cache: $e');
+      }
+    }));
+  }
+
+  static Future<void> cleanInstalledPackages(
+      Directory base, String version) async {
+    final cache = Directory(p.join(base.path, 'OnSchedule-updates'));
+    if (await FileSystemEntity.type(cache.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return;
+    }
+    await for (final dir in cache.list(followLinks: false)) {
+      if (dir is! Directory) continue;
+      final name = p.basename(dir.path);
+      if (!RegExp(r'^\d{1,9}\.\d{1,9}\.\d{1,9}$').hasMatch(name) ||
+          UpdateAsset.newer(name, version)) {
+        continue;
+      }
+      await for (final item in dir.list(followLinks: false)) {
+        final leaf = p.basename(item.path);
+        if (item is File &&
+            RegExp(r'^release\.(apk|zip)(\.part)?$').hasMatch(leaf)) {
+          await item.delete();
+        } else if (item is Directory &&
+            leaf.startsWith('install-') &&
+            await File(p.join(item.path, 'done')).exists()) {
+          await item.delete(recursive: true);
+        }
+      }
+      if (await dir.list().isEmpty) await dir.delete();
+    }
   }
 
   void poll() {

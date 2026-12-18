@@ -8,6 +8,27 @@ import 'package:tickflow/services/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('clean installed packages only after successful installation', () async {
+    final base = await Directory.systemTemp.createTemp('ons-cache-');
+    addTearDown(() => base.delete(recursive: true));
+    Future<File> put(String path) =>
+        File('${base.path}/OnSchedule-updates/$path').create(recursive: true);
+    final apk = await put('3.3.1/release.apk');
+    final zip = await put('3.3.2/release.zip');
+    final old = await put('3.3.2/install-ok/previous/OnSchedule.exe');
+    await put('3.3.2/install-ok/done');
+    final pending = await put('3.3.3/release.zip');
+    final recovery =
+        await put('3.3.2/install-incomplete/previous/OnSchedule.exe');
+    final other = await put('3.3.2/notes.txt');
+    await UpdateService.cleanInstalledPackages(base, '3.3.2');
+    for (final file in [apk, zip, old]) {
+      expect(await file.exists(), isFalse);
+    }
+    for (final file in [pending, recovery, other]) {
+      expect(await file.exists(), isTrue);
+    }
+  });
   final bytes = [1, 2, 3];
   final release = {
     'tag_name': 'v3.10.0',
