@@ -38,7 +38,20 @@ void main() {
         home: Scaffold(
             body: FocusPage(clock: clock, controller: ctrl, wide: false))));
     expect(find.byType(FocusGlass), findsOneWidget);
-    await tester.tap(find.text('自定义'));
+    expect(find.text('自定义'), findsNothing);
+    expect(find.byTooltip('重置'), findsNothing);
+    await tester.tap(find.byTooltip('计时设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('休息'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10 分'));
+    await tester.pumpAndSettle();
+    expect(clock.label, '10:00');
+    await tester.tap(find.text('专注'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('25:00'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '0');
     await tester.enterText(find.byType(TextField).last, '12');

@@ -249,10 +249,30 @@ class FocusPage extends StatelessWidget {
     seconds.dispose();
   }
 
-  Widget controls(BuildContext context, bool compact) {
+  void settings(BuildContext context) {
+    showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('计时设置'),
+                insetPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                content: SizedBox(
+                    width: 320,
+                    child: SingleChildScrollView(
+                        child: ListenableBuilder(
+                            listenable: clock,
+                            builder: (context, _) => optionsPanel(context)))),
+                actions: [
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('完成'))
+                ]));
+  }
+
+  Widget optionsPanel(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tasks = controller.widgetTasks;
-    final active = clock.started;
+
     final options = clock.rest ? [5, 10, 15] : [15, 25, 45];
     final custom = !options.any((m) => clock.duration == Duration(minutes: m));
     Widget preset(int? m) {
@@ -269,17 +289,73 @@ class FocusPage extends StatelessWidget {
                       selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12))),
-              onPressed: active
-                  ? null
-                  : () => m == null
-                      ? editTime(context)
-                      : clock.configure(Duration(minutes: m)),
+              onPressed: () => m == null
+                  ? editTime(context)
+                  : clock.configure(Duration(minutes: m)),
               child: Text(m == null ? '自定义' : '$m 分',
                   style: const TextStyle(fontSize: 14))));
     }
 
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+                value: false,
+                label: Text('专注'),
+                icon: Icon(Icons.center_focus_strong_outlined, size: 18)),
+            ButtonSegment(
+                value: true,
+                label: Text('休息'),
+                icon: Icon(Icons.coffee_outlined, size: 18)),
+          ],
+          selected: {clock.rest},
+          onSelectionChanged: (v) => clock.reset(v.first)),
+      SizedBox(height: 12),
+      Row(children: [for (final m in options) preset(m), preset(null)]),
+      if (!clock.rest) ...[
+        const SizedBox(height: 16),
+        DecoratedBox(
+            decoration: BoxDecoration(
+                border: Border.all(color: cs.outlineVariant),
+                color: cs.surface.withAlpha(180),
+                borderRadius: BorderRadius.circular(14)),
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(children: [
+                  Icon(Icons.task_alt, size: 19, color: cs.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                    isExpanded: true,
+                    borderRadius: BorderRadius.circular(14),
+                    value: tasks.any((t) => t.id == clock.taskId)
+                        ? clock.taskId
+                        : '',
+                    disabledHint: Text(clock.title,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('自由专注')),
+                      for (final t in tasks)
+                        DropdownMenuItem(
+                            value: t.id,
+                            child: Text(t.title,
+                                maxLines: 1, overflow: TextOverflow.ellipsis))
+                    ],
+                    onChanged: (v) =>
+                        clock.choose(tasks.where((t) => t.id == v).firstOrNull),
+                  )))
+                ]))),
+      ]
+    ]);
+  }
+
+  Widget controls(BuildContext context, bool compact) {
+    final cs = Theme.of(context).colorScheme;
+    final active = clock.started;
     return SizedBox(
-        width: 340,
+        width: 260,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Material(
               color: Colors.transparent,
@@ -298,73 +374,11 @@ class FocusPage extends StatelessWidget {
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
                               ]))))),
-          SizedBox(height: compact ? 4 : 12),
-          SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                    value: false,
-                    label: Text('专注'),
-                    icon: Icon(Icons.center_focus_strong_outlined, size: 18)),
-                ButtonSegment(
-                    value: true,
-                    label: Text('休息'),
-                    icon: Icon(Icons.coffee_outlined, size: 18)),
-              ],
-              selected: {clock.rest},
-              onSelectionChanged: active ? null : (v) => clock.reset(v.first)),
-          SizedBox(height: compact ? 0 : 6),
-          SizedBox(
-              height: 48,
-              child: active
-                  ? Center(
-                      child: Text(
-                          clock.turning
-                              ? '准备开始'
-                              : clock.running
-                                  ? (clock.rest ? '休息中' : '专注中')
-                                  : '已暂停',
-                          style: TextStyle(
-                              color: cs.primary, fontWeight: FontWeight.w600)))
-                  : Row(children: [
-                      for (final m in options) preset(m),
-                      preset(null)
-                    ])),
-          SizedBox(height: compact ? 4 : 10),
-          DecoratedBox(
-              decoration: BoxDecoration(
-                  border: Border.all(color: cs.outlineVariant),
-                  color: cs.surface.withAlpha(180),
-                  borderRadius: BorderRadius.circular(14)),
-              child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(children: [
-                    Icon(Icons.task_alt, size: 19, color: cs.primary),
-                    const SizedBox(width: 10),
-                    Expanded(
-                        child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                      isExpanded: true,
-                      borderRadius: BorderRadius.circular(14),
-                      value: tasks.any((t) => t.id == clock.taskId)
-                          ? clock.taskId
-                          : '',
-                      disabledHint: Text(clock.title,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      items: [
-                        const DropdownMenuItem(value: '', child: Text('自由专注')),
-                        for (final t in tasks)
-                          DropdownMenuItem(
-                              value: t.id,
-                              child: Text(t.title,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis))
-                      ],
-                      onChanged: active
-                          ? null
-                          : (v) => clock.choose(
-                              tasks.where((t) => t.id == v).firstOrNull),
-                    )))
-                  ]))),
+          if (!clock.rest && clock.taskId != null)
+            Text(clock.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: cs.onSurfaceVariant)),
           SizedBox(height: compact ? 8 : 16),
           Row(children: [
             Expanded(
@@ -393,13 +407,13 @@ class FocusPage extends StatelessWidget {
                                             : '开始专注',
                             style: const TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w600))))),
-            const SizedBox(width: 14),
-            SizedBox.square(
-                dimension: 52,
-                child: IconButton.outlined(
-                    tooltip: '重置',
-                    onPressed: active ? () => clock.reset(clock.rest) : null,
-                    icon: const Icon(Icons.refresh_rounded)))
+            const SizedBox(width: 8),
+            IconButton(
+                tooltip: active ? '重置' : '计时设置',
+                onPressed: active
+                    ? () => clock.reset(clock.rest)
+                    : () => settings(context),
+                icon: Icon(active ? Icons.refresh_rounded : Icons.tune_rounded))
           ])
         ]));
   }
@@ -429,8 +443,8 @@ class FocusPage extends StatelessWidget {
             final compact = box.maxHeight < 570;
             final size = math.min(
                 box.maxWidth - 36,
-                (box.maxHeight - (compact ? 296.0 : 350.0))
-                    .clamp(132.0, 460.0));
+                (box.maxHeight - (compact ? 188.0 : 218.0))
+                    .clamp(132.0, 400.0));
             return SingleChildScrollView(
                 child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: box.maxHeight),
