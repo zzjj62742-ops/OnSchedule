@@ -939,6 +939,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ],
                       action: Row(mainAxisSize: MainAxisSize.min, children: [
+                        SizedBox(
+                            width: 40,
+                            child: IconButton(
+                              tooltip: '新建清单',
+                              icon: Icon(Icons.add_circle_outline,
+                                  size: 19, color: cs.primary),
+                              onPressed: () => _showListDialog(),
+                            )),
                         if (editableLists.isNotEmpty)
                           SizedBox(
                               width: 40,
@@ -965,14 +973,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                             .ellipsis))
                                               ]))
                                       ])),
-                        SizedBox(
-                            width: 40,
-                            child: IconButton(
-                              tooltip: '新建清单',
-                              icon: Icon(Icons.add_circle_outline,
-                                  size: 19, color: cs.primary),
-                              onPressed: () => _showListDialog(),
-                            ))
                       ])),
                 ],
               ),

@@ -68,6 +68,8 @@ void main() {
     expect(find.byTooltip('编辑清单'), findsOneWidget);
     expect(tester.getCenter(find.byTooltip('编辑清单')).dy,
         tester.getCenter(find.byTooltip('新建清单')).dy);
+    expect(tester.getCenter(find.byTooltip('新建清单')).dx,
+        lessThan(tester.getCenter(find.byTooltip('编辑清单')).dx));
     await tester.tap(find.byTooltip('编辑清单'));
     await tester.pumpAndSettle();
     expect(find.text('inbox'), findsOneWidget);
