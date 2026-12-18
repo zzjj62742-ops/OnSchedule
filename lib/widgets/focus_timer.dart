@@ -249,7 +249,7 @@ class FocusPage extends StatelessWidget {
     seconds.dispose();
   }
 
-  Widget controls(BuildContext context) {
+  Widget controls(BuildContext context, bool compact) {
     final cs = Theme.of(context).colorScheme;
     final tasks = controller.widgetTasks;
     final active = clock.started;
@@ -281,6 +281,24 @@ class FocusPage extends StatelessWidget {
     return SizedBox(
         width: 340,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Material(
+              color: Colors.transparent,
+              child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: active ? null : () => editTime(context),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(clock.label,
+                          style: TextStyle(
+                              fontSize: compact ? 48 : 62,
+                              height: 1.15,
+                              letterSpacing: -1,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurface,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ]))))),
+          SizedBox(height: compact ? 4 : 12),
           SegmentedButton<bool>(
               showSelectedIcon: false,
               segments: const [
@@ -295,25 +313,7 @@ class FocusPage extends StatelessWidget {
               ],
               selected: {clock.rest},
               onSelectionChanged: active ? null : (v) => clock.reset(v.first)),
-          const SizedBox(height: 18),
-          Material(
-              color: Colors.transparent,
-              child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: active ? null : () => editTime(context),
-                  child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(clock.label,
-                          style: TextStyle(
-                              fontSize: 86,
-                              height: 1.15,
-                              letterSpacing: -3,
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ]))))),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 0 : 6),
           SizedBox(
               height: 48,
               child: active
@@ -330,7 +330,7 @@ class FocusPage extends StatelessWidget {
                       for (final m in options) preset(m),
                       preset(null)
                     ])),
-          const SizedBox(height: 16),
+          SizedBox(height: compact ? 4 : 10),
           DecoratedBox(
               decoration: BoxDecoration(
                   border: Border.all(color: cs.outlineVariant),
@@ -365,7 +365,7 @@ class FocusPage extends StatelessWidget {
                               tasks.where((t) => t.id == v).firstOrNull),
                     )))
                   ]))),
-          const SizedBox(height: 24),
+          SizedBox(height: compact ? 8 : 16),
           Row(children: [
             Expanded(
                 child: SizedBox(
@@ -426,18 +426,18 @@ class FocusPage extends StatelessWidget {
                           ?.copyWith(fontWeight: FontWeight.w600)),
                 ])),
           Expanded(child: LayoutBuilder(builder: (context, box) {
-            final side = box.maxWidth >= 705;
-            final double size = side
-                ? math.min(435, box.maxWidth * .47)
-                : math.min(
-                    box.maxWidth - 40, (box.maxHeight * .41).clamp(180, 350));
+            final compact = box.maxHeight < 570;
+            final size = math.min(
+                box.maxWidth - 36,
+                (box.maxHeight - (compact ? 296.0 : 350.0))
+                    .clamp(132.0, 460.0));
             return SingleChildScrollView(
                 child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: box.maxHeight),
                     child: Center(
                         child: Padding(
                             padding: EdgeInsets.symmetric(
-                                horizontal: side ? 20 : 18, vertical: 16),
+                                horizontal: 18, vertical: 8),
                             child: ListenableBuilder(
                                 listenable: clock,
                                 builder: (context, _) {
@@ -450,24 +450,12 @@ class FocusPage extends StatelessWidget {
                                           flowing: clock.running,
                                           turns: clock.turns,
                                           rest: clock.rest));
-                                  if (side) {
-                                    return Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          glass,
-                                          SizedBox(
-                                              width: math.min(
-                                                  64, box.maxWidth * .045)),
-                                          Flexible(child: controls(context))
-                                        ]);
-                                  }
                                   return Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         glass,
-                                        const SizedBox(height: 14),
-                                        controls(context)
+                                        SizedBox(height: compact ? 0 : 4),
+                                        controls(context, compact)
                                       ]);
                                 })))));
           }))
