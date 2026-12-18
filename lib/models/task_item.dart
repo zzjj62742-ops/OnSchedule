@@ -41,44 +41,59 @@ enum RepeatRule {
   }
 
   DateTime? nextOccurrence(DateTime base) {
+    final date = base.isUtc ? DateTime.utc : DateTime.new;
+    DateTime shifted(int days) => date(
+        base.year,
+        base.month,
+        base.day + days,
+        base.hour,
+        base.minute,
+        base.second,
+        base.millisecond,
+        base.microsecond);
     switch (this) {
       case RepeatRule.none:
         return null;
       case RepeatRule.daily:
-        return base.add(const Duration(days: 1));
+        return shifted(1);
       case RepeatRule.weekdays:
-        var next = base.add(const Duration(days: 1));
+        var days = 1;
+        var next = shifted(days);
         while (next.weekday == DateTime.saturday ||
             next.weekday == DateTime.sunday) {
-          next = next.add(const Duration(days: 1));
+          next = shifted(++days);
         }
         return next;
       case RepeatRule.weekly:
-        return base.add(const Duration(days: 7));
+        return shifted(7);
       case RepeatRule.monthly:
         final nextMonth = base.month == 12 ? 1 : base.month + 1;
         final nextYear = base.month == 12 ? base.year + 1 : base.year;
-        final maxDay = DateTime(nextYear, nextMonth + 1, 0).day;
+        final maxDay = date(nextYear, nextMonth + 1, 0).day;
         final day = base.day > maxDay ? maxDay : base.day;
-        return DateTime(
+        return date(
           nextYear,
           nextMonth,
           day,
           base.hour,
           base.minute,
           base.second,
+          base.millisecond,
+          base.microsecond,
         );
       case RepeatRule.yearly:
         final nextYear = base.year + 1;
-        final maxDay = DateTime(nextYear, base.month + 1, 0).day;
+        final maxDay = date(nextYear, base.month + 1, 0).day;
         final day = base.day > maxDay ? maxDay : base.day;
-        return DateTime(
+        return date(
           nextYear,
           base.month,
           day,
           base.hour,
           base.minute,
           base.second,
+          base.millisecond,
+          base.microsecond,
         );
     }
   }

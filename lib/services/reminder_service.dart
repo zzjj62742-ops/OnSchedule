@@ -76,6 +76,37 @@ class ReminderService {
     _initialized = true;
   }
 
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
+  Future<bool> requestExact(List<TaskItem> tasks) async {
+    try {
+      if (await _android?.canScheduleExactNotifications() != true) {
+        await _android?.requestExactAlarmsPermission();
+      }
+      if (await _android?.canScheduleExactNotifications() != true) return false;
+      await rescheduleAll(tasks);
+      return true;
+    } catch (e) {
+      debugPrint('精确提醒未启用：$e');
+      return false;
+    }
+  }
+
+  Future<void> _schedule(
+      Future<void> Function(AndroidScheduleMode) schedule) async {
+    try {
+      if (await _android?.canScheduleExactNotifications() == true) {
+        await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+        return;
+      }
+    } catch (e) {
+      debugPrint('使用普通提醒：$e');
+    }
+    await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+  }
+
   void _configureLocalTimeZone() {
     final now = DateTime.now();
     final offsetMs = now.timeZoneOffset.inMilliseconds;
@@ -120,16 +151,16 @@ class ReminderService {
       const details = NotificationDetails(android: androidDetails);
 
       try {
-        await _plugin.zonedSchedule(
-          _notificationId(task.id),
-          task.title,
-          task.notes.isNotEmpty ? task.notes : '任务到期提醒',
-          scheduledDate,
-          details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-        );
+        await _schedule((mode) => _plugin.zonedSchedule(
+              _notificationId(task.id),
+              task.title,
+              task.notes.isNotEmpty ? task.notes : '任务到期提醒',
+              scheduledDate,
+              details,
+              androidScheduleMode: mode,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+            ));
       } catch (_) {
         // Ignore if user denied notification permissions on Android
       }
@@ -154,7 +185,7 @@ class ReminderService {
       if (end == null || _focusEnd != end || !end.isAfter(DateTime.now())) {
         return;
       }
-      await _plugin.zonedSchedule(
+      await _schedule((mode) => _plugin.zonedSchedule(
           _focusId,
           '如期清单 · 番茄钟',
           message,
@@ -162,9 +193,9 @@ class ReminderService {
           const NotificationDetails(
               android: AndroidNotificationDetails('focus_timer', '番茄钟',
                   importance: Importance.high, priority: Priority.high)),
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          androidScheduleMode: mode,
           uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime);
+              UILocalNotificationDateInterpretation.absoluteTime));
     } catch (e) {
       debugPrint('番茄钟通知未能设置：$e');
     }

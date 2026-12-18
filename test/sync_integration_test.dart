@@ -1,0 +1,201 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tickflow/models/attachment_item.dart';
+import 'package:tickflow/models/subtask_item.dart';
+import 'package:tickflow/models/task_item.dart';
+import 'package:tickflow/services/attachment_service.dart';
+import 'package:tickflow/services/database_service.dart';
+import 'package:tickflow/services/desktop_service.dart';
+import 'package:tickflow/services/settings_service.dart';
+import 'package:tickflow/services/storage_paths.dart';
+import 'package:tickflow/services/sync_service.dart';
+import 'package:tickflow/services/webdav_client.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  final factory = databaseFactoryFfi;
+  final now = DateTime.utc(2024, 2, 29, 17, 42, 30, 456);
+  test('calendar preserves UTC, local time and subsecond precision', () {
+    expect(RepeatRule.yearly.nextOccurrence(now),
+        DateTime.utc(2025, 2, 28, 17, 42, 30, 456));
+    expect(RepeatRule.monthly.nextOccurrence(now),
+        DateTime.utc(2024, 3, 29, 17, 42, 30, 456));
+    expect(RepeatRule.weekdays.nextOccurrence(DateTime(2026, 1, 30, 9)),
+        DateTime(2026, 2, 2, 9));
+  });
+  test('temporary Windows installations skip startup registration', () {
+    expect(DesktopService.isTemporaryInstall('C:/temp/test/app.exe', 'C:/Temp'),
+        isTrue);
+    expect(DesktopService.isTemporaryInstall('C:/Tempest/app.exe', 'C:/Temp'),
+        isFalse);
+  });
+  test('attachment names are single file components', () {
+    expect(checkedAttachmentName('abc_1.png'), 'abc_1.png');
+    for (final name in ['', '..', 'a/b', 'a\\b', 'CON.txt', 'a.', 'a.txt ']) {
+      expect(() => checkedAttachmentName(name), throwsFormatException);
+    }
+  });
+  for (final v in [1, 2]) {
+    test('upgrade from schema $v keeps existing tasks', () async {
+      final dir = await Directory.systemTemp.createTemp('ons-db');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = '${dir.path}/old.db';
+      final old = await factory.openDatabase(path,
+          options: OpenDatabaseOptions(
+              version: v,
+              onCreate: (db, _) async {
+                await db.execute(
+                    'CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT)');
+                if (v == 2) {
+                  await db.execute(
+                      'ALTER TABLE tasks ADD COLUMN is_trashed INTEGER NOT NULL DEFAULT 0');
+                }
+                await db.insert('tasks', {'id': 't', 'title': 'keep'});
+              }));
+      await old.close();
+      final db = await DatabaseService.openStore(factory, path);
+      addTearDown(db.close);
+      final row = (await db.query('tasks')).single;
+      expect(row['title'], 'keep');
+      expect(row['is_trashed'], 0);
+      expect(row['is_pinned'], 0);
+    });
+  }
+  group('sync', () {
+    late DatabaseService db;
+    late Directory dir;
+    late AttachmentService files;
+    const config = WebDavConfig(
+        serverUrl: 'https://example.com/', username: 'test', password: 'test');
+    final att = AttachmentItem(
+        id: 'a',
+        taskId: 't',
+        remoteName: 'a.bin',
+        fileName: 'file',
+        fileSize: 3,
+        isImage: false,
+        createdAt: now,
+        updatedAt: now);
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      final handle =
+          await DatabaseService.openStore(factory, inMemoryDatabasePath);
+      addTearDown(handle.close);
+      db = DatabaseService.withDatabase(handle);
+      dir = await Directory.systemTemp.createTemp('ons-files');
+      addTearDown(() => dir.delete(recursive: true));
+      files = AttachmentService.inDirectory(dir);
+    });
+    SyncService service(Future<http.Response> Function(http.Request) handle) =>
+        SyncService.withServices(db, files,
+            createClient: () => WebDavClient(
+                baseUrl: config.serverUrl,
+                username: 'test',
+                password: 'test',
+                client: MockClient((r) async =>
+                    r.method == 'MKCOL' ? http.Response('', 201) : handle(r))));
+    for (final table in ['task_lists', 'tasks', 'subtasks', 'attachments']) {
+      test('concurrent edit in $table cancels transaction', () async {
+        await db.upsertTask(TaskItem(
+            id: 't',
+            title: 't',
+            listId: 'inbox',
+            createdAt: now,
+            updatedAt: now));
+        await db.upsertSubtask(
+            SubtaskItem(id: 's', title: 's', taskId: 't', updatedAt: now));
+        await db.upsertAttachment(att);
+        final lists = await db.getAllLists();
+        final tasks = await db.getAllTasks();
+        final subs = await db.getAllSubtasks();
+        final attachments = await db.getAllAttachments();
+        final snapshot = SyncSnapshot(lists, tasks, subs, attachments);
+        await (await db.database).update(table, {'is_deleted': 1});
+        await expectLater(
+            db.applySyncedData(
+                expected: snapshot,
+                lists: lists,
+                tasks: tasks,
+                subtasks: subs,
+                attachments: attachments),
+            throwsStateError);
+        expect((await (await db.database).query(table)).first['is_deleted'], 1);
+      });
+    }
+    test('412 retries with fresh state then 304 skips uploads', () async {
+      int puts = 0;
+      final sync = service((r) async {
+        if (r.method == 'GET') {
+          if (r.headers['if-none-match'] == '"ok"') {
+            return http.Response('', 304);
+          }
+          return http.Response('', 404);
+        }
+        expect(r.method, 'PUT');
+        return ++puts == 1
+            ? http.Response('', 412)
+            : http.Response('', 201, headers: {'etag': '"ok"'});
+      });
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect(puts, 2);
+    });
+    test('partial attachment is discarded and retried', () async {
+      await db.upsertAttachment(att);
+      final file = await files.getLocalFile(att.remoteName);
+      int gets = 0;
+      final sync = service((r) async {
+        if (r.url.path.endsWith('a.bin')) {
+          return http.Response.bytes(++gets == 1 ? [1] : [1, 2, 3], 200);
+        }
+        return http.Response('', r.method == 'GET' ? 404 : 201);
+      });
+      expect((await sync.syncNow(config)).success, isFalse);
+      expect(await dir.list().toList(), isEmpty);
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect(await file.readAsBytes(), [1, 2, 3]);
+    });
+    test('failed snapshot upload preserves deleted binary until confirmed',
+        () async {
+      await db.upsertAttachment(att.copyWith(isDeleted: true));
+      final file = await files.getLocalFile(att.remoteName);
+      await file.writeAsBytes([1, 2, 3]);
+      bool fail = true;
+      final sync = service((r) async {
+        if (r.method == 'GET') return http.Response('', 404);
+        if (r.method == 'DELETE') return http.Response('', 204);
+        return http.Response('', fail ? 503 : 201);
+      });
+      expect((await sync.syncNow(config)).success, isFalse);
+      expect(await file.exists(), isTrue);
+      fail = false;
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect(await file.exists(), isFalse);
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect(await db.getAllAttachments(includeDeleted: true), isEmpty);
+    });
+    test('file upload and edit during PUT', () async {
+      await db.upsertAttachment(att);
+      await (await files.getLocalFile(att.remoteName)).writeAsBytes([1, 2, 3]);
+      final sync = service((r) async {
+        if (r.method != 'PUT') return http.Response('', 404);
+        if (r.url.path.endsWith('a.bin')) {
+          expect(r.bodyBytes, [1, 2, 3]);
+        } else {
+          expect(jsonDecode(r.body)['attachments'], hasLength(1));
+          await db.upsertList(
+              (await db.getAllLists()).first.copyWith(name: 'changed'));
+        }
+        return http.Response('', 201);
+      });
+      expect((await sync.syncNow(config)).success, isFalse);
+      expect((await db.getAllLists()).first.name, 'changed');
+    });
+  });
+}

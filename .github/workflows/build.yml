@@ -74,6 +74,7 @@ jobs:
           perms = [
               '<uses-permission android:name="android.permission.INTERNET"/>',
               '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
           ]
@@ -283,6 +284,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Test on Windows
+        run: flutter test
 
       - name: Build Windows Release
         run: flutter build windows --release

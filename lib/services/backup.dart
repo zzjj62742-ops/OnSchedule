@@ -1,3 +1,4 @@
+import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -25,11 +26,8 @@ class Backup {
         () {
           final item = AttachmentItem.fromJson(row);
           final name = item.remoteName;
-          if (!RegExp(r'^[a-zA-Z0-9_-]+(?:\.[^\\/:*?"<>|\x00-\x1f]+)?$')
-                  .hasMatch(name) ||
-              name.endsWith('.') ||
-              name.endsWith(' ') ||
-              !names.add(name.toLowerCase())) {
+          checkedAttachmentName(name);
+          if (!names.add(name.toLowerCase())) {
             throw const FormatException('附件名无效或重复');
           }
           return item;

@@ -92,6 +92,7 @@ class AppController extends ChangeNotifier {
 
   WebDavConfig _webDavConfig = const WebDavConfig();
   bool _restoring = false;
+  final syncChanges = ValueNotifier<int>(0);
   bool _isSyncing = false;
   bool _lastSyncFailed = false;
   String? _syncStatusMessage;
@@ -197,7 +198,7 @@ class AppController extends ChangeNotifier {
     try {
       final rows = widgetTasks
           .take(4)
-          .map((t) => t.title.replaceAll('\n', ' '))
+          .map((t) => {'id': t.id, 'title': t.title.replaceAll('\n', ' ')})
           .toList();
       await const MethodChannel('onschedule/widget')
           .invokeMethod<void>('refresh', rows);
@@ -412,7 +413,7 @@ class AppController extends ChangeNotifier {
       updatedAt: DateTime.now().toUtc(),
     );
     await _db.upsertList(list);
-    await _reloadFromDb();
+    _lists = await _db.getAllLists();
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -427,7 +428,7 @@ class AppController extends ChangeNotifier {
         updatedAt: DateTime.now().toUtc(),
       ),
     );
-    await _reloadFromDb();
+    _lists = await _db.getAllLists();
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -519,7 +520,8 @@ class AppController extends ChangeNotifier {
     );
     await _db.upsertTask(task);
     await ReminderService.instance.scheduleForTask(task);
-    await _reloadFromDb();
+    _tasks = await _db.getAllTasks();
+    unawaited(_refreshWidget());
     _recent[task.id] = Timer(const Duration(milliseconds: 850), () {
       _recent.remove(task.id);
     });
@@ -533,7 +535,8 @@ class AppController extends ChangeNotifier {
     final saved = updated.copyWith(updatedAt: DateTime.now().toUtc());
     await _db.upsertTask(saved);
     await ReminderService.instance.scheduleForTask(saved);
-    await _reloadFromDb();
+    _tasks = await _db.getAllTasks();
+    unawaited(_refreshWidget());
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -769,7 +772,7 @@ class AppController extends ChangeNotifier {
       updatedAt: DateTime.now().toUtc(),
     );
     await _db.upsertSubtask(sub);
-    await _reloadFromDb();
+    _subtasks = await _db.getAllSubtasks();
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -781,7 +784,7 @@ class AppController extends ChangeNotifier {
         updatedAt: DateTime.now().toUtc(),
       ),
     );
-    await _reloadFromDb();
+    _subtasks = await _db.getAllSubtasks();
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -793,7 +796,7 @@ class AppController extends ChangeNotifier {
         updatedAt: DateTime.now().toUtc(),
       ),
     );
-    await _reloadFromDb();
+    _subtasks = await _db.getAllSubtasks();
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -812,7 +815,7 @@ class AppController extends ChangeNotifier {
     for (final att in picked) {
       await _db.upsertAttachment(att);
     }
-    await _reloadFromDb();
+    _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();
     return picked.length;
@@ -827,7 +830,7 @@ class AppController extends ChangeNotifier {
     for (final att in added) {
       await _db.upsertAttachment(att);
     }
-    await _reloadFromDb();
+    _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();
     return added.length;
@@ -839,7 +842,7 @@ class AppController extends ChangeNotifier {
     );
     if (att == null) return false;
     await _db.upsertAttachment(att);
-    await _reloadFromDb();
+    _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();
     return true;
@@ -850,7 +853,7 @@ class AppController extends ChangeNotifier {
       att.copyWith(isDeleted: true, updatedAt: DateTime.now().toUtc()),
     );
     await AttachmentService.instance.deleteLocalFile(att.remoteName);
-    await _reloadFromDb();
+    _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -883,7 +886,7 @@ class AppController extends ChangeNotifier {
     if (!silent) {
       _syncStatusMessage = '正在与 WebDAV 同步…';
     }
-    notifyListeners();
+    syncChanges.value++;
 
     final journal = history;
     try {
@@ -899,12 +902,15 @@ class AppController extends ChangeNotifier {
       } else {
         _lastSyncFailed = true;
       }
-      if (result.dataChanged) await _reloadFromDb(rescheduleReminders: true);
+      if (result.dataChanged) {
+        await _reloadFromDb(rescheduleReminders: true);
+        notifyListeners();
+      }
       _syncStatusMessage = result.message;
       return result;
     } finally {
       _isSyncing = false;
-      notifyListeners();
+      syncChanges.value++;
     }
   }
 
@@ -977,6 +983,7 @@ class AppController extends ChangeNotifier {
     _autoSyncDebounce?.cancel();
     _periodicSyncTimer?.cancel();
     ReminderService.instance.dispose();
+    syncChanges.dispose();
     theme.dispose();
     super.dispose();
   }

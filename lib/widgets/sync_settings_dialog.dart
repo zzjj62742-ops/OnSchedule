@@ -263,6 +263,22 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   onChanged: (v) {
                     if (v != null) widget.controller.setDueHour(v);
                   }),
+              if (Platform.isAndroid)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('精确提醒'),
+                  subtitle: const Text('允许「闹钟和提醒」可减少延迟。未授权时仍使用普通提醒。'),
+                  trailing: const Icon(Icons.alarm),
+                  onTap: () async {
+                    final ok = await ReminderService.instance
+                        .requestExact(widget.controller.allTasks);
+                    if (!mounted) return;
+                    setState(() {
+                      _statusText = ok ? '已启用精确提醒' : '精确提醒未启用，继续使用普通提醒';
+                      _statusIsError = false;
+                    });
+                  },
+                ),
               UpdatePanel(widget.controller),
               const Divider(),
               Container(
@@ -333,7 +349,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 onChanged: (v) => setState(() => _autoSync = v),
               ),
               ListenableBuilder(
-                  listenable: widget.controller,
+                  listenable: Listenable.merge(
+                      [widget.controller, widget.controller.syncChanges]),
                   builder: (context, _) {
                     final ctrl = widget.controller;
                     final history = ctrl.history;
@@ -387,12 +404,16 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('开机自动启动'),
-                  subtitle: const Text('登录 Windows 时自动启动如期清单'),
+                  subtitle: Text(DesktopService.instance.temporaryInstall
+                      ? '请先将程序解压到固定目录'
+                      : '登录 Windows 时自动启动如期清单'),
                   value: _autoStart,
-                  onChanged: (v) async {
-                    setState(() => _autoStart = v);
-                    await DesktopService.instance.setAutoStart(v);
-                  },
+                  onChanged: DesktopService.instance.temporaryInstall
+                      ? null
+                      : (v) async {
+                          setState(() => _autoStart = v);
+                          await DesktopService.instance.setAutoStart(v);
+                        },
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

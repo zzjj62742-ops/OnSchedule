@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show mapEquals;
+import 'storage_paths.dart';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -13,6 +15,7 @@ import '../models/task_list.dart';
 
 class DatabaseService {
   DatabaseService._();
+  DatabaseService.withDatabase(Database db) : _db = db;
   static final DatabaseService instance = DatabaseService._();
 
   Database? _db;
@@ -32,12 +35,16 @@ class DatabaseService {
     }
 
     final appDir = await getApplicationDocumentsDirectory();
-    final dbDir = Directory(p.join(appDir.path, 'TickFlow'));
+    final dbDir = Directory(p.join(appDir.path, dataDirectoryName));
     if (!await dbDir.exists()) {
       await dbDir.create(recursive: true);
     }
-    final dbPath = p.join(dbDir.path, 'tickflow.db');
+    final dbPath = p.join(dbDir.path, databaseFileName);
 
+    return openStore(isDesktop ? databaseFactoryFfi : databaseFactory, dbPath);
+  }
+
+  static Future<Database> openStore(DatabaseFactory factory, String dbPath) {
     Future<void> onCreate(Database db, int version) async {
       await db.execute('''
         CREATE TABLE task_lists (
@@ -131,39 +138,20 @@ class DatabaseService {
     }
 
     Future<void> onUpgrade(Database db, int oldVersion, int newVersion) async {
-      if (oldVersion < 2) {
-        try {
+      final columns = (await db.rawQuery('PRAGMA table_info(tasks)'))
+          .map((row) => row['name'])
+          .toSet();
+      for (final column in ['is_trashed', 'is_pinned']) {
+        if (!columns.contains(column)) {
           await db.execute(
-            'ALTER TABLE tasks ADD COLUMN is_trashed INTEGER NOT NULL DEFAULT 0',
-          );
-        } catch (_) {}
-      }
-      if (oldVersion < 3) {
-        try {
-          await db.execute(
-            'ALTER TABLE tasks ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0',
-          );
-        } catch (_) {}
+              'ALTER TABLE tasks ADD COLUMN $column INTEGER NOT NULL DEFAULT 0');
+        }
       }
     }
 
-    if (isDesktop) {
-      return databaseFactory.openDatabase(
-        dbPath,
+    return factory.openDatabase(dbPath,
         options: OpenDatabaseOptions(
-          version: 3,
-          onCreate: onCreate,
-          onUpgrade: onUpgrade,
-        ),
-      );
-    }
-
-    return openDatabase(
-      dbPath,
-      version: 3,
-      onCreate: onCreate,
-      onUpgrade: onUpgrade,
-    );
+            version: 3, onCreate: onCreate, onUpgrade: onUpgrade));
   }
 
   // ---------- Task Lists ----------
@@ -271,81 +259,66 @@ class DatabaseService {
 
   // ---------- Batch Upsert for Sync ----------
 
+  Future<void> verifySnapshot(SyncSnapshot expected) async {
+    final db = await database;
+    await db.transaction((txn) => expected.verify(txn));
+  }
+
+  // A null snapshot is reserved for an explicit backup import (merge only).
   Future<void> applySyncedData({
-    List<TaskItem>? expectedTasks,
+    SyncSnapshot? expected,
     required List<TaskList> lists,
     required List<TaskItem> tasks,
     required List<SubtaskItem> subtasks,
     required List<AttachmentItem> attachments,
   }) async {
     final db = await database;
+    final next = SyncSnapshot(lists, tasks, subtasks, attachments);
     await db.transaction((txn) async {
-      if (expectedTasks != null) {
-        final rows = await txn.query('tasks', columns: ['id', 'updated_at']);
-        final expected = {
-          for (final task in expectedTasks)
-            task.id: task.updatedAt.millisecondsSinceEpoch
-        };
-        if (rows.length != expected.length ||
-            rows.any((row) => expected[row['id']] != row['updated_at'])) {
-          throw StateError('本机任务已变化，将在下次同步时重试');
+      await expected?.verify(txn);
+      final batch = txn.batch();
+      for (final table in next.tables.keys) {
+        final before = expected?.tables[table];
+        final after = next.tables[table]!;
+        for (final row in after.values) {
+          if (!mapEquals(before?[row['id']], row)) {
+            batch.insert(table, row,
+                conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        }
+        // Only remove tombstones explicitly pruned by this merge.
+        if (before != null) {
+          for (final id in before.keys.where((id) => !after.containsKey(id))) {
+            batch.delete(table,
+                where: 'id = ? AND is_deleted = 1', whereArgs: [id]);
+          }
         }
       }
-      for (final list in lists) {
-        await txn.insert(
-          'task_lists',
-          list.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      for (final task in tasks) {
-        await txn.insert(
-          'tasks',
-          task.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      for (final sub in subtasks) {
-        await txn.insert(
-          'subtasks',
-          sub.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      for (final att in attachments) {
-        await txn.insert(
-          'attachments',
-          att.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
+      await batch.commit(noResult: true);
     });
   }
+}
 
-  Future<void> purgeExpiredTombstones(DateTime cutoffUtc) async {
-    final db = await database;
-    final cutoffMs = cutoffUtc.toUtc().millisecondsSinceEpoch;
-    await db.transaction((txn) async {
-      await txn.delete(
-        'task_lists',
-        where: 'is_deleted = 1 AND updated_at < ?',
-        whereArgs: [cutoffMs],
-      );
-      await txn.delete(
-        'tasks',
-        where: 'is_deleted = 1 AND updated_at < ?',
-        whereArgs: [cutoffMs],
-      );
-      await txn.delete(
-        'subtasks',
-        where: 'is_deleted = 1 AND updated_at < ?',
-        whereArgs: [cutoffMs],
-      );
-      await txn.delete(
-        'attachments',
-        where: 'is_deleted = 1 AND updated_at < ?',
-        whereArgs: [cutoffMs],
-      );
-    });
+class SyncSnapshot {
+  final Map<String, Map<String, Map<String, Object?>>> tables;
+  static Map<String, Map<String, Object?>> _index(
+          Iterable<Map<String, Object?>> rows) =>
+      {for (final row in rows) row['id'] as String: row};
+  SyncSnapshot(List<TaskList> lists, List<TaskItem> tasks,
+      List<SubtaskItem> subtasks, List<AttachmentItem> attachments)
+      : tables = {
+          'task_lists': _index(lists.map((e) => e.toMap())),
+          'tasks': _index(tasks.map((e) => e.toMap())),
+          'subtasks': _index(subtasks.map((e) => e.toMap())),
+          'attachments': _index(attachments.map((e) => e.toMap())),
+        };
+  Future<void> verify(Transaction txn) async {
+    for (final entry in tables.entries) {
+      final rows = await txn.query(entry.key);
+      if (rows.length != entry.value.length ||
+          rows.any((row) => !mapEquals(row, entry.value[row['id']]))) {
+        throw StateError('本机数据已变化，将在下次同步时重试');
+      }
+    }
   }
 }

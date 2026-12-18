@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -27,6 +28,16 @@ class WebDavException implements Exception {
       : 'WebDAV: $message';
 }
 
+class _FileUpload extends http.BaseRequest {
+  final File file;
+  _FileUpload(Uri url, this.file) : super('PUT', url);
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(file.openRead());
+  }
+}
+
 class WebDavClient {
   final String baseUrl;
   final String username;
@@ -45,7 +56,7 @@ class WebDavClient {
     final token = base64Encode(utf8.encode('$username:$password'));
     return {
       'Authorization': 'Basic $token',
-      'User-Agent': 'OnSchedule/3.3.8',
+      'User-Agent': 'OnSchedule/3.4.0',
     };
   }
 
@@ -184,6 +195,55 @@ class WebDavClient {
       throw WebDavException('上传失败: $relativePath', statusCode: res.statusCode);
     }
     return res.headers['etag'];
+  }
+
+  Future<void> uploadFile(String path, File file) async {
+    final request = _FileUpload(_resolve(path), file)
+      ..contentLength = await file.length()
+      ..headers.addAll({
+        ..._authHeaders,
+        'Content-Type': 'application/octet-stream',
+        'If-None-Match': '*'
+      });
+    final response =
+        await _client.send(request).timeout(const Duration(minutes: 10));
+    await response.stream.timeout(const Duration(seconds: 60)).drain<void>();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw WebDavException('附件上传失败', statusCode: response.statusCode);
+    }
+  }
+
+  Future<bool> downloadFile(String path, File target, int size) async {
+    final request = http.Request('GET', _resolve(path))
+      ..headers.addAll(_authHeaders);
+    final response =
+        await _client.send(request).timeout(const Duration(seconds: 60));
+    final stream = response.stream.timeout(const Duration(seconds: 60));
+    if (response.statusCode != 200) {
+      await stream.drain<void>();
+      if (response.statusCode == 404) return false;
+      throw WebDavException('附件下载失败', statusCode: response.statusCode);
+    }
+    final dir = await target.parent.createTemp('.partial-');
+    final temp = File('${dir.path}/download');
+    try {
+      final sink = temp.openWrite();
+      var received = 0;
+      try {
+        await sink.addStream(stream.map((bytes) {
+          received += bytes.length;
+          if (received > size) throw const FormatException('附件大小不符');
+          return bytes;
+        }));
+      } finally {
+        await sink.close();
+      }
+      if (received != size) return false;
+      await temp.rename(target.path);
+      return true;
+    } finally {
+      await dir.delete(recursive: true);
+    }
   }
 
   Future<void> delete(String relativePath) async {

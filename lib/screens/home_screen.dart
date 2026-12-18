@@ -108,6 +108,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             })));
   }
 
+  static const _widgetChannel = MethodChannel('onschedule/widget');
+  String? _pendingTask;
+  Future<void> _takeInitialTask() async {
+    try {
+      final id = await _widgetChannel.invokeMethod<String>('initialTask');
+      if (id != null && mounted) _queueWidgetTask(id);
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  void _queueWidgetTask(String id) {
+    _pendingTask = id;
+    widget.controller.removeListener(_openPendingTask);
+    widget.controller.addListener(_openPendingTask);
+    _openPendingTask();
+  }
+
+  void _openPendingTask() {
+    final ctrl = widget.controller;
+    if (ctrl.isLoading || _pendingTask == null) return;
+    ctrl.removeListener(_openPendingTask);
+    final id = _pendingTask!;
+    _pendingTask = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!ctrl.widgetTasks.any((task) => task.id == id)) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _searchCtrl.clear();
+      _showSearch = false;
+      ctrl.setSearchQuery('');
+      ctrl.selectSmartFilter(SmartFilter.all);
+      _openTaskEditor(id, MediaQuery.sizeOf(context).width >= 900);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   static const _listPalette = [
     0xFF4772FA,
     0xFFFF8F00,
@@ -125,6 +162,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _clock.loadDurations();
     _clock.onEnd = () => announceFocus(context, _clock);
     widget.controller.completionNotice = _completed;
+    if (Platform.isAndroid) {
+      _widgetChannel.setMethodCallHandler((call) async {
+        if (call.method == 'openTask') {
+          _queueWidgetTask(call.arguments as String);
+        }
+      });
+      _takeInitialTask();
+    }
     if (Platform.isWindows) _register();
     WidgetsBinding.instance.addObserver(this);
     DesktopService.instance.initTray(
@@ -219,6 +264,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (Platform.isAndroid) _widgetChannel.setMethodCallHandler(null);
+    widget.controller.removeListener(_openPendingTask);
     widget.controller.completionNotice = null;
     UpdateService.instance.removeListener(_updateReady);
     _clock.dispose();
@@ -978,66 +1025,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             Divider(height: 1, color: cs.outlineVariant),
-            Material(
-                color: cs.surface,
-                child: ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.only(left: 16, right: 6),
-                  leading: ctrl.isSyncing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          ctrl.webDavConfig.isConfigured
-                              ? Icons.cloud_done_outlined
-                              : Icons.cloud_off_outlined,
-                          size: 18,
-                          color: ctrl.webDavConfig.isConfigured
-                              ? Colors.green
-                              : cs.outline,
-                        ),
-                  title: Text(
-                    ctrl.webDavConfig.isConfigured ? '云同步' : '配置云同步',
-                    style: const TextStyle(fontSize: 13),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: ctrl.webDavConfig.isConfigured
-                      ? Text(
-                          ctrl.isSyncing
-                              ? '正在同步…'
-                              : (ctrl.lastSyncFailed
-                                  ? (ctrl.waitingForNetwork
-                                      ? '等待联网，点击重试'
-                                      : '同步失败，点击重试')
-                                  : _formatLastSyncTime(
-                                      ctrl.webDavConfig.lastSyncAt,
-                                    )),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: ctrl.lastSyncFailed
-                                ? Colors.redAccent
-                                : cs.onSurface.withAlpha(130),
-                          ),
-                        )
-                      : null,
-                  trailing: IconButton(
-                    tooltip: '同步与桌面设置',
-                    icon: const Icon(Icons.settings_outlined, size: 19),
-                    onPressed: () {
-                      closeIfDrawer();
-                      _openSyncSettings();
-                    },
-                  ),
-                  onTap: () {
-                    closeIfDrawer();
-                    _triggerSync();
-                  },
-                )),
+            ListenableBuilder(
+                listenable: ctrl.syncChanges,
+                builder: (context, _) => Material(
+                    color: cs.surface,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.only(left: 16, right: 6),
+                      leading: ctrl.isSyncing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              ctrl.webDavConfig.isConfigured
+                                  ? Icons.cloud_done_outlined
+                                  : Icons.cloud_off_outlined,
+                              size: 18,
+                              color: ctrl.webDavConfig.isConfigured
+                                  ? Colors.green
+                                  : cs.outline,
+                            ),
+                      title: Text(
+                        ctrl.webDavConfig.isConfigured ? '云同步' : '配置云同步',
+                        style: const TextStyle(fontSize: 13),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: ctrl.webDavConfig.isConfigured
+                          ? Text(
+                              ctrl.isSyncing
+                                  ? '正在同步…'
+                                  : (ctrl.lastSyncFailed
+                                      ? (ctrl.waitingForNetwork
+                                          ? '等待联网，点击重试'
+                                          : '同步失败，点击重试')
+                                      : _formatLastSyncTime(
+                                          ctrl.webDavConfig.lastSyncAt,
+                                        )),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: ctrl.lastSyncFailed
+                                    ? Colors.redAccent
+                                    : cs.onSurface.withAlpha(130),
+                              ),
+                            )
+                          : null,
+                      trailing: IconButton(
+                        tooltip: '同步与桌面设置',
+                        icon: const Icon(Icons.settings_outlined, size: 19),
+                        onPressed: () {
+                          closeIfDrawer();
+                          _openSyncSettings();
+                        },
+                      ),
+                      onTap: () {
+                        closeIfDrawer();
+                        _triggerSync();
+                      },
+                    ))),
           ],
         ),
       ),
@@ -1060,36 +1109,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _openTaskEditor(String taskId, bool isWide) {
+    final ctrl = widget.controller;
+    ctrl.selectTask(taskId);
+    if (!isWide) {
+      final target = ctrl.allTasks.firstWhere((t) => t.id == taskId);
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AnimatedBuilder(
+            animation: ctrl,
+            builder: (_, __) {
+              final latest = ctrl.allTasks.firstWhere(
+                (t) => t.id == taskId,
+                orElse: () => target,
+              );
+              return TaskDetailPanel(
+                controller: ctrl,
+                task: latest,
+                isFullScreen: true,
+              );
+            },
+          ),
+        ),
+      );
+    }
+  }
+
   Widget _buildTaskListPane({required bool isWide}) {
     final ctrl = widget.controller;
     final tasks = ctrl.visibleTasks;
     final cs = Theme.of(context).colorScheme;
 
-    void openTaskEditor(String taskId) {
-      ctrl.selectTask(taskId);
-      if (!isWide) {
-        final target = ctrl.allTasks.firstWhere((t) => t.id == taskId);
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AnimatedBuilder(
-              animation: ctrl,
-              builder: (_, __) {
-                final latest = ctrl.allTasks.firstWhere(
-                  (t) => t.id == taskId,
-                  orElse: () => target,
-                );
-                return TaskDetailPanel(
-                  controller: ctrl,
-                  task: latest,
-                  isFullScreen: true,
-                );
-              },
-            ),
-          ),
-        );
-      }
-    }
-
+    void openTaskEditor(String taskId) => _openTaskEditor(taskId, isWide);
     final inTrash = ctrl.activeSmartFilter == SmartFilter.trash;
     final inCalendar = ctrl.activeSmartFilter == SmartFilter.calendar &&
         ctrl.searchQuery.trim().isEmpty;
@@ -1484,7 +1535,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             TextButton.icon(
                               onPressed: () async {
                                 final n = await ctrl.clearCompletedTasks();
-                                if (mounted && n > 0) {
+                                if (context.mounted && n > 0) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                         content: Text('已将 $n 条已完成任务移入垃圾桶')),

@@ -288,7 +288,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     );
     if (ok == true) {
       await widget.controller.deleteTask(widget.task);
-      if (widget.isFullScreen && mounted) {
+      if (mounted && widget.isFullScreen) {
         Navigator.of(context).pop();
       }
     }
@@ -414,7 +414,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                 icon: const Icon(Icons.restore_from_trash, color: Colors.green),
                 onPressed: () async {
                   await widget.controller.restoreTasksBatch([task]);
-                  if (widget.isFullScreen && mounted) {
+                  if (mounted && widget.isFullScreen && context.mounted) {
                     Navigator.of(context).pop();
                   }
                 },
@@ -855,7 +855,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             if (paths.isEmpty) return;
             final count = await widget.controller
                 .addAttachmentsFromPaths(widget.task.id, paths);
-            if (count > 0 && mounted) {
+            if (count > 0 && context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text('已拖入并添加 $count 个附件'),

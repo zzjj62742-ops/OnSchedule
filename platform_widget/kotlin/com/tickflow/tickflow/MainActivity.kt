@@ -11,36 +11,63 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+
+private const val TASK = "onschedule.task"
 class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(TASK)?.let { channel?.invokeMethod("openTask", it) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "onschedule/widget")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "refresh") {
-                    result.notImplemented()
-                } else {
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "onschedule/widget")
+        channel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "initialTask" -> {
+                    result.success(intent.getStringExtra(TASK))
+                    intent.removeExtra(TASK)
+                }
+                "refresh" -> {
                     val rows = (call.arguments as List<*>).take(4)
-                    val text = rows.joinToString("\n") { "○   " + it.toString().take(28) }
-                    getSharedPreferences("schedule", MODE_PRIVATE).edit()
-                        .putString("rows", text.ifEmpty { "暂无待办" }).apply()
+                    val prefs = getSharedPreferences("schedule", MODE_PRIVATE).edit()
+                    for (index in 0..3) {
+                        val row = rows.getOrNull(index) as? Map<*, *>
+                        prefs.putString("id$index", row?.get("id") as? String)
+                        prefs.putString("title$index", row?.get("title") as? String)
+                    }
+                    prefs.remove("rows").apply()
                     val manager = AppWidgetManager.getInstance(this)
                     ScheduleWidget().onUpdate(this, manager,
                         manager.getAppWidgetIds(ComponentName(this, ScheduleWidget::class.java)))
                     result.success(null)
                 }
+                else -> result.notImplemented()
             }
+        }
     }
 }
 
 class ScheduleWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val view = RemoteViews(context.packageName, R.layout.schedule_card)
-        view.setTextViewText(R.id.rows, context.getSharedPreferences("schedule", Context.MODE_PRIVATE)
-            .getString("rows", "点击打开清单"))
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        view.setOnClickPendingIntent(R.id.card, PendingIntent.getActivity(context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        val prefs = context.getSharedPreferences("schedule", Context.MODE_PRIVATE)
+        fun open(code: Int, id: String?): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (id != null) intent.putExtra(TASK, id)
+            return PendingIntent.getActivity(context, code, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        view.setOnClickPendingIntent(R.id.card, open(0, null))
+        listOf(R.id.task0, R.id.task1, R.id.task2, R.id.task3).forEachIndexed { index, row ->
+            val title = prefs.getString("title$index", null)
+            view.setViewVisibility(row, if (title != null || index == 0) android.view.View.VISIBLE else android.view.View.GONE)
+            view.setTextViewText(row, if (title == null) "暂无待办" else "○   $title")
+            view.setOnClickPendingIntent(row, open(index + 1, prefs.getString("id$index", null)))
+        }
         ids.forEach { manager.updateAppWidget(it, view) }
     }
 }

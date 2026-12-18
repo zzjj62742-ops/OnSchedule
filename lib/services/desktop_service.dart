@@ -1,3 +1,4 @@
+import 'storage_paths.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -31,7 +32,8 @@ class DesktopService with WindowListener, TrayListener {
 
   String _generateToken() {
     final rng = Random.secure();
-    return List.generate(16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    return List.generate(
+        16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
   /// Ensures only one TickFlow instance runs on Windows using an OS-level
@@ -40,7 +42,7 @@ class DesktopService with WindowListener, TrayListener {
     if (!Platform.isWindows) return true;
 
     final appDir = await getApplicationDocumentsDirectory();
-    final lockDir = Directory(p.join(appDir.path, 'TickFlow'));
+    final lockDir = Directory(p.join(appDir.path, dataDirectoryName));
     if (!await lockDir.exists()) {
       await lockDir.create(recursive: true);
     }
@@ -108,7 +110,12 @@ class DesktopService with WindowListener, TrayListener {
     _autoStart = prefs.getBool(_kAutoStart) ?? true;
     _minimizeToTray = prefs.getBool(_kMinimizeToTray) ?? true;
 
-    await _applyAutoStartRegistry(_autoStart);
+    if (isTemporaryInstall(
+        Platform.resolvedExecutable, Directory.systemTemp.path)) {
+      _autoStart = false;
+    } else {
+      await _applyAutoStartRegistry(_autoStart);
+    }
 
     await windowManager.ensureInitialized();
     const options = WindowOptions(
@@ -156,7 +163,17 @@ class DesktopService with WindowListener, TrayListener {
     }
   }
 
+  static bool isTemporaryInstall(String exe, String temp) {
+    final paths = p.Context(style: p.Style.windows);
+    return paths.isWithin(paths.normalize(temp), paths.normalize(exe));
+  }
+
+  bool get temporaryInstall =>
+      Platform.isWindows &&
+      isTemporaryInstall(
+          Platform.resolvedExecutable, Directory.systemTemp.path);
   Future<void> setAutoStart(bool enabled) async {
+    if (temporaryInstall) return;
     _autoStart = enabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kAutoStart, enabled);

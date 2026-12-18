@@ -1,3 +1,4 @@
+import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
@@ -35,7 +36,12 @@ class SyncResult {
 }
 
 class SyncService {
-  SyncService._();
+  SyncService._()
+      : this.withServices(DatabaseService.instance, AttachmentService.instance);
+  SyncService.withServices(this.db, this.attachmentSvc, {this.createClient});
+  final DatabaseService db;
+  final AttachmentService attachmentSvc;
+  final WebDavClient Function()? createClient;
   static final SyncService instance = SyncService._();
 
   static const _kSyncedAttachmentsKey = 'webdav_synced_attachments_v1';
@@ -105,11 +111,12 @@ class SyncService {
   }
 
   Future<SyncResult> _syncOnce(WebDavConfig config) async {
-    final client = WebDavClient(
-      baseUrl: config.serverUrl,
-      username: config.username,
-      password: config.password,
-    );
+    final client = createClient?.call() ??
+        WebDavClient(
+          baseUrl: config.serverUrl,
+          username: config.username,
+          password: config.password,
+        );
 
     try {
       final folder = WebDavConfig.folderOrDefault(
@@ -135,7 +142,7 @@ class SyncService {
       }
 
       // 1. Load local state (including soft-deleted rows)
-      final db = DatabaseService.instance;
+
       final localLists = await db.getAllLists(includeDeleted: true);
       final localTasks = await db.getAllTasks(includeDeleted: true);
       final localSubtasks = await db.getAllSubtasks(includeDeleted: true);
@@ -157,7 +164,18 @@ class SyncService {
       final lastRemoteEtag = prefs.getString(lastRemoteEtagKey);
       final lastSyncedLocalDigest = prefs.getString(lastSyncedLocalDigestKey);
 
-      final attachmentSvc = AttachmentService.instance;
+      final expected =
+          SyncSnapshot(localLists, localTasks, localSubtasks, localAttachments);
+      final tombstoneCutoff =
+          DateTime.now().toUtc().subtract(const Duration(days: 30));
+      final purgeDue = localLists.any(
+              (e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)) ||
+          localTasks.any(
+              (e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)) ||
+          localSubtasks.any(
+              (e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)) ||
+          localAttachments
+              .any((e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff));
       var hasPendingAttachmentWork = false;
       for (final att in localAttachments) {
         if (att.isDeleted) {
@@ -168,6 +186,7 @@ class SyncService {
         } else {
           final localFile = await attachmentSvc.getLocalFile(att.remoteName);
           if (!await localFile.exists() ||
+              await localFile.length() != att.fileSize ||
               !knownRemoteAttachments.contains(att.remoteName)) {
             hasPendingAttachmentWork = true;
             break;
@@ -176,7 +195,8 @@ class SyncService {
       }
 
       // 2. Conditional GET with If-None-Match (HTTP 304 = 0 bytes downloaded!)
-      final canUse304FastPath = !hasPendingAttachmentWork &&
+      final canUse304FastPath = !purgeDue &&
+          !hasPendingAttachmentWork &&
           lastRemoteEtag != null &&
           lastRemoteEtag.isNotEmpty &&
           lastSyncedLocalDigest == localDigest;
@@ -259,6 +279,15 @@ class SyncService {
         getUpdatedAt: (e) => e.updatedAt,
       );
 
+      final seen = <String>{};
+      for (final att in mergedAttachments) {
+        if (att.fileSize < 0 ||
+            !seen.add(checkedAttachmentName(att.remoteName).toLowerCase())) {
+          throw const FormatException('无效或重复的附件');
+        }
+      }
+      String pathFor(AttachmentItem att) =>
+          '$attachmentsFolder/${Uri.encodeComponent(att.remoteName)}';
       // 4. Sync attachment binaries (skip already-synced attachments via cache!)
       var knownChanged = false;
       var cleanedChanged = false;
@@ -267,61 +296,33 @@ class SyncService {
       var downloaded = 0;
       var missing = 0;
 
-      for (final att in mergedAttachments) {
-        final remotePath = '$attachmentsFolder/${att.remoteName}';
-        if (att.isDeleted) {
-          await attachmentSvc.deleteLocalFile(att.remoteName);
-          if (knownRemoteAttachments.remove(att.remoteName)) {
-            knownChanged = true;
-          }
-          if (!cleanedDeletedAttachments.contains(att.remoteName)) {
-            try {
-              await client.delete(remotePath);
-              cleanedDeletedAttachments.add(att.remoteName);
-              cleanedChanged = true;
-            } catch (_) {
-              // Retry cleanup on next sync if transient network error occurs
-            }
-          }
-          continue;
-        }
+      Future<void> transfer(AttachmentItem att) async {
+        if (att.isDeleted) return;
+        final remotePath = pathFor(att);
         final localFile = await attachmentSvc.getLocalFile(att.remoteName);
-        if (await localFile.exists()) {
+        if (await localFile.exists() &&
+            await localFile.length() == att.fileSize) {
           if (!knownRemoteAttachments.contains(att.remoteName)) {
-            final hasRemote = await client.exists(remotePath);
-            if (!hasRemote) {
-              final bytes = await localFile.readAsBytes();
-              await client.uploadBytes(remotePath, bytes);
+            if (!await client.exists(remotePath)) {
+              await client.uploadFile(remotePath, localFile);
               uploaded++;
             }
-            knownRemoteAttachments.add(att.remoteName);
-            knownChanged = true;
           }
         } else {
-          final bytes = await client.downloadBytes(remotePath);
-          if (bytes == null || bytes.length != att.fileSize) {
+          if (!await client.downloadFile(remotePath, localFile, att.fileSize)) {
             missing++;
-            continue;
-          } else {
-            await attachmentSvc.saveDownloadedBytes(att.remoteName, bytes);
-            downloaded++;
-            if (knownRemoteAttachments.add(att.remoteName)) {
-              knownChanged = true;
-            }
+            return;
           }
+          downloaded++;
         }
+        if (knownRemoteAttachments.add(att.remoteName)) knownChanged = true;
       }
 
-      if (knownChanged) {
-        await prefs.setStringList(
-          syncedAttachmentsKey,
-          knownRemoteAttachments.toList(),
-        );
+      for (var i = 0; i < mergedAttachments.length; i += 2) {
+        await Future.wait(mergedAttachments.skip(i).take(2).map(transfer));
       }
 
       // 4.5 Physically purge permanently-deleted tombstones older than 30 days
-      final tombstoneCutoff =
-          DateTime.now().toUtc().subtract(const Duration(days: 30));
 
       final prunedLists = mergedLists
           .where((e) => !(e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)))
@@ -346,13 +347,6 @@ class SyncService {
         }
       }
 
-      if (cleanedChanged) {
-        await prefs.setStringList(
-          cleanedDeletedAttachmentsKey,
-          cleanedDeletedAttachments.toList(),
-        );
-      }
-
       final finalDigest = _canonicalDigest(
         lists: prunedLists,
         tasks: prunedTasks,
@@ -360,18 +354,8 @@ class SyncService {
         attachments: prunedAttachments,
       );
 
-      // 5. Save merged metadata locally only if changed, and purge expired rows
       final localChanged = finalDigest != localDigest;
-      if (localChanged) {
-        await db.applySyncedData(
-          lists: prunedLists,
-          expectedTasks: localTasks,
-          tasks: prunedTasks,
-          subtasks: prunedSubtasks,
-          attachments: prunedAttachments,
-        );
-        await db.purgeExpiredTombstones(tombstoneCutoff);
-      }
+      await db.verifySnapshot(expected);
 
       // 6. Upload merged JSON snapshot ONLY if remote is missing or differs
       final needUploadJson = !hasRemoteSnapshot || finalDigest != remoteDigest;
@@ -395,6 +379,17 @@ class SyncService {
         );
       }
 
+      // Recheck all four tables inside the write transaction after network I/O.
+      if (localChanged) {
+        await db.applySyncedData(
+            expected: expected,
+            lists: prunedLists,
+            tasks: prunedTasks,
+            subtasks: prunedSubtasks,
+            attachments: prunedAttachments);
+      } else {
+        await db.verifySnapshot(expected);
+      }
       await history.checkpoint(prunedTasks);
       if (missing > 0) {
         return SyncResult(
@@ -402,6 +397,27 @@ class SyncService {
             message: '任务已同步，$missing 个附件缺失或大小不符，将重试',
             dataChanged: true,
             syncedAt: DateTime.now());
+      }
+      // Never remove binaries until both replicas accepted the metadata.
+      for (final att in prunedAttachments.where((a) => a.isDeleted)) {
+        if (knownRemoteAttachments.remove(att.remoteName)) knownChanged = true;
+        if (cleanedDeletedAttachments.contains(att.remoteName)) continue;
+        try {
+          await client.delete(pathFor(att));
+          await attachmentSvc.deleteLocalFile(att.remoteName);
+          cleanedDeletedAttachments.add(att.remoteName);
+          cleanedChanged = true;
+        } on Exception {
+          // Retain the tombstone and retry at the next sync.
+        }
+      }
+      if (knownChanged) {
+        await prefs.setStringList(
+            syncedAttachmentsKey, knownRemoteAttachments.toList());
+      }
+      if (cleanedChanged) {
+        await prefs.setStringList(
+            cleanedDeletedAttachmentsKey, cleanedDeletedAttachments.toList());
       }
       // Persist ETag & synced local digest so idle polls return HTTP 304 (0 bytes)
       await prefs.setString(lastSyncedLocalDigestKey, finalDigest);

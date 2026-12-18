@@ -1,3 +1,4 @@
+import 'storage_paths.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -13,6 +14,8 @@ import '../models/attachment_item.dart';
 
 class AttachmentService {
   AttachmentService._();
+  AttachmentService.inDirectory(Directory directory)
+      : _attachmentsDir = directory;
   static final AttachmentService instance = AttachmentService._();
 
   final _uuid = const Uuid();
@@ -23,7 +26,8 @@ class AttachmentService {
       return _attachmentsDir!;
     }
     final appDir = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(appDir.path, 'TickFlow', 'attachments'));
+    final dir =
+        Directory(p.join(appDir.path, dataDirectoryName, 'attachments'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -33,7 +37,11 @@ class AttachmentService {
 
   Future<File> getLocalFile(String remoteName) async {
     final dir = await getAttachmentsDir();
-    return File(p.join(dir.path, remoteName));
+    final file = File(p.join(dir.path, checkedAttachmentName(remoteName)));
+    if (await FileSystemEntity.isLink(file.path)) {
+      throw const FormatException('附件不能是链接');
+    }
+    return file;
   }
 
   Future<List<AttachmentItem>> pickAttachments({
@@ -46,7 +54,6 @@ class AttachmentService {
     );
     if (result == null || result.files.isEmpty) return [];
 
-    final dir = await getAttachmentsDir();
     final created = <AttachmentItem>[];
 
     for (final picked in result.files) {
@@ -59,7 +66,7 @@ class AttachmentService {
       final ext = p.extension(picked.name).toLowerCase();
       final safeExt = ext.length <= 10 ? ext : '';
       final remoteName = '$id$safeExt';
-      final destFile = File(p.join(dir.path, remoteName));
+      final destFile = await getLocalFile(remoteName);
       await srcFile.copy(destFile.path);
 
       final size = await destFile.length();
@@ -86,7 +93,6 @@ class AttachmentService {
     required List<String> paths,
   }) async {
     if (paths.isEmpty) return [];
-    final dir = await getAttachmentsDir();
     final created = <AttachmentItem>[];
 
     for (final srcPath in paths) {
@@ -98,7 +104,7 @@ class AttachmentService {
       final ext = p.extension(originalName).toLowerCase();
       final safeExt = ext.length <= 10 ? ext : '';
       final remoteName = '$id$safeExt';
-      final destFile = File(p.join(dir.path, remoteName));
+      final destFile = await getLocalFile(remoteName);
       await srcFile.copy(destFile.path);
 
       final size = await destFile.length();
