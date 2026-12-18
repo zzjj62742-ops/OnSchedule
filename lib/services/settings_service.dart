@@ -2,6 +2,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class WebDavConfig {
+  static const defaultFolder = 'OnSchedule';
+
+  static String folderOrDefault(String? value) {
+    final folder = value?.trim() ?? '';
+    return folder.isEmpty ? defaultFolder : folder;
+  }
+
   final String serverUrl;
   final String remoteFolder;
   final String username;
@@ -11,7 +18,7 @@ class WebDavConfig {
 
   const WebDavConfig({
     this.serverUrl = 'https://dav.jianguoyun.com/dav/',
-    this.remoteFolder = 'TickFlow',
+    this.remoteFolder = defaultFolder,
     this.username = '',
     this.password = '',
     this.autoSync = true,
@@ -85,8 +92,10 @@ class SettingsService {
       }
     }
     return WebDavConfig(
-      serverUrl: prefs.getString(_kServerUrl) ?? 'https://dav.jianguoyun.com/dav/',
-      remoteFolder: prefs.getString(_kRemoteFolder) ?? 'TickFlow',
+      serverUrl:
+          prefs.getString(_kServerUrl) ?? 'https://dav.jianguoyun.com/dav/',
+      remoteFolder:
+          WebDavConfig.folderOrDefault(prefs.getString(_kRemoteFolder)),
       username: prefs.getString(_kUsername) ?? '',
       password: password ?? '',
       autoSync: prefs.getBool(_kAutoSync) ?? true,
@@ -102,7 +111,7 @@ class SettingsService {
     await prefs.setString(_kServerUrl, config.serverUrl.trim());
     await prefs.setString(
       _kRemoteFolder,
-      config.remoteFolder.trim().isEmpty ? 'TickFlow' : config.remoteFolder.trim(),
+      WebDavConfig.folderOrDefault(config.remoteFolder),
     );
     await prefs.setString(_kUsername, config.username.trim());
     if (await _writeSecurePassword(trimmedPassword)) {

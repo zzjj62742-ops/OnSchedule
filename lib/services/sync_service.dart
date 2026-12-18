@@ -112,9 +112,8 @@ class SyncService {
     );
 
     try {
-      final folder = config.remoteFolder.trim().isEmpty
-          ? 'TickFlow'
-          : config.remoteFolder.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+      final folder = WebDavConfig.folderOrDefault(
+          config.remoteFolder.trim().replaceAll(RegExp(r'^/+|/+$'), ''));
       final attachmentsFolder = '$folder/attachments';
       final dataFile = '$folder/sync_data.json';
       final folderCacheKey = '${config.serverUrl}|${config.username}|$folder';

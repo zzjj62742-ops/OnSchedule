@@ -1,7 +1,7 @@
 name: tickflow
 description: 如期清单 OnSchedule - Windows & Android 双端待办应用，支持图片/文件附件与坚果云 WebDAV 同步。
 publish_to: 'none'
-version: 3.3.7+22
+version: 3.3.8+23
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

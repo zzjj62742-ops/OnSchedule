@@ -110,7 +110,7 @@ void main() {
 
       await expectLater(
         client.uploadBytes(
-          'TickFlow/sync_data.json',
+          'OnSchedule/sync_data.json',
           Uint8List.fromList([1, 2, 3]),
           ifMatch: '"etag-v1"',
         ),

@@ -60,7 +60,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   WebDavConfig _buildConfig() {
     return widget.controller.webDavConfig.copyWith(
       serverUrl: _urlCtrl.text.trim(),
-      remoteFolder: _folderCtrl.text.trim(),
+      remoteFolder: WebDavConfig.folderOrDefault(_folderCtrl.text),
       username: _userCtrl.text.trim(),
       password: _passCtrl.text.trim(),
       autoSync: _autoSync,
@@ -106,6 +106,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
 
   Future<void> _saveAndSync() async {
     final cfg = _buildConfig();
+    _folderCtrl.text = cfg.remoteFolder;
     await widget.controller.saveWebDavConfig(cfg);
     if (!cfg.isConfigured) {
       if (mounted) Navigator.of(context).pop();
@@ -290,7 +291,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 controller: _folderCtrl,
                 decoration: const InputDecoration(
                   labelText: '同步文件夹名',
-                  hintText: 'TickFlow',
+                  hintText: WebDavConfig.defaultFolder,
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
