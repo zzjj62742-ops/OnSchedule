@@ -130,6 +130,10 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
     expect(find.byTooltip('排序'), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('搜索任务')).dx,
+        lessThan(tester.getCenter(find.byTooltip('排序')).dx));
+    expect(tester.getCenter(find.byTooltip('排序')).dx,
+        lessThan(tester.getCenter(find.byTooltip('批量编辑')).dx));
     await tester.tap(find.byTooltip('排序'));
     await tester.pumpAndSettle();
     expect(find.text('智能排序'), findsOneWidget);
@@ -150,6 +154,10 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
     expect(find.byTooltip('排序'), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('搜索任务')).dx,
+        lessThan(tester.getCenter(find.byTooltip('排序')).dx));
+    expect(tester.getCenter(find.byTooltip('排序')).dx,
+        lessThan(tester.getCenter(find.byTooltip('批量编辑')).dx));
     expect(find.text('智能清单'), findsNothing);
     expect(find.text('今日任务'), findsOneWidget);
     expect(find.text('月历'), findsOneWidget);

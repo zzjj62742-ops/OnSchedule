@@ -1141,6 +1141,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       style: TextStyle(color: Colors.redAccent),
                     ),
                   ),
+                IconButton(
+                  tooltip: '搜索任务',
+                  icon: const Icon(Icons.search, size: 20),
+                  onPressed: () => setState(() => _showSearch = !_showSearch),
+                ),
+                if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                    ctrl.searchQuery.trim().isNotEmpty)
+                  _sortButton(),
                 if (!inCalendar)
                   IconButton(
                     tooltip: _isMultiSelectMode ? '完成编辑' : '批量编辑',
@@ -1151,14 +1159,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     onPressed: _toggleMultiSelectMode,
                   ),
-                if (ctrl.activeSmartFilter != SmartFilter.calendar ||
-                    ctrl.searchQuery.trim().isNotEmpty)
-                  _sortButton(),
-                IconButton(
-                  tooltip: '搜索任务',
-                  icon: const Icon(Icons.search, size: 20),
-                  onPressed: () => setState(() => _showSearch = !_showSearch),
-                ),
               ],
             ),
           ),
@@ -1502,6 +1502,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ),
                             ),
                           IconButton(
+                            tooltip: '搜索任务',
+                            icon: const Icon(Icons.search),
+                            onPressed: () =>
+                                setState(() => _showSearch = !_showSearch),
+                          ),
+                          if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                              ctrl.searchQuery.trim().isNotEmpty)
+                            _sortButton(),
+                          IconButton(
                             tooltip: _isMultiSelectMode ? '完成编辑' : '批量编辑',
                             onPressed: _toggleMultiSelectMode,
                             icon: Icon(
@@ -1510,15 +1519,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   : Icons.edit_outlined,
                               size: 20,
                             ),
-                          ),
-                          if (ctrl.activeSmartFilter != SmartFilter.calendar ||
-                              ctrl.searchQuery.trim().isNotEmpty)
-                            _sortButton(),
-                          IconButton(
-                            tooltip: '搜索任务',
-                            icon: const Icon(Icons.search),
-                            onPressed: () =>
-                                setState(() => _showSearch = !_showSearch),
                           ),
                         ],
                 ),
