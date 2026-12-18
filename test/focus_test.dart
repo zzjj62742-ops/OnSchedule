@@ -53,18 +53,24 @@ void main() {
 
     final idle = actionBounds();
     expect(find.text('自定义'), findsNothing);
-    expect(find.byTooltip('重置'), findsNothing);
-    await tester.tap(find.byTooltip('计时设置'));
+    expect(find.text('重置'), findsNothing);
+    expect(find.byTooltip('计时设置'), findsNothing);
+    expect(tester.getCenter(find.text('自由专注')).dy,
+        lessThan(tester.getCenter(find.text('25:00')).dy));
+    await tester.tap(find.text('自由专注'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自由专注').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('25:00'));
     await tester.pumpAndSettle();
     expect(find.byType(SegmentedButton<bool>), findsNothing);
-    expect(tester.getBottomLeft(find.byType(DropdownButton<String>)).dy,
-        lessThan(tester.getTopLeft(find.text('15 分')).dy));
+
     await tester.tap(find.text('45 分'));
     await tester.pumpAndSettle();
     expect(clock.label, '45:00');
-    await tester.tap(find.text('完成'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('45:00'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '0');
     await tester.enterText(find.byType(TextField).last, '12');
@@ -95,7 +101,7 @@ void main() {
     expect(clock.turns, 1);
     expect(clock.running, true);
     expect(actionBounds(), desktop);
-    await tester.tap(find.byTooltip('重置'));
+    await tester.tap(find.text('重置'));
     await tester.pumpAndSettle();
     expect(clock.label, '00:12');
     expect(clock.started, false);

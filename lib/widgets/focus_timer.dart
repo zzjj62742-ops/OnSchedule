@@ -234,199 +234,127 @@ class FocusPage extends StatelessWidget {
     seconds.dispose();
   }
 
-  void settings(BuildContext context) {
-    showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                title: const Text('计时设置'),
-                insetPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-                content: SizedBox(
-                    width: 320,
-                    child: SingleChildScrollView(
-                        child: ListenableBuilder(
-                            listenable: clock,
-                            builder: (context, _) => optionsPanel(context)))),
-                actions: [
-                  FilledButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('完成'))
-                ]));
-  }
-
-  Widget optionsPanel(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tasks = controller.widgetTasks;
-
-    const options = [15, 25, 45];
-    final custom = !options.any((m) => clock.duration == Duration(minutes: m));
-    Widget preset(int? m) {
-      final selected =
-          m == null ? custom : Duration(minutes: m) == clock.duration;
-      return Expanded(
-          child: TextButton(
-              style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: EdgeInsets.zero,
-                  backgroundColor:
-                      selected ? cs.primaryContainer : Colors.transparent,
-                  foregroundColor:
-                      selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12))),
-              onPressed: () => m == null
-                  ? editTime(context)
-                  : clock.configure(Duration(minutes: m)),
-              child: Text(m == null ? '自定义' : '$m 分',
-                  style: const TextStyle(fontSize: 14))));
-    }
-
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      DecoratedBox(
-          decoration: BoxDecoration(
-              border: Border.all(color: cs.outlineVariant),
-              color: cs.surface.withAlpha(180),
-              borderRadius: BorderRadius.circular(14)),
-          child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(children: [
-                Icon(Icons.task_alt, size: 19, color: cs.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                    child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                  isExpanded: true,
-                  borderRadius: BorderRadius.circular(14),
-                  value: tasks.any((t) => t.id == clock.taskId)
-                      ? clock.taskId
-                      : '',
-                  disabledHint: Text(clock.title,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('自由专注')),
-                    for (final t in tasks)
-                      DropdownMenuItem(
-                          value: t.id,
-                          child: Text(t.title,
-                              maxLines: 1, overflow: TextOverflow.ellipsis))
-                  ],
-                  onChanged: (v) =>
-                      clock.choose(tasks.where((t) => t.id == v).firstOrNull),
-                )))
-              ]))),
-      const SizedBox(height: 16),
-      Row(children: [for (final m in options) preset(m), preset(null)]),
-    ]);
-  }
-
   Widget controls(BuildContext context, bool compact) {
     final cs = Theme.of(context).colorScheme;
     final active = clock.started;
-    const sideWidth = 56.0;
-    const dividerWidth = 1.0;
-    const iconSize = 25.0;
-    const gap = 8.0;
+    final tasks = controller.widgetTasks;
+    final task = tasks.where((t) => t.id == clock.taskId).firstOrNull;
+    final title = active ? clock.title : task?.title ?? '自由专注';
+    const presets = [15, 25, 45];
+    final minutes = presets
+        .where((m) => Duration(minutes: m) == clock.duration)
+        .firstOrNull;
+    final time = FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(clock.label,
+            style: TextStyle(
+                fontSize: compact ? 48 : 62,
+                height: 1.15,
+                letterSpacing: -1,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()])));
     return SizedBox(
         width: 260,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Material(
-              color: Colors.transparent,
-              child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: active ? null : () => editTime(context),
-                  child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(clock.label,
-                          style: TextStyle(
-                              fontSize: compact ? 48 : 62,
-                              height: 1.15,
-                              letterSpacing: -1,
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ]))))),
-          if (clock.taskId != null)
-            Text(clock.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: cs.onSurfaceVariant)),
+          SizedBox(
+              height: 48,
+              child: Center(
+                  child: active
+                      ? Text(title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis)
+                      : PopupMenuButton<String>(
+                          tooltip: '选择任务',
+                          initialValue: task?.id ?? '',
+                          onSelected: (id) => clock.choose(
+                              tasks.where((t) => t.id == id).firstOrNull),
+                          itemBuilder: (_) => [
+                                const PopupMenuItem(
+                                    value: '', child: Text('自由专注')),
+                                for (final t in tasks)
+                                  PopupMenuItem(
+                                      value: t.id,
+                                      child: Text(t.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis))
+                              ],
+                          child: SizedBox(
+                              height: 48,
+                              child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const SizedBox(width: 22),
+                                    Flexible(
+                                        child: Text(title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                fontSize: 16,
+                                                color: cs.onSurfaceVariant))),
+                                    Icon(Icons.keyboard_arrow_down_rounded,
+                                        size: 22, color: cs.onSurfaceVariant)
+                                  ]))))),
+          if (active)
+            time
+          else
+            PopupMenuButton<int>(
+                tooltip: '设置时长',
+                initialValue: minutes ?? 0,
+                onSelected: (m) {
+                  if (m == 0) {
+                    editTime(context);
+                  } else {
+                    clock.configure(Duration(minutes: m));
+                  }
+                },
+                itemBuilder: (_) => [
+                      for (final m in presets)
+                        PopupMenuItem(value: m, child: Text('$m 分')),
+                      const PopupMenuItem(value: 0, child: Text('自定义'))
+                    ],
+                child: time),
           SizedBox(height: compact ? 8 : 16),
-          Material(
+          SizedBox(
               key: const ValueKey('focusActions'),
-              color: cs.primary,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                  height: 52,
+              width: 216,
+              height: 52,
+              child: FilledButton(
+                  onPressed: clock.turning
+                      ? null
+                      : active
+                          ? clock.toggle
+                          : () {
+                              if (task == null && clock.taskId != null) {
+                                clock.choose(null);
+                              }
+                              clock.begin();
+                            },
                   child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Expanded(
-                            child: TextButton(
-                                style: TextButton.styleFrom(
-                                    foregroundColor: cs.onPrimary,
-                                    disabledForegroundColor:
-                                        cs.onPrimary.withAlpha(190),
-                                    shape: const RoundedRectangleBorder(),
-                                    // Match the space occupied by the icon and gap on the left
-                                    // to the divider and settings area on the right.
-                                    padding: const EdgeInsets.only(
-                                        left: sideWidth +
-                                            dividerWidth -
-                                            iconSize -
-                                            gap)),
-                                onPressed: clock.turning
-                                    ? null
+                        Icon(
+                            clock.running
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 24),
+                        const SizedBox(width: 8),
+                        Text(
+                            clock.turning
+                                ? '准备'
+                                : clock.running
+                                    ? '暂停'
                                     : active
-                                        ? clock.toggle
-                                        : clock.begin,
-                                child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                          clock.running
-                                              ? Icons.pause_rounded
-                                              : Icons.play_arrow_rounded,
-                                          color: cs.onPrimary,
-                                          size: iconSize),
-                                      const SizedBox(width: gap),
-                                      Flexible(
-                                          child: Text(
-                                              clock.turning
-                                                  ? '准备'
-                                                  : clock.running
-                                                      ? '暂停'
-                                                      : active
-                                                          ? '继续'
-                                                          : '开始',
-                                              style: const TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w600)))
-                                    ]))),
-                        VerticalDivider(
-                            width: dividerWidth,
-                            thickness: 1,
-                            indent: 14,
-                            endIndent: 14,
-                            color: cs.onPrimary.withAlpha(100)),
-                        SizedBox(
-                            width: sideWidth,
-                            child: IconButton(
-                                style: IconButton.styleFrom(
-                                    foregroundColor: cs.onPrimary,
-                                    shape: const RoundedRectangleBorder(),
-                                    padding: const EdgeInsets.only(right: 4)),
-                                tooltip: active ? '重置' : '计时设置',
-                                onPressed: active
-                                    ? clock.reset
-                                    : () => settings(context),
-                                icon: Icon(
-                                    active
-                                        ? Icons.refresh_rounded
-                                        : Icons.tune_rounded,
-                                    size: 22)))
-                      ])))
+                                        ? '继续'
+                                        : '开始',
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600)),
+                        const SizedBox(width: 32)
+                      ]))),
+          SizedBox(
+              height: 48,
+              child: active
+                  ? TextButton(onPressed: clock.reset, child: const Text('重置'))
+                  : null)
         ]));
   }
 
@@ -455,7 +383,7 @@ class FocusPage extends StatelessWidget {
             final compact = box.maxHeight < 570;
             final size = math.min(
                 box.maxWidth - 36,
-                (box.maxHeight - (compact ? 188.0 : 218.0))
+                (box.maxHeight - (compact ? 232.0 : 260.0))
                     .clamp(132.0, 400.0));
             return SingleChildScrollView(
                 child: ConstrainedBox(
