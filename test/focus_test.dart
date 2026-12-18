@@ -57,6 +57,8 @@ void main() {
     }
 
     final idle = actionBounds();
+    expect(tester.getCenter(find.byType(PopupMenuButton<String>)).dx,
+        idle.center.dx);
     expect(find.text('自定义'), findsNothing);
     expect(find.text('重置'), findsNothing);
     expect(find.byTooltip('计时设置'), findsNothing);

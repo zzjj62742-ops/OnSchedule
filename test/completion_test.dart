@@ -41,7 +41,49 @@ class _MemoryDb extends Fake implements DatabaseService {
       [];
 }
 
+class _ListDb extends _MemoryDb {
+  @override
+  Future<List<TaskList>> getAllLists({bool includeDeleted = false}) async => [
+        for (final name in ['inbox', '工作', '学习'])
+          TaskList(
+              id: name,
+              name: name,
+              colorValue: 0xff4772fa,
+              sortOrder: 0,
+              updatedAt: DateTime.now())
+      ];
+}
+
 void main() {
+  testWidgets('one header edit action opens the chosen list', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final ctrl = AppController(database: _ListDb());
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1240, 800);
+    await tester.runAsync(ctrl.initialize);
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('编辑清单'), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('编辑清单')).dy,
+        tester.getCenter(find.byTooltip('新建清单')).dy);
+    await tester.tap(find.byTooltip('编辑清单'));
+    await tester.pumpAndSettle();
+    expect(find.text('inbox'), findsOneWidget);
+    await tester.tap(find.text('学习').last);
+    await tester.pumpAndSettle();
+    expect(find.text('编辑清单'), findsOneWidget);
+    expect(
+        tester.widget<TextFormField>(find.byType(TextFormField)).initialValue,
+        '学习');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    ctrl.dispose();
+  });
+
   testWidgets('today is the local calendar day only', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final ctrl = AppController(database: _MemoryDb());

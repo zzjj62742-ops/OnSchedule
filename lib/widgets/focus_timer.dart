@@ -283,7 +283,6 @@ class FocusPage extends StatelessWidget {
                               child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const SizedBox(width: 22),
                                     Flexible(
                                         child: Text(title,
                                             maxLines: 1,
@@ -397,7 +396,9 @@ class FocusPage extends StatelessWidget {
                                       children: [
                                         glass,
                                         SizedBox(height: compact ? 0 : 4),
-                                        controls(context, compact)
+                                        TooltipVisibility(
+                                            visible: false,
+                                            child: controls(context, compact))
                                       ]);
                                 })))));
           }))

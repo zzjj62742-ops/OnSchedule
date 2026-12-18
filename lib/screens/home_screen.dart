@@ -231,7 +231,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showListDialog({TaskList? editing}) async {
-    final nameCtrl = TextEditingController(text: editing?.name ?? '');
+    var listName = editing?.name ?? '';
     var selectedColor = editing?.colorValue ?? _listPalette.first;
 
     await showDialog<void>(
@@ -243,8 +243,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: nameCtrl,
+              TextFormField(
+                initialValue: listName,
+                onChanged: (value) => listName = value,
                 autofocus: true,
                 decoration: const InputDecoration(
                   hintText: '例如：学习、购物、项目资料',
@@ -312,12 +313,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             FilledButton(
               onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
+                if (listName.trim().isEmpty) return;
                 if (editing == null) {
-                  await widget.controller.addList(nameCtrl.text, selectedColor);
+                  await widget.controller.addList(listName, selectedColor);
                 } else {
                   await widget.controller
-                      .updateList(editing, nameCtrl.text, selectedColor);
+                      .updateList(editing, listName, selectedColor);
                 }
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
@@ -327,7 +328,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
     );
-    nameCtrl.dispose();
   }
 
   void _toggleMultiSelectMode() {
@@ -671,7 +671,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       required VoidCallback onTap,
       Widget? trailing,
     }) {
-      final showCountColumn = icon == Icons.folder_rounded || count > 0;
       final quantity = SizedBox(
         width: 24,
         child: count > 0
@@ -701,8 +700,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   ListTile(
                     dense: true,
-                    contentPadding: EdgeInsets.only(
-                        left: 12, right: showCountColumn ? 1 : 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -720,13 +718,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
-                    trailing: showCountColumn
-                        ? Row(mainAxisSize: MainAxisSize.min, children: [
-                            quantity,
-                            const SizedBox(width: 8),
-                            SizedBox(width: 40, child: trailing)
-                          ])
-                        : trailing ?? quantity,
+                    trailing: trailing ?? quantity,
                     onTap: () {
                       if (_isMultiSelectMode) {
                         setState(() {
@@ -757,6 +749,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
 
+    final editableLists =
+        ctrl.lists.where((l) => l.id != TaskList.inboxId).toList();
     return Container(
       width: 245,
       color: cs.brightness == Brightness.light
@@ -906,9 +900,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ),
                         Builder(
                           builder: (context) {
-                            final customLists = ctrl.lists
-                                .where((l) => l.id != TaskList.inboxId)
-                                .toList();
+                            final customLists = editableLists;
                             return ReorderableListView.builder(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
@@ -929,34 +921,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               itemBuilder: (_, idx) {
                                 final list = customLists[idx];
                                 final count = ctrl.countForList(list.id);
-                                final desktop = Platform.isWindows ||
-                                    Platform.isMacOS ||
-                                    Platform.isLinux;
-                                final edit = IconButton(
-                                    tooltip: '编辑清单',
-                                    padding: EdgeInsets.zero,
-                                    alignment: Alignment.center,
-                                    constraints: const BoxConstraints(
-                                        minWidth: 28, minHeight: 28),
-                                    icon: Icon(Icons.edit_outlined,
-                                        size: 16,
-                                        color: cs.onSurface.withAlpha(160)),
-                                    onPressed: () =>
-                                        _showListDialog(editing: list));
                                 return ReorderableDragStartListener(
                                   key: ValueKey(list.id),
                                   index: idx,
-                                  child: _HoverableSidebarListItem(
-                                    builder: (hovered) => navItem(
-                                      icon: Icons.folder_rounded,
-                                      iconColor: list.color,
-                                      label: list.name,
-                                      count: count,
-                                      selected: ctrl.activeListId == list.id,
-                                      onTap: () => ctrl.selectList(list.id),
-                                      trailing:
-                                          !desktop || hovered ? edit : null,
-                                    ),
+                                  child: navItem(
+                                    icon: Icons.folder_rounded,
+                                    iconColor: list.color,
+                                    label: list.name,
+                                    count: count,
+                                    selected: ctrl.activeListId == list.id,
+                                    onTap: () => ctrl.selectList(list.id),
                                   ),
                                 );
                               },
@@ -964,14 +938,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           },
                         ),
                       ],
-                      action: SizedBox(
-                          width: 40,
-                          child: IconButton(
-                            tooltip: '新建清单',
-                            icon: Icon(Icons.add_circle_outline,
-                                size: 19, color: cs.primary),
-                            onPressed: () => _showListDialog(),
-                          ))),
+                      action: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (editableLists.isNotEmpty)
+                          SizedBox(
+                              width: 40,
+                              child: PopupMenuButton<TaskList>(
+                                  tooltip: '编辑清单',
+                                  position: PopupMenuPosition.under,
+                                  icon: Icon(Icons.edit_outlined,
+                                      size: 18, color: cs.onSurfaceVariant),
+                                  onSelected: (list) =>
+                                      _showListDialog(editing: list),
+                                  itemBuilder: (_) => [
+                                        for (final list in editableLists)
+                                          PopupMenuItem(
+                                              value: list,
+                                              child: Row(children: [
+                                                Icon(Icons.folder_rounded,
+                                                    size: 20,
+                                                    color: list.color),
+                                                const SizedBox(width: 10),
+                                                Flexible(
+                                                    child: Text(list.name,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis))
+                                              ]))
+                                      ])),
+                        SizedBox(
+                            width: 40,
+                            child: IconButton(
+                              tooltip: '新建清单',
+                              icon: Icon(Icons.add_circle_outline,
+                                  size: 19, color: cs.primary),
+                              onPressed: () => _showListDialog(),
+                            ))
+                      ])),
                 ],
               ),
             ),
@@ -1627,29 +1629,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: scaffold,
         );
       },
-    );
-  }
-}
-
-class _HoverableSidebarListItem extends StatefulWidget {
-  final Widget Function(bool hovered) builder;
-
-  const _HoverableSidebarListItem({required this.builder});
-
-  @override
-  State<_HoverableSidebarListItem> createState() =>
-      _HoverableSidebarListItemState();
-}
-
-class _HoverableSidebarListItemState extends State<_HoverableSidebarListItem> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: widget.builder(_hovered),
     );
   }
 }
