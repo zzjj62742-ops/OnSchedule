@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'mobile_update_notice.dart';
 import 'package:flutter/material.dart';
 import '../state/app_controller.dart';
 import 'package:intl/intl.dart';
@@ -442,7 +444,10 @@ class HomeSidebar extends StatelessWidget {
                           : null,
                       trailing: IconButton(
                         tooltip: '设置与同步',
-                        icon: const Icon(Icons.settings_outlined, size: 19),
+                        icon: Platform.isAndroid
+                            ? const UpdateBadge(
+                                child: Icon(Icons.settings_outlined, size: 19))
+                            : const Icon(Icons.settings_outlined, size: 19),
                         onPressed: () {
                           closeIfDrawer();
                           onSettings();

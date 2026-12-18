@@ -70,22 +70,36 @@ class UpdatePanel extends StatelessWidget {
                   value: updates.automatic,
                   onChanged:
                       updates.current.isEmpty ? null : updates.setAutomatic),
-              Row(children: [
-                Expanded(
-                    child: Text(updates.message,
-                        style: Theme.of(context).textTheme.bodySmall)),
-                TextButton(
-                    onPressed: updates.busy || updates.current.isEmpty
-                        ? null
-                        : updates.ready == null
-                            ? updates.check
-                            : () => confirmUpdate(context, controller),
-                    child: Text(updates.ready == null
-                        ? '检查更新'
-                        : Platform.isWindows
-                            ? '重启更新'
-                            : '安装更新'))
-              ])
+              if (Theme.of(context).platform == TargetPlatform.android &&
+                  updates.ready != null)
+                SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: updates.busy
+                          ? null
+                          : () => confirmUpdate(context, controller),
+                      icon: const Icon(Icons.system_update_rounded),
+                      label: Text(updates.busy
+                          ? '正在准备安装…'
+                          : '安装新版 ${updates.ready!.version}'),
+                    ))
+              else
+                Row(children: [
+                  Expanded(
+                      child: Text(updates.message,
+                          style: Theme.of(context).textTheme.bodySmall)),
+                  TextButton(
+                      onPressed: updates.busy || updates.current.isEmpty
+                          ? null
+                          : updates.ready == null
+                              ? updates.check
+                              : () => confirmUpdate(context, controller),
+                      child: Text(updates.ready == null
+                          ? '检查更新'
+                          : Platform.isWindows
+                              ? '重启更新'
+                              : '安装更新'))
+                ])
             ]));
   }
 }

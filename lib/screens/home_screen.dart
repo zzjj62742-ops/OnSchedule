@@ -1,6 +1,7 @@
 import 'dart:io';
 import '../services/update_service.dart';
 import '../widgets/update_panel.dart';
+import '../widgets/mobile_update_notice.dart';
 import '../widgets/focus_timer.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
@@ -33,6 +34,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _announced;
   void _updateReady() {
+    if (Platform.isAndroid) return;
     final updates = UpdateService.instance;
     final next = updates.ready?.version;
     if (!mounted ||
@@ -50,6 +52,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             label: '查看更新',
             onPressed: () => confirmUpdate(context, widget.controller))));
   }
+
+  Widget _withMobileNotice(Widget child) => Platform.isAndroid
+      ? MobileUpdateNotice(controller: widget.controller, child: child)
+      : child;
 
   final _clock = FocusClock();
   final _quickAddCtrl = TextEditingController();
@@ -794,6 +800,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           appBar: isWide
               ? null
               : AppBar(
+                  leading: Platform.isAndroid
+                      ? Builder(
+                          builder: (ctx) => IconButton(
+                              tooltip: MaterialLocalizations.of(ctx)
+                                  .openAppDrawerTooltip,
+                              icon: const UpdateBadge(child: Icon(Icons.menu)),
+                              onPressed: () => Scaffold.of(ctx).openDrawer()))
+                      : null,
                   title: Text(ctrl.currentSectionTitle),
                   actions: focus
                       ? null
@@ -841,7 +855,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         ],
                 ),
-          body: isWide
+          body: _withMobileNotice(isWide
               ? Row(
                   children: [
                     if (!_sidebarCollapsed) ...[
@@ -884,7 +898,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 )
               : focus
                   ? page
-                  : _buildTaskListPane(isWide: false),
+                  : _buildTaskListPane(isWide: false)),
           floatingActionButton: isWide || focus
               ? null
               : FloatingActionButton(
