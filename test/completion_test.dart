@@ -106,7 +106,8 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
     expect(find.byTooltip('排序'), findsOneWidget);
-    expect(find.text('智能清单'), findsOneWidget);
+    expect(find.text('智能清单'), findsNothing);
+    expect(find.text('今日任务'), findsOneWidget);
     expect(find.text('月历'), findsOneWidget);
     await tester.tap(find.text('月历'));
     await tester.pumpAndSettle();

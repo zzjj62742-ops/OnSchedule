@@ -623,7 +623,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (inDrawer) Navigator.of(context).pop();
     }
 
-    Widget section(String title, List<Widget> rows, {Widget? action}) {
+    Widget section(String? title, List<Widget> rows, {Widget? action}) {
       return Material(
         color: cs.brightness == Brightness.light
             ? Colors.white
@@ -635,25 +635,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(5, 4, 5, 6),
           child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 10, right: 2),
-              child: SizedBox(
-                  height: 38,
-                  child: Row(children: [
-                    Text(title,
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurfaceVariant)),
-                    const Spacer(),
-                    if (action != null) action,
-                  ])),
-            ),
-            Divider(
-                height: 6,
-                indent: 10,
-                endIndent: 10,
-                color: cs.outlineVariant.withAlpha(130)),
+            if (title != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 10, right: 2),
+                child: SizedBox(
+                    height: 38,
+                    child: Row(children: [
+                      Text(title,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurfaceVariant)),
+                      const Spacer(),
+                      if (action != null) action,
+                    ])),
+              ),
+              Divider(
+                  height: 6,
+                  indent: 10,
+                  endIndent: 10,
+                  color: cs.outlineVariant.withAlpha(130)),
+            ],
             ...rows,
           ]),
         ),
@@ -802,7 +804,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(10, 2, 10, 14),
                 children: [
-                  section('智能清单', [
+                  section(null, [
                     navItem(
                       icon: Icons.today_outlined,
                       iconColor: ctrl.activeSmartFilter == SmartFilter.today
