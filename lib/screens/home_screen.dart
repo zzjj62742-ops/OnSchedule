@@ -669,6 +669,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       required VoidCallback onTap,
       Widget? trailing,
     }) {
+      final showCountColumn = icon == Icons.folder_rounded || count > 0;
+      final quantity = SizedBox(
+        width: 24,
+        child: count > 0
+            ? Text(
+                '$count',
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: selected ? cs.primary : cs.onSurface.withAlpha(140),
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              )
+            : null,
+      );
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 1),
         child: ClipRRect(
@@ -684,7 +699,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   ListTile(
                     dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                    contentPadding: EdgeInsets.only(
+                        left: 12, right: showCountColumn ? 1 : 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -702,25 +718,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
-                    trailing: trailing ??
-                        SizedBox(
-                          width: 24,
-                          child: count > 0
-                              ? Text(
-                                  '$count',
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: selected
-                                        ? cs.primary
-                                        : cs.onSurface.withAlpha(140),
-                                    fontWeight: selected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
-                                )
-                              : null,
-                        ),
+                    trailing: showCountColumn
+                        ? Row(mainAxisSize: MainAxisSize.min, children: [
+                            quantity,
+                            const SizedBox(width: 8),
+                            SizedBox(width: 40, child: trailing)
+                          ])
+                        : trailing ?? quantity,
                     onTap: () {
                       if (_isMultiSelectMode) {
                         setState(() {
@@ -929,9 +933,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 final edit = IconButton(
                                     tooltip: '编辑清单',
                                     padding: EdgeInsets.zero,
-                                    alignment: desktop
-                                        ? Alignment.centerRight
-                                        : Alignment.center,
+                                    alignment: Alignment.center,
                                     constraints: const BoxConstraints(
                                         minWidth: 28, minHeight: 28),
                                     icon: Icon(Icons.edit_outlined,
@@ -950,42 +952,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       count: count,
                                       selected: ctrl.activeListId == list.id,
                                       onTap: () => ctrl.selectList(list.id),
-                                      trailing: desktop
-                                          ? (hovered
-                                              ? SizedBox(width: 24, child: edit)
-                                              : null)
-                                          : Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                edit,
-                                                SizedBox(
-                                                  width: 24,
-                                                  child: count > 0
-                                                      ? Text(
-                                                          '$count',
-                                                          textAlign:
-                                                              TextAlign.right,
-                                                          style: TextStyle(
-                                                            fontSize: 12,
-                                                            color: ctrl.activeListId ==
-                                                                    list.id
-                                                                ? cs.primary
-                                                                : cs.onSurface
-                                                                    .withAlpha(
-                                                                        140),
-                                                            fontWeight:
-                                                                ctrl.activeListId ==
-                                                                        list.id
-                                                                    ? FontWeight
-                                                                        .w600
-                                                                    : FontWeight
-                                                                        .w400,
-                                                          ),
-                                                        )
-                                                      : null,
-                                                ),
-                                              ],
-                                            ),
+                                      trailing:
+                                          !desktop || hovered ? edit : null,
                                     ),
                                   ),
                                 );
@@ -994,12 +962,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           },
                         ),
                       ],
-                      action: IconButton(
-                        tooltip: '新建清单',
-                        icon: Icon(Icons.add_circle_outline,
-                            size: 19, color: cs.primary),
-                        onPressed: () => _showListDialog(),
-                      )),
+                      action: SizedBox(
+                          width: 40,
+                          child: IconButton(
+                            tooltip: '新建清单',
+                            icon: Icon(Icons.add_circle_outline,
+                                size: 19, color: cs.primary),
+                            onPressed: () => _showListDialog(),
+                          ))),
                 ],
               ),
             ),
