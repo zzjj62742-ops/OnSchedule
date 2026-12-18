@@ -380,41 +380,72 @@ class FocusPage extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: cs.onSurfaceVariant)),
           SizedBox(height: compact ? 8 : 16),
-          Row(children: [
-            Expanded(
-                child: SizedBox(
-                    height: 52,
-                    child: FilledButton.icon(
-                        onPressed: clock.turning
-                            ? null
-                            : active
-                                ? clock.toggle
-                                : clock.begin,
-                        icon: Icon(
-                            clock.running
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 25),
-                        label: Text(
-                            clock.turning
-                                ? '准备中'
-                                : clock.running
-                                    ? '暂停'
+          Material(
+              key: const ValueKey('focusActions'),
+              color: cs.primary,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                  height: 52,
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                            child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                    foregroundColor: cs.onPrimary,
+                                    disabledForegroundColor:
+                                        cs.onPrimary.withAlpha(190),
+                                    shape: const RoundedRectangleBorder(),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8)),
+                                onPressed: clock.turning
+                                    ? null
                                     : active
-                                        ? '继续'
-                                        : clock.rest
-                                            ? '开始休息'
-                                            : '开始专注',
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w600))))),
-            const SizedBox(width: 8),
-            IconButton(
-                tooltip: active ? '重置' : '计时设置',
-                onPressed: active
-                    ? () => clock.reset(clock.rest)
-                    : () => settings(context),
-                icon: Icon(active ? Icons.refresh_rounded : Icons.tune_rounded))
-          ])
+                                        ? clock.toggle
+                                        : clock.begin,
+                                icon: Icon(
+                                    clock.running
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    color: cs.onPrimary,
+                                    size: 25),
+                                label: Text(
+                                    clock.turning
+                                        ? '准备中'
+                                        : clock.running
+                                            ? '暂停'
+                                            : active
+                                                ? '继续'
+                                                : clock.rest
+                                                    ? '开始休息'
+                                                    : '开始专注',
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600)))),
+                        VerticalDivider(
+                            width: 1,
+                            thickness: 1,
+                            indent: 14,
+                            endIndent: 14,
+                            color: cs.onPrimary.withAlpha(100)),
+                        SizedBox(
+                            width: 56,
+                            child: IconButton(
+                                style: IconButton.styleFrom(
+                                    foregroundColor: cs.onPrimary,
+                                    shape: const RoundedRectangleBorder(),
+                                    padding: const EdgeInsets.only(right: 4)),
+                                tooltip: active ? '重置' : '计时设置',
+                                onPressed: active
+                                    ? () => clock.reset(clock.rest)
+                                    : () => settings(context),
+                                icon: Icon(
+                                    active
+                                        ? Icons.refresh_rounded
+                                        : Icons.tune_rounded,
+                                    size: 22)))
+                      ])))
         ]));
   }
 

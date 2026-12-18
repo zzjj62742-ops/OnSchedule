@@ -38,6 +38,14 @@ void main() {
         home: Scaffold(
             body: FocusPage(clock: clock, controller: ctrl, wide: false))));
     expect(find.byType(FocusGlass), findsOneWidget);
+    Rect actionBounds() {
+      final bounds = tester.getRect(find.byKey(const ValueKey('focusActions')));
+      expect(bounds.center.dx, tester.getCenter(find.byType(FocusGlass)).dx);
+      expect(bounds.center.dx, tester.getCenter(find.text(clock.label)).dx);
+      return bounds;
+    }
+
+    final idle = actionBounds();
     expect(find.text('自定义'), findsNothing);
     expect(find.byTooltip('重置'), findsNothing);
     await tester.tap(find.byTooltip('计时设置'));
@@ -67,17 +75,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 410));
     expect(clock.running, true);
     expect(clock.turns, 1);
+    expect(actionBounds(), idle);
     await tester.tap(find.text('暂停'));
     await tester.pumpAndSettle();
+    expect(actionBounds(), idle);
     final left = clock.left;
     await tester.pump(const Duration(seconds: 3));
     expect(clock.left, left);
     tester.view.physicalSize = const Size(920, 500);
     await tester.pumpAndSettle();
+    final desktop = actionBounds();
     await tester.tap(find.text('继续'));
     await tester.pump();
     expect(clock.turns, 1);
     expect(clock.running, true);
+    expect(actionBounds(), desktop);
     await tester.tap(find.byTooltip('重置'));
     await tester.pumpAndSettle();
     expect(clock.label, '00:12');
