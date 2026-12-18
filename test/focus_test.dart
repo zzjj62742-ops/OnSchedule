@@ -45,9 +45,14 @@ void main() {
           ? '暂停'
           : clock.started
               ? '继续'
-              : '开始';
+              : 'Start';
       expect(tester.getCenter(find.text(label)).dx,
           tester.getCenter(find.text(clock.label)).dx);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('focusActions')),
+              matching: find.byType(Icon)),
+          findsNothing);
       return bounds;
     }
 
@@ -78,7 +83,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
     expect(clock.label, '00:12');
-    await tester.tap(find.text('开始'));
+    await tester.tap(find.text('Start'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 390));
     expect(clock.turning, true);

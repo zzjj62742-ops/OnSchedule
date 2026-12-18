@@ -329,27 +329,16 @@ class FocusPage extends StatelessWidget {
                               }
                               clock.begin();
                             },
-                  child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                            clock.running
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 24),
-                        const SizedBox(width: 8),
-                        Text(
-                            clock.turning
-                                ? '准备'
-                                : clock.running
-                                    ? '暂停'
-                                    : active
-                                        ? '继续'
-                                        : '开始',
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w600)),
-                        const SizedBox(width: 32)
-                      ]))),
+                  child: Text(
+                      clock.turning
+                          ? '准备'
+                          : clock.running
+                              ? '暂停'
+                              : active
+                                  ? '继续'
+                                  : 'Start',
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w600)))),
           SizedBox(
               height: 48,
               child: active
