@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
-import 'dart:convert';
+import 'package:local_notifier/local_notifier.dart';
+import 'desktop_service.dart';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -212,41 +213,39 @@ class ReminderService {
     }
   }
 
+  Future<void>? _toastSetup;
   Future<void> showWindowsToast(String title, String body) async {
     if (!Platform.isWindows) return;
-    String xmlEscape(String s) => s
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&apos;');
-
-    final safeTitle = xmlEscape(title.trim().isEmpty ? '如期清单提醒' : title.trim());
-    final safeBody =
-        xmlEscape(body.trim().isEmpty ? '您有一条待办任务到期提醒' : body.trim());
-    final toastXml =
-        "<toast><visual><binding template='ToastGeneric'><text>$safeTitle</text><text>$safeBody</text></binding></visual><audio src='ms-winsoundevent:Notification.Reminder'/></toast>";
-    final toastXmlB64 = base64Encode(utf8.encode(toastXml));
-
-    const psScript = r'''
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-$xmlStr = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:TICKFLOW_TOAST_XML_B64))
-$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml($xmlStr)
-$toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe')
-$notifier.Show($toast)
-''';
-
     try {
-      await Process.run(
-        'powershell',
-        ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psScript],
-        environment: {'TICKFLOW_TOAST_XML_B64': toastXmlB64},
+      await (_toastSetup ??= localNotifier.setup(appName: '如期清单'));
+      final toast = LocalNotification(
+        title: title.trim().isEmpty ? '如期清单提醒' : title.trim(),
+        body: body.trim().isEmpty ? '您有一条待办任务到期提醒' : body.trim(),
       );
-    } catch (_) {
-      // Ignore if Windows toast service is unavailable
+      var released = false;
+      Future<void> release() async {
+        if (released) return;
+        released = true;
+        try {
+          await toast.destroy();
+        } catch (_) {
+          localNotifier.removeListener(toast);
+        }
+      }
+      toast.onClick = () async {
+        await release();
+        await DesktopService.instance.showWindow();
+      };
+      toast.onClose = (_) => unawaited(release());
+      try {
+        await toast.show();
+      } catch (_) {
+        await release();
+        rethrow;
+      }
+    } catch (error) {
+      _toastSetup = null;
+      debugPrint('Windows notification unavailable: $error');
     }
   }
 

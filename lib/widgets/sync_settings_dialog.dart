@@ -13,10 +13,27 @@ import '../state/app_controller.dart';
 import 'update_panel.dart';
 import '../services/reminder_service.dart';
 
+Future<void> openSyncSettings(
+    BuildContext context, AppController controller) async {
+  final platform = Theme.of(context).platform;
+  final mobile =
+      platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+  final settings =
+      SyncSettingsDialog(controller: controller, fullScreen: mobile);
+  if (mobile) {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => settings));
+  } else {
+    await showDialog<void>(context: context, builder: (_) => settings);
+  }
+}
+
 class SyncSettingsDialog extends StatefulWidget {
   final AppController controller;
 
-  const SyncSettingsDialog({super.key, required this.controller});
+  final bool fullScreen;
+  const SyncSettingsDialog(
+      {super.key, required this.controller, this.fullScreen = false});
 
   @override
   State<SyncSettingsDialog> createState() => _SyncSettingsDialogState();
@@ -33,6 +50,9 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   bool _obscurePassword = true;
   bool _testing = false;
   String? _statusText;
+  bool _syncFeedback = false;
+  String? _alarmMessage;
+
   bool _statusIsError = false;
 
   @override
@@ -68,6 +88,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   }
 
   Future<void> _testConnection() async {
+    _syncFeedback = true;
     final cfg = _buildConfig();
     if (!cfg.isConfigured) {
       setState(() {
@@ -89,41 +110,55 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     );
     try {
       await client.testConnection();
+      if (!mounted) return;
       setState(() {
         _statusText = '连接成功！可以直接保存并同步。';
         _statusIsError = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _statusText = '$e';
         _statusIsError = true;
       });
     } finally {
       client.close();
-      setState(() => _testing = false);
+      if (mounted) setState(() => _testing = false);
     }
   }
 
   Future<void> _saveAndSync() async {
     final cfg = _buildConfig();
+    _syncFeedback = true;
     _folderCtrl.text = cfg.remoteFolder;
-    await widget.controller.saveWebDavConfig(cfg);
-    if (!cfg.isConfigured) {
-      if (mounted) Navigator.of(context).pop();
-      return;
-    }
     setState(() {
       _testing = true;
-      _statusText = '正在同步任务与附件…';
+      _statusText = '正在保存…';
       _statusIsError = false;
     });
-    final res = await widget.controller.syncNow();
-    if (!mounted) return;
-    setState(() {
-      _testing = false;
-      _statusText = res.message;
-      _statusIsError = !res.success;
-    });
+    try {
+      await widget.controller.saveWebDavConfig(cfg);
+      if (!mounted) return;
+      if (!cfg.isConfigured) {
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() => _statusText = '正在同步任务与附件…');
+      final res = await widget.controller.syncNow();
+      if (!mounted) return;
+      setState(() {
+        _statusText = res.message;
+        _statusIsError = !res.success;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = '保存或同步失败，$e';
+        _statusIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
   }
 
   Future<void> _exportBackup() async {
@@ -148,12 +183,14 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       }
       if (!mounted) return;
       setState(() {
+        _syncFeedback = false;
         _statusText = '本地备份已导出：$fileName';
         _statusIsError = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _syncFeedback = false;
         _statusText = '导出失败：$e';
         _statusIsError = true;
       });
@@ -200,12 +237,14 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       final msg = await widget.controller.importBackup(backup);
       if (!mounted) return;
       setState(() {
+        _syncFeedback = false;
         _statusText = msg;
         _statusIsError = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _syncFeedback = false;
         _statusText = '恢复失败：$e';
         _statusIsError = true;
       });
@@ -219,6 +258,294 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         ? DateFormat('yyyy-MM-dd HH:mm:ss').format(lastSync.toLocal())
         : '尚未同步';
 
+    final mobile = widget.fullScreen;
+    final actions = <Widget>[
+      OutlinedButton(
+        onPressed: _testing ? null : _testConnection,
+        child: const Text('测试连接'),
+      ),
+      FilledButton.icon(
+        onPressed: _testing ? null : _saveAndSync,
+        icon: _testing
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : const Icon(Icons.sync, size: 18),
+        label: const Text('保存并立即同步'),
+      ),
+    ];
+    final feedback = <Widget>[
+      if (_statusText != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          _statusText!,
+          style: TextStyle(
+            fontSize: 12,
+            color: _statusIsError ? Colors.redAccent : Colors.green,
+          ),
+        ),
+      ],
+    ];
+    final form = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<ThemeMode>(
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '外观'),
+            value: widget.controller.theme.value,
+            items: const [
+              DropdownMenuItem(value: ThemeMode.system, child: Text('跟随系统')),
+              DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
+              DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
+            ],
+            onChanged: (v) {
+              if (v != null) widget.controller.setTheme(v);
+            }),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<int>(
+            isExpanded: true,
+            decoration: InputDecoration(
+                labelText: '截止日默认提醒',
+                helperText: '仅用于未单独设提醒的任务。早于选定时间截止，或当天错过该时段后新建的任务，会在截止时提醒。',
+                helperMaxLines: mobile ? 8 : 4),
+            value: ReminderService.instance.defaultHour,
+            items: const [
+              DropdownMenuItem(value: 6, child: Text('早上 06:00')),
+              DropdownMenuItem(value: 7, child: Text('早上 07:00')),
+              DropdownMenuItem(value: 8, child: Text('早上 08:00')),
+              DropdownMenuItem(value: -1, child: Text('关闭自动提醒')),
+            ],
+            onChanged: (v) {
+              if (v != null) widget.controller.setDueHour(v);
+            }),
+        if (mobile && Theme.of(context).platform == TargetPlatform.android)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('精确提醒'),
+            subtitle: Text(_alarmMessage ?? '允许「闹钟和提醒」可减少延迟。未授权时仍使用普通提醒。'),
+            trailing: const Icon(Icons.alarm),
+            onTap: () async {
+              final ok = await ReminderService.instance
+                  .requestExact(widget.controller.allTasks);
+              if (!mounted) return;
+              setState(() {
+                _alarmMessage = ok ? '已启用精确提醒' : '精确提醒未启用，继续使用普通提醒';
+              });
+            },
+          ),
+        UpdatePanel(widget.controller),
+        const Divider(),
+        if (mobile)
+          Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child:
+                  Text('云同步', style: Theme.of(context).textTheme.titleMedium)),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primary.withAlpha(20),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Text(
+            '坚果云配置说明：登录坚果云网页版 → 右上角账号 → 账户信息 → 安全选项 → 第三方应用管理 → 添加应用密码（不要填登录密码）。',
+            style: TextStyle(fontSize: 12),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _urlCtrl,
+          decoration: const InputDecoration(
+            labelText: 'WebDAV 服务器地址',
+            hintText: 'https://dav.jianguoyun.com/dav/',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _folderCtrl,
+          decoration: const InputDecoration(
+            labelText: '同步文件夹名',
+            hintText: WebDavConfig.defaultFolder,
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _userCtrl,
+          decoration: const InputDecoration(
+            labelText: '坚果云账号（邮箱）',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _passCtrl,
+          obscureText: _obscurePassword,
+          decoration: InputDecoration(
+            labelText: 'WebDAV 应用密码',
+            border: const OutlineInputBorder(),
+            isDense: true,
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscurePassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('修改任务后自动后台同步'),
+          subtitle: Text('上次成功：$lastSyncStr'),
+          value: _autoSync,
+          onChanged: (v) => setState(() => _autoSync = v),
+        ),
+        if (mobile) ...[
+          if (_syncFeedback) ...feedback,
+          const SizedBox(height: 8),
+          OverflowBar(
+              alignment: MainAxisAlignment.end,
+              spacing: 10,
+              overflowSpacing: 8,
+              children: actions),
+          const SizedBox(height: 10),
+        ],
+        ListenableBuilder(
+            listenable: Listenable.merge(
+                [widget.controller, widget.controller.syncChanges]),
+            builder: (context, _) {
+              final ctrl = widget.controller;
+              final history = ctrl.history;
+              final versions = history?.versions ?? [];
+              return Column(children: [
+                ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('同步记录'),
+                    subtitle: Text(ctrl.isSyncing
+                        ? '正在同步…'
+                        : ctrl.syncStatusMessage ?? '最近 30 次'),
+                    children: [
+                      for (final line in history?.events ?? <String>[])
+                        ListTile(dense: true, title: Text(line))
+                    ]),
+                if (versions.isNotEmpty)
+                  ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text('冲突版本 · ${versions.length}'),
+                      children: [
+                        for (final t in versions)
+                          ListTile(
+                              title: Text(t.title),
+                              subtitle: Text(
+                                  '${DateFormat("MM-dd HH:mm").format(t.updatedAt.toLocal())}  ${t.notes}',
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis),
+                              trailing: TextButton(
+                                  onPressed: () async {
+                                    await ctrl.restoreVersion(t);
+                                    if (mounted) {
+                                      setState(() {
+                                        _syncFeedback = false;
+                                        _statusText = '已恢复为新任务，原任务保持不变';
+                                        _statusIsError = false;
+                                      });
+                                    }
+                                  },
+                                  child: const Text('恢复副本')))
+                      ])
+              ]);
+            }),
+        if (!mobile && Platform.isWindows) ...[
+          const Divider(),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 2),
+            child: Text(
+              'Windows 桌面设置',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('开机自动启动'),
+            subtitle: Text(DesktopService.instance.temporaryInstall
+                ? '请先将程序解压到固定目录'
+                : '登录 Windows 时自动启动如期清单'),
+            value: _autoStart,
+            onChanged: DesktopService.instance.temporaryInstall
+                ? null
+                : (v) async {
+                    setState(() => _autoStart = v);
+                    await DesktopService.instance.setAutoStart(v);
+                  },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('关闭窗口时最小化到系统托盘'),
+            subtitle: const Text('点右上角 × 不退出，右键托盘图标可彻底退出'),
+            value: _minimizeToTray,
+            onChanged: (v) async {
+              setState(() => _minimizeToTray = v);
+              await DesktopService.instance.setMinimizeToTray(v);
+            },
+          ),
+        ],
+        const Divider(),
+        const Padding(
+          padding: EdgeInsets.only(top: 4, bottom: 8),
+          child: Text(
+            '完整备份（ZIP，含附件，最大 128 MiB）',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ),
+        OverflowBar(
+          spacing: 10,
+          overflowSpacing: 8,
+          alignment: MainAxisAlignment.start,
+          overflowAlignment: OverflowBarAlignment.start,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _testing ? null : _exportBackup,
+              icon: const Icon(Icons.download_outlined, size: 18),
+              label: const Text('导出本地备份'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _testing ? null : _importBackup,
+              icon: const Icon(Icons.upload_outlined, size: 18),
+              label: const Text('从备份恢复'),
+            ),
+          ],
+        ),
+        if (!mobile || !_syncFeedback) ...feedback,
+      ],
+    );
+    if (mobile) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('设置与同步')),
+        body: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              child: Center(
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: form)),
+            )),
+      );
+    }
     return AlertDialog(
       title: const Row(
         children: [
@@ -227,269 +554,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
           Expanded(child: Text('设置与同步')),
         ],
       ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DropdownButtonFormField<ThemeMode>(
-                  decoration: const InputDecoration(labelText: '外观'),
-                  value: widget.controller.theme.value,
-                  items: const [
-                    DropdownMenuItem(
-                        value: ThemeMode.system, child: Text('跟随系统')),
-                    DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
-                    DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) widget.controller.setTheme(v);
-                  }),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                  decoration: const InputDecoration(
-                      labelText: '截止日默认提醒',
-                      helperText:
-                          '仅用于未单独设提醒的任务。早于选定时间截止，或当天错过该时段后新建的任务，会在截止时提醒。',
-                      helperMaxLines: 4),
-                  value: ReminderService.instance.defaultHour,
-                  items: const [
-                    DropdownMenuItem(value: 6, child: Text('早上 06:00')),
-                    DropdownMenuItem(value: 7, child: Text('早上 07:00')),
-                    DropdownMenuItem(value: 8, child: Text('早上 08:00')),
-                    DropdownMenuItem(value: -1, child: Text('关闭自动提醒')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) widget.controller.setDueHour(v);
-                  }),
-              if (Platform.isAndroid)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('精确提醒'),
-                  subtitle: const Text('允许「闹钟和提醒」可减少延迟。未授权时仍使用普通提醒。'),
-                  trailing: const Icon(Icons.alarm),
-                  onTap: () async {
-                    final ok = await ReminderService.instance
-                        .requestExact(widget.controller.allTasks);
-                    if (!mounted) return;
-                    setState(() {
-                      _statusText = ok ? '已启用精确提醒' : '精确提醒未启用，继续使用普通提醒';
-                      _statusIsError = false;
-                    });
-                  },
-                ),
-              UpdatePanel(widget.controller),
-              const Divider(),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary.withAlpha(20),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  '坚果云配置说明：登录坚果云网页版 → 右上角账号 → 账户信息 → 安全选项 → 第三方应用管理 → 添加应用密码（不要填登录密码）。',
-                  style: TextStyle(fontSize: 12),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _urlCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'WebDAV 服务器地址',
-                  hintText: 'https://dav.jianguoyun.com/dav/',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _folderCtrl,
-                decoration: const InputDecoration(
-                  labelText: '同步文件夹名',
-                  hintText: WebDavConfig.defaultFolder,
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _userCtrl,
-                decoration: const InputDecoration(
-                  labelText: '坚果云账号（邮箱）',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _passCtrl,
-                obscureText: _obscurePassword,
-                decoration: InputDecoration(
-                  labelText: 'WebDAV 应用密码',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('修改任务后自动后台同步'),
-                subtitle: Text('上次成功：$lastSyncStr'),
-                value: _autoSync,
-                onChanged: (v) => setState(() => _autoSync = v),
-              ),
-              ListenableBuilder(
-                  listenable: Listenable.merge(
-                      [widget.controller, widget.controller.syncChanges]),
-                  builder: (context, _) {
-                    final ctrl = widget.controller;
-                    final history = ctrl.history;
-                    final versions = history?.versions ?? [];
-                    return Column(children: [
-                      ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          title: const Text('同步记录'),
-                          subtitle: Text(ctrl.isSyncing
-                              ? '正在同步…'
-                              : ctrl.syncStatusMessage ?? '最近 30 次'),
-                          children: [
-                            for (final line in history?.events ?? <String>[])
-                              ListTile(dense: true, title: Text(line))
-                          ]),
-                      if (versions.isNotEmpty)
-                        ExpansionTile(
-                            tilePadding: EdgeInsets.zero,
-                            title: Text('冲突版本 · ${versions.length}'),
-                            children: [
-                              for (final t in versions)
-                                ListTile(
-                                    title: Text(t.title),
-                                    subtitle: Text(
-                                        '${DateFormat("MM-dd HH:mm").format(t.updatedAt.toLocal())}  ${t.notes}',
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis),
-                                    trailing: TextButton(
-                                        onPressed: () async {
-                                          await ctrl.restoreVersion(t);
-                                          if (mounted) {
-                                            setState(() {
-                                              _statusText = '已恢复为新任务，原任务保持不变';
-                                              _statusIsError = false;
-                                            });
-                                          }
-                                        },
-                                        child: const Text('恢复副本')))
-                            ])
-                    ]);
-                  }),
-              if (Platform.isWindows) ...[
-                const Divider(),
-                const Padding(
-                  padding: EdgeInsets.only(top: 4, bottom: 2),
-                  child: Text(
-                    'Windows 桌面设置',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('开机自动启动'),
-                  subtitle: Text(DesktopService.instance.temporaryInstall
-                      ? '请先将程序解压到固定目录'
-                      : '登录 Windows 时自动启动如期清单'),
-                  value: _autoStart,
-                  onChanged: DesktopService.instance.temporaryInstall
-                      ? null
-                      : (v) async {
-                          setState(() => _autoStart = v);
-                          await DesktopService.instance.setAutoStart(v);
-                        },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('关闭窗口时最小化到系统托盘'),
-                  subtitle: const Text('点右上角 × 不退出，右键托盘图标可彻底退出'),
-                  value: _minimizeToTray,
-                  onChanged: (v) async {
-                    setState(() => _minimizeToTray = v);
-                    await DesktopService.instance.setMinimizeToTray(v);
-                  },
-                ),
-              ],
-              const Divider(),
-              const Padding(
-                padding: EdgeInsets.only(top: 4, bottom: 8),
-                child: Text(
-                  '完整备份（ZIP，含附件，最大 128 MiB）',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _testing ? null : _exportBackup,
-                      icon: const Icon(Icons.download_outlined, size: 18),
-                      label: const Text('导出本地备份'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _testing ? null : _importBackup,
-                      icon: const Icon(Icons.upload_outlined, size: 18),
-                      label: const Text('从备份恢复'),
-                    ),
-                  ),
-                ],
-              ),
-              if (_statusText != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  _statusText!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: _statusIsError ? Colors.redAccent : Colors.green,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+      content: SizedBox(width: 460, child: SingleChildScrollView(child: form)),
       actions: [
         TextButton(
-          onPressed: _testing ? null : () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-        OutlinedButton(
-          onPressed: _testing ? null : _testConnection,
-          child: const Text('测试连接'),
-        ),
-        FilledButton.icon(
-          onPressed: _testing ? null : _saveAndSync,
-          icon: _testing
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.sync, size: 18),
-          label: const Text('保存并立即同步'),
-        ),
+            onPressed: _testing ? null : () => Navigator.of(context).pop(),
+            child: const Text('关闭')),
+        ...actions,
       ],
     );
   }

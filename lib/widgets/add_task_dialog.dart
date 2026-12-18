@@ -1,3 +1,4 @@
+import '../services/windows_clipboard.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -142,34 +143,11 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
     final tempPath =
         p.join(Directory.systemTemp.path, 'tickflow_clip_$stamp.png');
-    final escapedPath = tempPath.replaceAll("'", "''");
-    final psScript = '''
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
-  \$img = [System.Windows.Forms.Clipboard]::GetImage()
-  if (\$null -ne \$img) {
-    \$img.Save('$escapedPath', [System.Drawing.Imaging.ImageFormat]::Png)
-    \$img.Dispose()
-    Write-Output 'SAVED'
-  }
-}
-''';
-
-    var saved = false;
-    try {
-      final res = await Process.run(
-        'powershell',
-        ['-NoProfile', '-Sta', '-WindowStyle', 'Hidden', '-Command', psScript],
-      );
-      if (res.exitCode == 0 &&
-          res.stdout.toString().contains('SAVED') &&
-          File(tempPath).existsSync()) {
-        saved = true;
-      }
-    } catch (_) {}
-
-    if (!mounted) return;
+    final saved = await WindowsClipboard.pastePng(tempPath);
+    if (!mounted) {
+      if (saved) await File(tempPath).delete();
+      return;
+    }
     setState(() {
       _isPasting = false;
       if (saved) {

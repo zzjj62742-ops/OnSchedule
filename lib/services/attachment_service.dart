@@ -1,3 +1,4 @@
+import 'windows_clipboard.dart';
 import 'storage_paths.dart';
 import 'dart:async';
 import 'dart:io';
@@ -134,29 +135,8 @@ class AttachmentService {
     final id = _uuid.v4();
     final remoteName = '$id.png';
     final destPath = p.join(dir.path, remoteName);
-    final escapedPath = destPath.replaceAll("'", "''");
-
-    final psScript = '''
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
-  \$img = [System.Windows.Forms.Clipboard]::GetImage()
-  if (\$null -ne \$img) {
-    \$img.Save('$escapedPath', [System.Drawing.Imaging.ImageFormat]::Png)
-    \$img.Dispose()
-    Write-Output 'SAVED'
-  }
-}
-''';
-
     try {
-      final res = await Process.run(
-        'powershell',
-        ['-NoProfile', '-Sta', '-WindowStyle', 'Hidden', '-Command', psScript],
-      );
-      if (res.exitCode != 0 || !res.stdout.toString().contains('SAVED')) {
-        return null;
-      }
+      if (!await WindowsClipboard.pastePng(destPath)) return null;
       final file = File(destPath);
       if (!await file.exists()) return null;
       final size = await file.length();
@@ -251,19 +231,10 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
     final srcFile = await getLocalFile(item.remoteName);
     if (!await srcFile.exists()) return false;
 
-    final escapedSrc = srcFile.path.replaceAll("'", "''");
-    late final String psScript;
-
-    if (item.isImage) {
-      psScript = '''
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-\$img = [System.Drawing.Image]::FromFile('$escapedSrc')
-[System.Windows.Forms.Clipboard]::SetImage(\$img)
-\$img.Dispose()
-Write-Output 'COPIED'
-''';
-    } else {
+    if (item.isImage && await WindowsClipboard.copy(srcFile.path, image: true)) {
+      return true;
+    }
+    try {
       unawaited(cleanupClipboardTempFiles());
       // Copy via a temp file with the original readable file name so pasting into WeChat/Explorer keeps the original name!
       final tempDir =
@@ -274,23 +245,8 @@ Write-Output 'COPIED'
       final safeName = item.fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       final namedCopy = File(p.join(tempDir.path, safeName));
       await srcFile.copy(namedCopy.path);
-      final escapedNamed = namedCopy.path.replaceAll("'", "''");
-      psScript = '''
-Add-Type -AssemblyName System.Windows.Forms
-\$col = New-Object System.Collections.Specialized.StringCollection
-[void]\$col.Add('$escapedNamed')
-[System.Windows.Forms.Clipboard]::SetFileDropList(\$col)
-Write-Output 'COPIED'
-''';
-    }
-
-    try {
-      final res = await Process.run(
-        'powershell',
-        ['-NoProfile', '-Sta', '-WindowStyle', 'Hidden', '-Command', psScript],
-      );
-      return res.exitCode == 0 && res.stdout.toString().contains('COPIED');
-    } catch (_) {
+      return await WindowsClipboard.copy(namedCopy.path, image: false);
+    } on FileSystemException {
       return false;
     }
   }
