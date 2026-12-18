@@ -923,6 +923,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               itemBuilder: (_, idx) {
                                 final list = customLists[idx];
                                 final count = ctrl.countForList(list.id);
+                                final desktop = Platform.isWindows ||
+                                    Platform.isMacOS ||
+                                    Platform.isLinux;
+                                final edit = IconButton(
+                                    tooltip: '编辑清单',
+                                    padding: EdgeInsets.zero,
+                                    alignment: desktop
+                                        ? Alignment.centerRight
+                                        : Alignment.center,
+                                    constraints: const BoxConstraints(
+                                        minWidth: 28, minHeight: 28),
+                                    icon: Icon(Icons.edit_outlined,
+                                        size: 16,
+                                        color: cs.onSurface.withAlpha(160)),
+                                    onPressed: () =>
+                                        _showListDialog(editing: list));
                                 return ReorderableDragStartListener(
                                   key: ValueKey(list.id),
                                   index: idx,
@@ -934,69 +950,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       count: count,
                                       selected: ctrl.activeListId == list.id,
                                       onTap: () => ctrl.selectList(list.id),
-                                      trailing: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          AnimatedOpacity(
-                                            opacity: (!(Platform.isWindows ||
-                                                        Platform.isMacOS ||
-                                                        Platform.isLinux) ||
-                                                    hovered)
-                                                ? 1.0
-                                                : 0.0,
-                                            duration: const Duration(
-                                                milliseconds: 140),
-                                            child: IgnorePointer(
-                                              ignoring: (Platform.isWindows ||
-                                                      Platform.isMacOS ||
-                                                      Platform.isLinux) &&
-                                                  !hovered,
-                                              child: IconButton(
-                                                tooltip: '编辑清单',
-                                                padding: EdgeInsets.zero,
-                                                constraints:
-                                                    const BoxConstraints(
-                                                  minWidth: 28,
-                                                  minHeight: 28,
+                                      trailing: desktop
+                                          ? (hovered
+                                              ? SizedBox(width: 24, child: edit)
+                                              : null)
+                                          : Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                edit,
+                                                SizedBox(
+                                                  width: 24,
+                                                  child: count > 0
+                                                      ? Text(
+                                                          '$count',
+                                                          textAlign:
+                                                              TextAlign.right,
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: ctrl.activeListId ==
+                                                                    list.id
+                                                                ? cs.primary
+                                                                : cs.onSurface
+                                                                    .withAlpha(
+                                                                        140),
+                                                            fontWeight:
+                                                                ctrl.activeListId ==
+                                                                        list.id
+                                                                    ? FontWeight
+                                                                        .w600
+                                                                    : FontWeight
+                                                                        .w400,
+                                                          ),
+                                                        )
+                                                      : null,
                                                 ),
-                                                icon: Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 15,
-                                                  color: cs.onSurface
-                                                      .withAlpha(140),
-                                                ),
-                                                onPressed: () =>
-                                                    _showListDialog(
-                                                        editing: list),
-                                              ),
+                                              ],
                                             ),
-                                          ),
-                                          SizedBox(
-                                            width: 24,
-                                            child: count > 0
-                                                ? Text(
-                                                    '$count',
-                                                    textAlign: TextAlign.right,
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color:
-                                                          ctrl.activeListId ==
-                                                                  list.id
-                                                              ? cs.primary
-                                                              : cs.onSurface
-                                                                  .withAlpha(
-                                                                      140),
-                                                      fontWeight:
-                                                          ctrl.activeListId ==
-                                                                  list.id
-                                                              ? FontWeight.w600
-                                                              : FontWeight.w400,
-                                                    ),
-                                                  )
-                                                : null,
-                                          ),
-                                        ],
-                                      ),
                                     ),
                                   ),
                                 );
