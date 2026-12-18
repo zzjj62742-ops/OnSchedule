@@ -9,12 +9,9 @@ import '../services/reminder_service.dart';
 import '../state/app_controller.dart';
 
 class FocusClock extends ChangeNotifier {
-  bool rest = false;
   bool _disposed = false;
   bool _picked = false;
-  Duration focusDuration = const Duration(minutes: 25);
-  Duration breakDuration = const Duration(minutes: 5);
-  Duration get duration => rest ? breakDuration : focusDuration;
+  Duration duration = const Duration(minutes: 25);
   bool get running => deadline != null;
   bool turning = false;
   int turns = 0;
@@ -66,31 +63,20 @@ class FocusClock extends ChangeNotifier {
   Future<void> loadDurations() async {
     final prefs = await SharedPreferences.getInstance();
     if (_disposed || started || _edited) return;
-    Duration read(String key, int minutes) {
-      final n = prefs.getInt(key);
-      return n != null && n >= 1 && n <= 10800
-          ? Duration(seconds: n)
-          : Duration(minutes: minutes);
-    }
-
-    focusDuration = read('focusSeconds', 25);
-    breakDuration = read('breakSeconds', 5);
+    final n = prefs.getInt('focusSeconds');
+    if (n != null && n >= 1 && n <= 10800) duration = Duration(seconds: n);
     left = duration;
     notifyListeners();
   }
 
   Future<void> configure(Duration value) async {
     if (started || value.inSeconds < 1 || value.inSeconds > 10800) return;
-    final key = rest ? 'breakSeconds' : 'focusSeconds';
     _edited = true;
-    if (rest) {
-      breakDuration = value;
-    } else {
-      focusDuration = value;
-    }
+    duration = value;
     left = value;
     notifyListeners();
-    await (await SharedPreferences.getInstance()).setInt(key, value.inSeconds);
+    await (await SharedPreferences.getInstance())
+        .setInt('focusSeconds', value.inSeconds);
   }
 
   DateTime? deadline;
@@ -109,7 +95,7 @@ class FocusClock extends ChangeNotifier {
     left = deadline!.difference(now);
     if (left > duration) left = duration;
     if (left <= Duration.zero) {
-      reset(!rest);
+      reset();
       onEnd?.call();
     } else {
       notifyListeners();
@@ -136,15 +122,14 @@ class FocusClock extends ChangeNotifier {
       deadline = null;
       if (left == duration) left -= const Duration(milliseconds: 1);
     }
-    unawaited(ReminderService.instance
-        .scheduleFocus(deadline, rest ? '休息结束' : '$title · 专注结束'));
+    unawaited(
+        ReminderService.instance.scheduleFocus(deadline, '$title · 专注结束'));
     notifyListeners();
   }
 
-  void reset(bool toRest) {
+  void reset() {
     _timer?.cancel();
     unawaited(ReminderService.instance.scheduleFocus(null, ''));
-    rest = toRest;
     deadline = null;
     _turn?.cancel();
     turning = false;
@@ -162,7 +147,7 @@ class FocusClock extends ChangeNotifier {
 }
 
 void announceFocus(BuildContext context, FocusClock clock) {
-  final text = clock.rest ? '专注结束，休息一下吧' : '休息结束，可以继续专注了';
+  const text = '专注结束，休息一下吧';
   ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text('${clock.title} · $text')));
   unawaited(ReminderService.instance.showWindowsToast(text, clock.title));
@@ -218,7 +203,7 @@ class FocusPage extends StatelessWidget {
                               labelText: label,
                               border: const OutlineInputBorder())));
               return AlertDialog(
-                  title: Text(clock.rest ? '设置休息时长' : '设置专注时长'),
+                  title: const Text('设置时长'),
                   content: SizedBox(
                       width: 260,
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -273,7 +258,7 @@ class FocusPage extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tasks = controller.widgetTasks;
 
-    final options = clock.rest ? [5, 10, 15] : [15, 25, 45];
+    const options = [15, 25, 45];
     final custom = !options.any((m) => clock.duration == Duration(minutes: m));
     Widget preset(int? m) {
       final selected =
@@ -297,57 +282,40 @@ class FocusPage extends StatelessWidget {
     }
 
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      SegmentedButton<bool>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(
-                value: false,
-                label: Text('专注'),
-                icon: Icon(Icons.center_focus_strong_outlined, size: 18)),
-            ButtonSegment(
-                value: true,
-                label: Text('休息'),
-                icon: Icon(Icons.coffee_outlined, size: 18)),
-          ],
-          selected: {clock.rest},
-          onSelectionChanged: (v) => clock.reset(v.first)),
-      SizedBox(height: 12),
+      DecoratedBox(
+          decoration: BoxDecoration(
+              border: Border.all(color: cs.outlineVariant),
+              color: cs.surface.withAlpha(180),
+              borderRadius: BorderRadius.circular(14)),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(children: [
+                Icon(Icons.task_alt, size: 19, color: cs.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(14),
+                  value: tasks.any((t) => t.id == clock.taskId)
+                      ? clock.taskId
+                      : '',
+                  disabledHint: Text(clock.title,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('自由专注')),
+                    for (final t in tasks)
+                      DropdownMenuItem(
+                          value: t.id,
+                          child: Text(t.title,
+                              maxLines: 1, overflow: TextOverflow.ellipsis))
+                  ],
+                  onChanged: (v) =>
+                      clock.choose(tasks.where((t) => t.id == v).firstOrNull),
+                )))
+              ]))),
+      const SizedBox(height: 16),
       Row(children: [for (final m in options) preset(m), preset(null)]),
-      if (!clock.rest) ...[
-        const SizedBox(height: 16),
-        DecoratedBox(
-            decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
-                color: cs.surface.withAlpha(180),
-                borderRadius: BorderRadius.circular(14)),
-            child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(children: [
-                  Icon(Icons.task_alt, size: 19, color: cs.primary),
-                  const SizedBox(width: 10),
-                  Expanded(
-                      child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                    isExpanded: true,
-                    borderRadius: BorderRadius.circular(14),
-                    value: tasks.any((t) => t.id == clock.taskId)
-                        ? clock.taskId
-                        : '',
-                    disabledHint: Text(clock.title,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('自由专注')),
-                      for (final t in tasks)
-                        DropdownMenuItem(
-                            value: t.id,
-                            child: Text(t.title,
-                                maxLines: 1, overflow: TextOverflow.ellipsis))
-                    ],
-                    onChanged: (v) =>
-                        clock.choose(tasks.where((t) => t.id == v).firstOrNull),
-                  )))
-                ]))),
-      ]
     ]);
   }
 
@@ -378,7 +346,7 @@ class FocusPage extends StatelessWidget {
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
                               ]))))),
-          if (!clock.rest && clock.taskId != null)
+          if (clock.taskId != null)
             Text(clock.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -431,9 +399,7 @@ class FocusPage extends StatelessWidget {
                                                       ? '暂停'
                                                       : active
                                                           ? '继续'
-                                                          : clock.rest
-                                                              ? '休息'
-                                                              : '开始',
+                                                          : '开始',
                                               style: const TextStyle(
                                                   fontSize: 16,
                                                   fontWeight: FontWeight.w600)))
@@ -453,7 +419,7 @@ class FocusPage extends StatelessWidget {
                                     padding: const EdgeInsets.only(right: 4)),
                                 tooltip: active ? '重置' : '计时设置',
                                 onPressed: active
-                                    ? () => clock.reset(clock.rest)
+                                    ? clock.reset
                                     : () => settings(context),
                                 icon: Icon(
                                     active
@@ -508,8 +474,7 @@ class FocusPage extends StatelessWidget {
                                           sample: clock.sample,
                                           started: clock.started,
                                           flowing: clock.running,
-                                          turns: clock.turns,
-                                          rest: clock.rest));
+                                          turns: clock.turns));
                                   return Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [

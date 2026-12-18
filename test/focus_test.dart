@@ -6,22 +6,21 @@ import 'package:tickflow/widgets/focus_timer.dart';
 import 'package:tickflow/widgets/focus_glass.dart';
 
 void main() {
-  test('independent durations persist and invalid values have no effect',
-      () async {
+  test('duration persists and invalid values have no effect', () async {
     SharedPreferences.setMockInitialValues({});
     final first = FocusClock();
     addTearDown(first.dispose);
     await first.configure(const Duration(minutes: 32, seconds: 15));
-    first.reset(true);
-    await first.configure(const Duration(seconds: 30));
     await first.configure(Duration.zero);
     await first.configure(const Duration(minutes: 181));
     final next = FocusClock();
     addTearDown(next.dispose);
     await next.loadDurations();
     expect(next.label, '32:15');
-    next.reset(true);
-    expect(next.label, '00:30');
+    next.toggle();
+    next.tick(next.deadline!);
+    expect(next.label, '32:15');
+    expect(next.started, isFalse);
   });
   testWidgets('turn, pause, resume and reset in phone and desktop layouts',
       (tester) async {
@@ -57,16 +56,15 @@ void main() {
     expect(find.byTooltip('重置'), findsNothing);
     await tester.tap(find.byTooltip('计时设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('休息'));
+    expect(find.byType(SegmentedButton<bool>), findsNothing);
+    expect(tester.getBottomLeft(find.byType(DropdownButton<String>)).dy,
+        lessThan(tester.getTopLeft(find.text('15 分')).dy));
+    await tester.tap(find.text('45 分'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('10 分'));
-    await tester.pumpAndSettle();
-    expect(clock.label, '10:00');
-    await tester.tap(find.text('专注'));
-    await tester.pumpAndSettle();
+    expect(clock.label, '45:00');
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('25:00'));
+    await tester.tap(find.text('45:00'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '0');
     await tester.enterText(find.byType(TextField).last, '12');

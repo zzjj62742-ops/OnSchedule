@@ -80,7 +80,7 @@ void main() {
     await expectLater(zip.restore(lookup, () async {}), throwsFormatException);
     expect(await file.readAsBytes(), [1]);
   });
-  test('focus uses wall clock and switches only once after sleep', () {
+  test('focus uses wall clock and finishes only once after sleep', () {
     final clock = FocusClock();
     addTearDown(clock.dispose);
     int ended = 0;
@@ -90,7 +90,7 @@ void main() {
     clock.tick(end.add(const Duration(minutes: 3)));
     clock.tick(end.add(const Duration(minutes: 4)));
     expect(ended, 1);
-    expect(clock.rest, isTrue);
-    expect(clock.label, '05:00');
+    expect(clock.started, isFalse);
+    expect(clock.label, '25:00');
   });
 }

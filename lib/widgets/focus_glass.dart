@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 class FocusGlass extends StatefulWidget {
   final double progress;
   final double Function() sample;
-  final bool flowing, started, rest;
+  final bool flowing, started;
   final int turns;
   const FocusGlass(
       {super.key,
@@ -14,7 +14,6 @@ class FocusGlass extends StatefulWidget {
       required this.sample,
       required this.flowing,
       required this.started,
-      required this.rest,
       required this.turns});
 
   @override
@@ -69,25 +68,18 @@ class _FocusGlassState extends State<FocusGlass> with TickerProviderStateMixin {
             label: '沙漏',
             value: '已完成 ${(100 * widget.progress).round()}%',
             child: CustomPaint(
-                painter: _GlassPainter(
-                    flip,
-                    flow,
-                    widget.progress,
-                    widget.started,
-                    widget.rest,
-                    dark,
-                    reduce,
-                    widget.sample))));
+                painter: _GlassPainter(flip, flow, widget.progress,
+                    widget.started, dark, reduce, widget.sample))));
   }
 }
 
 class _GlassPainter extends CustomPainter {
   final Animation<double> flip, flow;
   final double progress;
-  final bool started, rest, dark, reduce;
+  final bool started, dark, reduce;
   final double Function() sample;
-  _GlassPainter(this.flip, this.flow, this.progress, this.started, this.rest,
-      this.dark, this.reduce, this.sample)
+  _GlassPainter(this.flip, this.flow, this.progress, this.started, this.dark,
+      this.reduce, this.sample)
       : super(repaint: reduce ? null : Listenable.merge([flip, flow]));
 
   // The original two circular chambers, mirrored around a narrower throat.
@@ -127,7 +119,7 @@ class _GlassPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(scale);
     final ink = dark ? const Color(0xffa7baff) : const Color(0xff5369ad);
-    final accent = rest ? const Color(0xff20b9a1) : const Color(0xfff2a335);
+    const accent = Color(0xfff2a335);
     final glow = Paint()
       ..shader = RadialGradient(
               colors: [ink.withAlpha(dark ? 32 : 26), ink.withAlpha(0)])
@@ -192,20 +184,13 @@ class _GlassPainter extends CustomPainter {
     final amount = elapsed.clamp(0.0, 1.0);
     final sand = Paint()
       ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: rest
-                  ? const [
-                      Color(0xff98efcf),
-                      Color(0xff20af9f),
-                      Color(0xff087c82)
-                    ]
-                  : const [
-                      Color(0xffffdb87),
-                      Color(0xffffb53e),
-                      Color(0xffe88923)
-                    ])
-          .createShader(const Rect.fromLTWH(0, 20, 180, 236));
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Color(0xffffdb87),
+            Color(0xffffb53e),
+            Color(0xffe88923)
+          ]).createShader(const Rect.fromLTWH(0, 20, 180, 236));
     final surface = 130 - 103 * math.sqrt(1 - amount);
     final floor = 249 - 77 * (1 - math.sqrt(1 - amount));
     final pile = math.min(26.0, math.sqrt(amount) * 85);
@@ -314,6 +299,5 @@ class _GlassPainter extends CustomPainter {
       progress != old.progress ||
       started != old.started ||
       dark != old.dark ||
-      rest != old.rest ||
       reduce != old.reduce;
 }
