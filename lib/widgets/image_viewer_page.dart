@@ -151,7 +151,10 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                                       ? (e) => attachmentMenu(
                                           context,
                                           e.globalPosition,
-                                          () => widget.onCopy!(idx))
+                                          () => widget.onCopy!(idx),
+                                          save: widget.onSave == null
+                                              ? null
+                                              : () => widget.onSave!(idx))
                                       : null,
                               onLongPress:
                                   !Platform.isWindows && widget.onSave != null
@@ -198,45 +201,6 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                                         ),
                                       ),
                                     ),
-                                    if (Platform.isWindows &&
-                                        widget.onCopy != null)
-                                      Positioned(
-                                        right: 12,
-                                        bottom: 12,
-                                        child: AnimatedOpacity(
-                                          opacity: _isImageHovered ? 1.0 : 0.0,
-                                          duration:
-                                              const Duration(milliseconds: 160),
-                                          child: IgnorePointer(
-                                            ignoring: !_isImageHovered,
-                                            child: FilledButton.icon(
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor: Colors.black87,
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 14,
-                                                  vertical: 10,
-                                                ),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                              ),
-                                              onPressed: () =>
-                                                  widget.onCopy!(idx),
-                                              icon: const Icon(
-                                                Icons.copy_outlined,
-                                                size: 18,
-                                              ),
-                                              label: const Text(
-                                                '复制图片',
-                                                style: TextStyle(fontSize: 13),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
                                   ],
                                 ),
                               ),

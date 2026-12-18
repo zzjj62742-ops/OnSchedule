@@ -59,25 +59,10 @@ class FocusClock extends ChangeNotifier {
   }
 }
 
-class FocusButton extends StatelessWidget {
-  const FocusButton(this.clock, this.controller, {super.key});
+class FocusDialog {
+  const FocusDialog(this.clock, this.controller);
   final FocusClock clock;
   final AppController controller;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-      listenable: clock,
-      builder: (context, _) => IconButton(
-            tooltip: '番茄钟 · ${clock.label}',
-            onPressed: () => open(context),
-            icon: clock.deadline == null
-                ? const Icon(Icons.timer_outlined, size: 21)
-                : Text(clock.label,
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.primary)),
-          ));
-
   void open(BuildContext context) {
     final tasks = controller.allTasks
         .where((t) => !t.isCompleted && !t.isTrashed && !t.isDeleted)

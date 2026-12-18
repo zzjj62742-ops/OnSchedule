@@ -1,5 +1,6 @@
 import 'dart:io';
-import 'package:window_manager/window_manager.dart';
+import '../services/update_service.dart';
+import '../widgets/update_panel.dart';
 import '../widgets/focus_timer.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
@@ -31,57 +32,27 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  final _clock = FocusClock();
-  Rect? _original;
-  bool _maximized = false;
-  Future<void> _miniWindow() async {
-    final bounds = _original;
-    if (bounds == null) {
-      _maximized = await windowManager.isMaximized();
-      if (_maximized) await windowManager.unmaximize();
-      final original = await windowManager.getBounds();
-      await windowManager.setMinimumSize(const Size(300, 300));
-      await windowManager.setSize(const Size(355, 480));
-      await windowManager.setAlwaysOnTop(true);
-      if (mounted) setState(() => _original = original);
-    } else {
-      await windowManager.setAlwaysOnTop(false);
-      await windowManager.setMinimumSize(const Size(680, 500));
-      await windowManager.setBounds(bounds);
-      if (_maximized) await windowManager.maximize();
-      if (mounted) setState(() => _original = null);
+  String? _announced;
+  void _updateReady() {
+    final updates = UpdateService.instance;
+    final next = updates.ready?.version;
+    if (!mounted ||
+        updates.busy ||
+        next == null ||
+        next == _announced ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
     }
+    _announced = next;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text('如期清单 $next 已下载'),
+        action: SnackBarAction(
+            label: '查看更新',
+            onPressed: () => confirmUpdate(context, widget.controller))));
   }
 
-  Widget _compact(AppController ctrl) {
-    final tasks = ctrl.widgetTasks;
-    return Scaffold(
-        appBar: AppBar(title: Text('待办 · ${tasks.length}'), actions: [
-          FocusButton(_clock, ctrl),
-          IconButton(
-              onPressed: _miniWindow,
-              tooltip: '恢复主窗口',
-              icon: const Icon(Icons.open_in_full))
-        ]),
-        body: tasks.isEmpty
-            ? const Center(child: Text('暂无待办'))
-            : ListView.builder(
-                itemCount: tasks.length,
-                itemBuilder: (_, i) {
-                  final task = tasks[i];
-                  return CheckboxListTile(
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: false,
-                      title: Text(task.title,
-                          maxLines: 2, overflow: TextOverflow.ellipsis),
-                      subtitle: task.dueDate == null
-                          ? null
-                          : Text(DateFormat('M月d日 HH:mm')
-                              .format(task.dueDate!.toLocal())),
-                      onChanged: (_) => ctrl.toggleTaskCompleted(task));
-                }));
-  }
-
+  final _clock = FocusClock();
   final _quickAddCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
@@ -150,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    UpdateService.instance.addListener(_updateReady);
     _clock.onEnd = () => announceFocus(context, _clock);
     widget.controller.completionNotice = _completed;
     if (Platform.isWindows) _register();
@@ -237,6 +209,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      UpdateService.instance.poll();
       widget.controller.syncIfDue();
     }
   }
@@ -244,6 +217,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.controller.completionNotice = null;
+    UpdateService.instance.removeListener(_updateReady);
     _clock.dispose();
     _confetti.dispose();
     if (Platform.isWindows) hotKeyManager.unregister(_shortcut);
@@ -870,6 +844,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       selected: ctrl.activeSmartFilter == SmartFilter.calendar,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.calendar),
                     ),
+                    ListenableBuilder(
+                        listenable: _clock,
+                        builder: (_, child) => navItem(
+                              icon: Icons.timer_outlined,
+                              iconColor: cs.onSurface.withAlpha(150),
+                              label: '番茄钟',
+                              count: 0,
+                              selected: false,
+                              trailing: _clock.deadline == null
+                                  ? null
+                                  : Text(_clock.label,
+                                      style: TextStyle(color: cs.primary)),
+                              onTap: () => WidgetsBinding.instance
+                                  .addPostFrameCallback((_) {
+                                if (mounted) {
+                                  FocusDialog(_clock, ctrl).open(context);
+                                }
+                              }),
+                            )),
                   ]),
                   const SizedBox(height: 14),
                   section(
@@ -1146,12 +1139,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (Platform.isWindows)
-                  IconButton(
-                      tooltip: '置顶小窗',
-                      onPressed: _miniWindow,
-                      icon: const Icon(Icons.picture_in_picture_alt, size: 20)),
-                FocusButton(_clock, ctrl),
                 if (ctrl.activeSmartFilter == SmartFilter.completed &&
                     tasks.isNotEmpty)
                   TextButton.icon(
@@ -1489,7 +1476,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
 
         final width = MediaQuery.of(context).size.width;
-        if (_original != null) return _compact(ctrl);
         final isWide = width >= 900;
         final selectedTask = ctrl.selectedTask;
         final isDesktop =
@@ -1502,7 +1488,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : AppBar(
                   title: Text(ctrl.currentSectionTitle),
                   actions: [
-                    FocusButton(_clock, ctrl),
                     if (ctrl.activeSmartFilter == SmartFilter.completed &&
                         ctrl.visibleTasks.isNotEmpty)
                       TextButton.icon(

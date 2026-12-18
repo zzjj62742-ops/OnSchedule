@@ -10,6 +10,7 @@ import '../services/desktop_service.dart';
 import '../services/settings_service.dart';
 import '../services/webdav_client.dart';
 import '../state/app_controller.dart';
+import 'update_panel.dart';
 import '../services/reminder_service.dart';
 
 class SyncSettingsDialog extends StatefulWidget {
@@ -261,7 +262,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   onChanged: (v) {
                     if (v != null) widget.controller.setDueHour(v);
                   }),
-              const SizedBox(height: 16),
+              UpdatePanel(widget.controller),
+              const Divider(),
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(

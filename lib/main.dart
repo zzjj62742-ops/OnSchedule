@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'screens/home_screen.dart';
+import 'services/update_service.dart';
 import 'services/desktop_service.dart';
 import 'state/app_controller.dart';
 
@@ -56,6 +57,9 @@ class _OnScheduleAppState extends State<OnScheduleApp> {
     unawaited(_ding);
     unawaited(_finish);
     _controller.initialize();
+    unawaited(UpdateService.instance.start().catchError((Object e) {
+      debugPrint('Update init: $e');
+    }));
   }
 
   @override

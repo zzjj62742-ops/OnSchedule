@@ -700,9 +700,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                                           onCopy: Platform.isWindows
                                               ? () => _copyAttachment(img)
                                               : null,
-                                          onSave: !Platform.isWindows
-                                              ? () => _saveAttachment(img)
-                                              : null,
+                                          onSave: () => _saveAttachment(img),
                                           onDelete: () => widget.controller
                                               .deleteAttachment(img),
                                         );
@@ -792,7 +790,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                 onSecondaryTapUp: Platform.isWindows
                     ? (e) => attachmentMenu(
                         context, e.globalPosition, () => _copyAttachment(att),
-                        open: () => _openAttachment(att))
+                        save: () => _saveAttachment(att))
                     : null,
                 child: Container(
                   margin: const EdgeInsets.only(bottom: 6),
@@ -969,8 +967,8 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
                   ? null
                   : (e) => attachmentMenu(
                       context, e.globalPosition, widget.onCopy!,
-                      open: widget.onTap),
-              onLongPress: widget.onSave,
+                      save: widget.onSave),
+              onLongPress: Platform.isWindows ? null : widget.onSave,
               child: Container(
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHighest.withAlpha(110),
@@ -1016,51 +1014,6 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
                 ),
               ),
             ),
-            if (widget.onCopy != null)
-              Positioned(
-                right: 8,
-                bottom: 8,
-                child: AnimatedOpacity(
-                  opacity: _hovered ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 150),
-                  child: IgnorePointer(
-                    ignoring: !_hovered,
-                    child: Material(
-                      color: Colors.black87,
-                      borderRadius: BorderRadius.circular(8),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: widget.onCopy,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 7,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.copy_outlined,
-                                size: 16,
-                                color: Colors.white,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                '复制',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),

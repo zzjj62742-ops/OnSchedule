@@ -1,0 +1,248 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'desktop_service.dart';
+
+class UpdateAsset {
+  static const repo = 'zzjj62742-ops/OnSchedule';
+  final String version, hash;
+  final Uri url;
+  final int size;
+  UpdateAsset(this.version, this.hash, this.url, this.size);
+
+  static bool newer(String next, String current) {
+    final a = next.split('.').map(int.parse).toList();
+    final b = current.split('.').map(int.parse).toList();
+    for (var i = 0; i < 3; i++) {
+      if (a[i] != b[i]) return a[i] > b[i];
+    }
+    return false;
+  }
+
+  static UpdateAsset? select(Map<String, dynamic> release, String current,
+      {required bool windows}) {
+    final tag = release['tag_name'] as String;
+    if (release['draft'] == true ||
+        release['prerelease'] == true ||
+        !RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) {
+      return null;
+    }
+    final version = tag.substring(1);
+    if (!newer(version, current)) return null;
+    final name = windows
+        ? 'OnSchedule-Windows-x64-$tag.zip'
+        : 'OnSchedule-Android-$tag.apk';
+    final url = 'https://github.com/$repo/releases/download/$tag/$name';
+    final asset = (release['assets'] as List).firstWhere(
+        (a) => a['name'] == name && a['browser_download_url'] == url);
+    final digest = asset['digest'] as String;
+    final size = asset['size'] as int;
+    if (!RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest) ||
+        size <= 0 ||
+        size > 256 * 1024 * 1024) {
+      throw const FormatException('安装包信息异常');
+    }
+    return UpdateAsset(version, digest.substring(7), Uri.parse(url), size);
+  }
+
+  Future<bool> valid(File file) async =>
+      await file.exists() &&
+      await file.length() == size &&
+      (await sha256.bind(file.openRead()).first).toString() == hash;
+
+  Future<void> download(
+      http.Client client, File file, ValueChanged<double> progress) async {
+    if (await valid(file)) return;
+    final res = await client
+        .send(http.Request('GET', url))
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+    final partial = File('${file.path}.part');
+    final sink = partial.openWrite();
+    var received = 0;
+    try {
+      await sink.addStream(
+          res.stream.timeout(const Duration(seconds: 45)).map((chunk) {
+        received += chunk.length;
+        if (received > size) throw const FormatException('大小不符');
+        progress(received / size);
+        return chunk;
+      }));
+    } finally {
+      await sink.close();
+    }
+    if (!await valid(partial)) throw const FormatException('校验失败');
+    await partial.rename(file.path);
+  }
+}
+
+class UpdateService extends ChangeNotifier {
+  static final instance = UpdateService._();
+  UpdateService._();
+  bool automatic = true, busy = false;
+  String current = '', message = '检查更新';
+  UpdateAsset? ready;
+  File? _file;
+  Timer? _timer;
+  DateTime? _checked;
+  late SharedPreferences _prefs;
+  Future<void> start() async {
+    if (!Platform.isWindows && !Platform.isAndroid) return;
+    _prefs = await SharedPreferences.getInstance();
+    automatic = _prefs.getBool('autoUpdate') ?? true;
+    final spec = await rootBundle.loadString('pubspec.yaml');
+    current = RegExp(r'^version:\s*(\d+\.\d+\.\d+)', multiLine: true)
+        .firstMatch(spec)![1]!;
+    notifyListeners();
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(hours: 1), (_) => poll());
+    poll();
+  }
+
+  void poll() {
+    if (automatic &&
+        current.isNotEmpty &&
+        !busy &&
+        ready == null &&
+        (_checked == null ||
+            DateTime.now().difference(_checked!).inHours >= 6)) {
+      unawaited(check());
+    }
+  }
+
+  void setAutomatic(bool value) {
+    automatic = value;
+    _prefs.setBool('autoUpdate', value);
+    notifyListeners();
+    if (value) poll();
+  }
+
+  void _status(String value) {
+    message = value;
+    notifyListeners();
+  }
+
+  Future<void> check() async {
+    if (busy || current.isEmpty) return;
+    busy = true;
+    _checked = DateTime.now();
+    _status('正在检查更新…');
+    final client = http.Client();
+    try {
+      final res = await client.get(
+          Uri.https(
+              'api.github.com', '/repos/${UpdateAsset.repo}/releases/latest'),
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': 'OnSchedule/$current'
+          }).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+      final asset = UpdateAsset.select(
+          jsonDecode(utf8.decode(res.bodyBytes)), current,
+          windows: Platform.isWindows);
+      if (asset == null) {
+        _status('已是最新版本');
+        return;
+      }
+      final base = await getTemporaryDirectory();
+      final dir = await Directory(
+              p.join(base.path, 'OnSchedule-updates', asset.version))
+          .create(recursive: true);
+      final file = File(
+          p.join(dir.path, Platform.isWindows ? 'release.zip' : 'release.apk'));
+      var last = -1;
+      await asset.download(client, file, (fraction) {
+        final percent = (fraction * 100).floor();
+        if (last != percent) {
+          last = percent;
+          _status('正在下载 ${asset.version} · $percent%');
+        }
+      });
+      _file = file;
+      ready = asset;
+      _status('新版 ${asset.version} 已下载并校验');
+    } catch (e) {
+      debugPrint('Update: $e');
+      _status(e is FormatException ? '安装包校验失败，请重试' : '未能获取更新，请检查网络后重试');
+    } finally {
+      client.close();
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> install() async {
+    final file = _file, asset = ready;
+    if (file == null || asset == null || busy) return;
+    busy = true;
+    _status('正在准备安装…');
+    try {
+      if (!await asset.valid(file)) {
+        ready = null;
+        _status('安装包已过期，请重新检查');
+        return;
+      }
+      if (Platform.isAndroid) {
+        final result = await OpenFilex.open(file.path,
+            type: 'application/vnd.android.package-archive');
+        _status(
+            result.type == ResultType.done ? '请在系统界面确认安装' : '请允许如期清单安装应用后重试');
+        return;
+      }
+      if (!Platform.isWindows ||
+          p.basename(Platform.resolvedExecutable) != 'OnSchedule.exe') {
+        _status('请使用正式版更新');
+        return;
+      }
+      final work = await file.parent.createTemp('install-');
+      await file.copy(p.join(work.path, 'release.zip'));
+      final script = await rootBundle.loadString('assets/update.ps1');
+      final shell = p.join(Platform.environment['SystemRoot']!, 'System32',
+          'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      await Process.start(
+          shell,
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-WindowStyle',
+            'Hidden',
+            '-Command',
+            script
+          ],
+          workingDirectory: work.path,
+          mode: ProcessStartMode.normal,
+          environment: {
+            'ONS_ROOT': p.dirname(Platform.resolvedExecutable),
+            'ONS_WORK': work.path,
+            'ONS_PID': '$pid',
+            'ONS_HASH': asset.hash,
+            'ONS_VERSION': asset.version,
+          });
+      for (var i = 0; i < 200; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (await File(p.join(work.path, 'error.txt')).exists()) break;
+        if (await File(p.join(work.path, 'ready')).exists()) {
+          await File(p.join(work.path, 'apply'))
+              .writeAsString('ok', flush: true);
+          await DesktopService.instance.exitApp();
+          return;
+        }
+      }
+      _status('更新准备失败，请检查程序目录权限和可用空间');
+    } catch (e) {
+      debugPrint('Install: $e');
+      _status('安装未完成，请重试');
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+}
