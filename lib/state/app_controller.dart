@@ -142,9 +142,9 @@ class AppController extends ChangeNotifier {
     if (_activeSmartFilter != null) {
       switch (_activeSmartFilter!) {
         case SmartFilter.all:
-          return '任务';
+          return '全部任务';
         case SmartFilter.today:
-          return '今天';
+          return '今日任务';
         case SmartFilter.next7Days:
           return '最近7天';
         case SmartFilter.focus:
@@ -246,7 +246,7 @@ class AppController extends ChangeNotifier {
         case SmartFilter.today:
           items = items.where((t) {
             if (_finished(t) || t.isTrashed || t.dueDate == null) return false;
-            return !t.dueDate!.toLocal().isAfter(endOfToday);
+            return DateUtils.isSameDay(t.dueDate!.toLocal(), now);
           });
           break;
         case SmartFilter.next7Days:
@@ -337,9 +337,18 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  DateTime _lastDay = DateTime.now();
+  void refreshDay() {
+    final now = DateTime.now();
+    if (DateUtils.isSameDay(now, _lastDay)) return;
+    _lastDay = now;
+    notifyListeners();
+  }
+
   void _startPeriodicSync() {
     _periodicSyncTimer?.cancel();
     _periodicSyncTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      refreshDay();
       syncIfDue(minInterval: const Duration(seconds: 50));
     });
   }

@@ -42,6 +42,31 @@ class _MemoryDb extends Fake implements DatabaseService {
 }
 
 void main() {
+  testWidgets('today is the local calendar day only', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final ctrl = AppController(database: _MemoryDb());
+    addTearDown(ctrl.dispose);
+    await tester.runAsync(ctrl.initialize);
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    await ctrl.createTask(
+        title: 'past', dueDate: day.subtract(const Duration(seconds: 1)));
+    await ctrl.createTask(title: 'start', dueDate: day);
+    await ctrl.createTask(
+        title: 'last',
+        dueDate: tomorrow.subtract(const Duration(milliseconds: 1)));
+    await ctrl.createTask(title: 'future', dueDate: tomorrow);
+    await ctrl.createTask(title: 'undated');
+    ctrl.selectSmartFilter(SmartFilter.today);
+    expect(ctrl.visibleTasks.map((t) => t.title),
+        unorderedEquals(['start', 'last']));
+    expect(ctrl.countForSmartFilter(SmartFilter.today), 2);
+    ctrl.selectSmartFilter(SmartFilter.all);
+    expect(ctrl.visibleTasks.length, 5);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('phone and desktop list, order, completion and undo',
       (tester) async {
     SharedPreferences.setMockInitialValues({});

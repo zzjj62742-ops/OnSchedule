@@ -211,6 +211,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _clock.tick(DateTime.now());
+      widget.controller.refreshDay();
       UpdateService.instance.poll();
       widget.controller.syncIfDue();
     }
@@ -799,11 +800,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   section('智能清单', [
                     navItem(
+                      icon: Icons.today_outlined,
+                      iconColor: ctrl.activeSmartFilter == SmartFilter.today
+                          ? cs.primary
+                          : cs.onSurface.withAlpha(150),
+                      label: '今日任务',
+                      count: ctrl.countForSmartFilter(SmartFilter.today),
+                      selected: ctrl.activeSmartFilter == SmartFilter.today,
+                      onTap: () => ctrl.selectSmartFilter(SmartFilter.today),
+                    ),
+                    navItem(
                       icon: Icons.inbox_outlined,
                       iconColor: ctrl.activeSmartFilter == SmartFilter.all
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '任务',
+                      label: '全部任务',
                       count: ctrl.countForSmartFilter(SmartFilter.all),
                       selected: ctrl.activeSmartFilter == SmartFilter.all,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.all),
