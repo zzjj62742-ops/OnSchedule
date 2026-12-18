@@ -354,6 +354,10 @@ class FocusPage extends StatelessWidget {
   Widget controls(BuildContext context, bool compact) {
     final cs = Theme.of(context).colorScheme;
     final active = clock.started;
+    const sideWidth = 56.0;
+    const dividerWidth = 1.0;
+    const iconSize = 25.0;
+    const gap = 8.0;
     return SizedBox(
         width: 260,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -391,46 +395,57 @@ class FocusPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                            child: TextButton.icon(
+                            child: TextButton(
                                 style: TextButton.styleFrom(
                                     foregroundColor: cs.onPrimary,
                                     disabledForegroundColor:
                                         cs.onPrimary.withAlpha(190),
                                     shape: const RoundedRectangleBorder(),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8)),
+                                    // Match the space occupied by the icon and gap on the left
+                                    // to the divider and settings area on the right.
+                                    padding: const EdgeInsets.only(
+                                        left: sideWidth +
+                                            dividerWidth -
+                                            iconSize -
+                                            gap)),
                                 onPressed: clock.turning
                                     ? null
                                     : active
                                         ? clock.toggle
                                         : clock.begin,
-                                icon: Icon(
-                                    clock.running
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    color: cs.onPrimary,
-                                    size: 25),
-                                label: Text(
-                                    clock.turning
-                                        ? '准备中'
-                                        : clock.running
-                                            ? '暂停'
-                                            : active
-                                                ? '继续'
-                                                : clock.rest
-                                                    ? '开始休息'
-                                                    : '开始专注',
-                                    style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600)))),
+                                child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                          clock.running
+                                              ? Icons.pause_rounded
+                                              : Icons.play_arrow_rounded,
+                                          color: cs.onPrimary,
+                                          size: iconSize),
+                                      const SizedBox(width: gap),
+                                      Flexible(
+                                          child: Text(
+                                              clock.turning
+                                                  ? '准备'
+                                                  : clock.running
+                                                      ? '暂停'
+                                                      : active
+                                                          ? '继续'
+                                                          : clock.rest
+                                                              ? '休息'
+                                                              : '开始',
+                                              style: const TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w600)))
+                                    ]))),
                         VerticalDivider(
-                            width: 1,
+                            width: dividerWidth,
                             thickness: 1,
                             indent: 14,
                             endIndent: 14,
                             color: cs.onPrimary.withAlpha(100)),
                         SizedBox(
-                            width: 56,
+                            width: sideWidth,
                             child: IconButton(
                                 style: IconButton.styleFrom(
                                     foregroundColor: cs.onPrimary,

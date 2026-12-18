@@ -42,6 +42,13 @@ void main() {
       final bounds = tester.getRect(find.byKey(const ValueKey('focusActions')));
       expect(bounds.center.dx, tester.getCenter(find.byType(FocusGlass)).dx);
       expect(bounds.center.dx, tester.getCenter(find.text(clock.label)).dx);
+      final label = clock.running
+          ? '暂停'
+          : clock.started
+              ? '继续'
+              : '开始';
+      expect(tester.getCenter(find.text(label)).dx,
+          tester.getCenter(find.text(clock.label)).dx);
       return bounds;
     }
 
@@ -67,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
     expect(clock.label, '00:12');
-    await tester.tap(find.text('开始专注'));
+    await tester.tap(find.text('开始'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 390));
     expect(clock.turning, true);
