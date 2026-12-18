@@ -28,7 +28,7 @@ enum TaskSort {
   const TaskSort(this.label);
 }
 
-enum SmartFilter { all, today, next7Days, calendar, completed, trash }
+enum SmartFilter { all, today, next7Days, calendar, focus, completed, trash }
 
 class AppController extends ChangeNotifier {
   final theme = ValueNotifier(ThemeMode.system);
@@ -147,6 +147,8 @@ class AppController extends ChangeNotifier {
           return '今天';
         case SmartFilter.next7Days:
           return '最近7天';
+        case SmartFilter.focus:
+          return '番茄钟';
         case SmartFilter.calendar:
           return '月历';
         case SmartFilter.completed:
@@ -253,6 +255,8 @@ class AppController extends ChangeNotifier {
             return !t.dueDate!.toLocal().isAfter(endOf7Days);
           });
           break;
+        case SmartFilter.focus:
+          return [];
         case SmartFilter.calendar:
           items = items.where((t) => !t.isTrashed && t.dueDate != null);
           break;

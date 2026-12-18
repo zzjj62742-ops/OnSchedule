@@ -122,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     UpdateService.instance.addListener(_updateReady);
+    _clock.loadDurations();
     _clock.onEnd = () => announceFocus(context, _clock);
     widget.controller.completionNotice = _completed;
     if (Platform.isWindows) _register();
@@ -209,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _clock.tick(DateTime.now());
       UpdateService.instance.poll();
       widget.controller.syncIfDue();
     }
@@ -848,20 +850,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         listenable: _clock,
                         builder: (_, child) => navItem(
                               icon: Icons.timer_outlined,
-                              iconColor: cs.onSurface.withAlpha(150),
+                              iconColor:
+                                  ctrl.activeSmartFilter == SmartFilter.focus
+                                      ? cs.primary
+                                      : cs.onSurface.withAlpha(150),
                               label: '番茄钟',
                               count: 0,
-                              selected: false,
+                              selected:
+                                  ctrl.activeSmartFilter == SmartFilter.focus,
                               trailing: _clock.deadline == null
                                   ? null
                                   : Text(_clock.label,
                                       style: TextStyle(color: cs.primary)),
-                              onTap: () => WidgetsBinding.instance
-                                  .addPostFrameCallback((_) {
-                                if (mounted) {
-                                  FocusDialog(_clock, ctrl).open(context);
-                                }
-                              }),
+                              onTap: () {
+                                _showSearch = false;
+                                _searchCtrl.clear();
+                                ctrl.setSearchQuery('');
+                                _clock.suggest(ctrl.selectedTask);
+                                ctrl.selectSmartFilter(SmartFilter.focus);
+                              },
                             )),
                   ]),
                   const SizedBox(height: 14),
@@ -1481,52 +1488,65 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final isDesktop =
             Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
+        final focus = ctrl.activeSmartFilter == SmartFilter.focus;
+        final page = FocusPage(
+            clock: _clock,
+            controller: ctrl,
+            wide: isWide,
+            expandSidebar: _sidebarCollapsed
+                ? () => setState(() => _sidebarCollapsed = false)
+                : null);
         final base = Scaffold(
           drawer: isWide ? null : Drawer(child: _buildSidebar(inDrawer: true)),
           appBar: isWide
               ? null
               : AppBar(
                   title: Text(ctrl.currentSectionTitle),
-                  actions: [
-                    if (ctrl.activeSmartFilter == SmartFilter.completed &&
-                        ctrl.visibleTasks.isNotEmpty)
-                      TextButton.icon(
-                        onPressed: () async {
-                          final n = await ctrl.clearCompletedTasks();
-                          if (mounted && n > 0) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('已将 $n 条已完成任务移入垃圾桶')),
-                            );
-                          }
-                        },
-                        icon: const Icon(
-                          Icons.delete_sweep,
-                          size: 18,
-                          color: Colors.redAccent,
-                        ),
-                        label: const Text(
-                          '一键清空',
-                          style: TextStyle(color: Colors.redAccent),
-                        ),
-                      ),
-                    IconButton(
-                      tooltip: _isMultiSelectMode ? '完成编辑' : '批量编辑',
-                      onPressed: _toggleMultiSelectMode,
-                      icon: Icon(
-                        _isMultiSelectMode ? Icons.check : Icons.edit_outlined,
-                        size: 20,
-                      ),
-                    ),
-                    if (ctrl.activeSmartFilter != SmartFilter.calendar ||
-                        ctrl.searchQuery.trim().isNotEmpty)
-                      _sortButton(),
-                    IconButton(
-                      tooltip: '搜索任务',
-                      icon: const Icon(Icons.search),
-                      onPressed: () =>
-                          setState(() => _showSearch = !_showSearch),
-                    ),
-                  ],
+                  actions: focus
+                      ? null
+                      : [
+                          if (ctrl.activeSmartFilter == SmartFilter.completed &&
+                              ctrl.visibleTasks.isNotEmpty)
+                            TextButton.icon(
+                              onPressed: () async {
+                                final n = await ctrl.clearCompletedTasks();
+                                if (mounted && n > 0) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                        content: Text('已将 $n 条已完成任务移入垃圾桶')),
+                                  );
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.delete_sweep,
+                                size: 18,
+                                color: Colors.redAccent,
+                              ),
+                              label: const Text(
+                                '一键清空',
+                                style: TextStyle(color: Colors.redAccent),
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: _isMultiSelectMode ? '完成编辑' : '批量编辑',
+                            onPressed: _toggleMultiSelectMode,
+                            icon: Icon(
+                              _isMultiSelectMode
+                                  ? Icons.check
+                                  : Icons.edit_outlined,
+                              size: 20,
+                            ),
+                          ),
+                          if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                              ctrl.searchQuery.trim().isNotEmpty)
+                            _sortButton(),
+                          IconButton(
+                            tooltip: '搜索任务',
+                            icon: const Icon(Icons.search),
+                            onPressed: () =>
+                                setState(() => _showSearch = !_showSearch),
+                          ),
+                        ],
                 ),
           body: isWide
               ? Row(
@@ -1535,7 +1555,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       _buildSidebar(),
                       const VerticalDivider(width: 1),
                     ],
-                    if (ctrl.activeSmartFilter == SmartFilter.calendar &&
+                    if (focus)
+                      Expanded(child: page)
+                    else if (ctrl.activeSmartFilter == SmartFilter.calendar &&
                         ctrl.searchQuery.trim().isEmpty)
                       Expanded(
                         child: _buildTaskListPane(isWide: true),
@@ -1567,8 +1589,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ],
                   ],
                 )
-              : _buildTaskListPane(isWide: false),
-          floatingActionButton: isWide
+              : focus
+                  ? page
+                  : _buildTaskListPane(isWide: false),
+          floatingActionButton: isWide || focus
               ? null
               : FloatingActionButton(
                   onPressed: () => showDialog<void>(
@@ -1617,6 +1641,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.keyF) {
+                if (focus) ctrl.selectSmartFilter(SmartFilter.all);
                 setState(() => _showSearch = true);
                 return KeyEventResult.handled;
               }
