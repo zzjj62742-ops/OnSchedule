@@ -46,6 +46,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   late final TextEditingController _passCtrl;
   late bool _autoSync;
   late bool _autoStart;
+  late bool _silentStart;
+  bool _savingStartup = false;
   late bool _minimizeToTray;
   bool _obscurePassword = true;
   bool _testing = false;
@@ -65,6 +67,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     _passCtrl = TextEditingController(text: cfg.password);
     _autoSync = cfg.autoSync;
     _autoStart = DesktopService.instance.autoStart;
+    _silentStart = DesktopService.instance.silentStart;
     _minimizeToTray = DesktopService.instance.minimizeToTray;
   }
 
@@ -482,13 +485,47 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             title: const Text('开机自动启动'),
             subtitle: Text(DesktopService.instance.temporaryInstall
                 ? '请先将程序解压到固定目录'
-                : '登录 Windows 后静默运行，点击托盘图标打开清单'),
+                : '登录 Windows 时自动运行如期清单'),
             value: _autoStart,
-            onChanged: DesktopService.instance.temporaryInstall
+            onChanged:
+                _savingStartup || DesktopService.instance.temporaryInstall
+                    ? null
+                    : (v) async {
+                        setState(() => _savingStartup = true);
+                        try {
+                          await DesktopService.instance.setAutoStart(v);
+                          if (mounted) setState(() => _autoStart = v);
+                        } finally {
+                          if (mounted) setState(() => _savingStartup = false);
+                        }
+                      },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('静默启动'),
+            subtitle: Text(!_autoStart
+                ? '开启「开机自动启动」后可设置'
+                : _silentStart
+                    ? '开机时只显示托盘图标，后台同步和提醒照常运行'
+                    : '开机时显示主窗口'),
+            value: _autoStart && _silentStart,
+            onChanged: !_autoStart || _savingStartup
                 ? null
                 : (v) async {
-                    setState(() => _autoStart = v);
-                    await DesktopService.instance.setAutoStart(v);
+                    setState(() => _savingStartup = true);
+                    try {
+                      final saved =
+                          await DesktopService.instance.setSilentStart(v);
+                      if (!saved) throw StateError('Save failed');
+                      if (mounted) setState(() => _silentStart = v);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('静默启动设置保存失败，请重试')));
+                      }
+                    } finally {
+                      if (mounted) setState(() => _savingStartup = false);
+                    }
                   },
           ),
           SwitchListTile(

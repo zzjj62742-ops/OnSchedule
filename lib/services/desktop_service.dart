@@ -14,16 +14,37 @@ class DesktopService with WindowListener, TrayListener {
   static final DesktopService instance = DesktopService._();
 
   static const _kAutoStart = 'desktop_auto_start';
+  static const _kSilentStart = 'desktop_silent_start';
   static const _kMinimizeToTray = 'desktop_minimize_to_tray';
   static const _runRegKey =
       r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
   static const _runValueName = 'TickFlow';
 
-  static const _trayArgument = '--start-in-tray';
-  static bool isTrayLaunch(List<String> args) => args.contains(_trayArgument);
+  static const _trayArgument = '--auto-start';
+
+  // Also accept the startup entry written by 3.4.3 and 3.4.4.
+  static bool isTrayLaunch(List<String> args, {bool silentStart = true}) =>
+      silentStart &&
+      (args.contains(_trayArgument) || args.contains('--start-in-tray'));
+
+  Future<bool> shouldStartHidden(List<String> args) async {
+    final prefs = await SharedPreferences.getInstance();
+    _silentStart = prefs.getBool(_kSilentStart) ?? true;
+    return isTrayLaunch(args, silentStart: _silentStart);
+  }
+
+  Future<bool> setSilentStart(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_kSilentStart, enabled)) return false;
+    _silentStart = enabled;
+    return true;
+  }
+
   static String startupCommand(String executable) =>
       '"$executable" $_trayArgument';
 
+  bool _silentStart = true;
+  bool get silentStart => _silentStart;
   bool _autoStart = true;
   bool _minimizeToTray = true;
   bool _trayReady = false;
@@ -150,7 +171,7 @@ class DesktopService with WindowListener, TrayListener {
 
     try {
       // Explorer may not yet be accepting icons during login.
-      for (var attempt = 0; ; attempt++) {
+      for (var attempt = 0;; attempt++) {
         try {
           await trayManager.setIcon('assets/app_icon.ico');
           break;

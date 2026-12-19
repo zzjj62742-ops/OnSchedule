@@ -32,10 +32,25 @@ void main() {
   test('only login requests start in the tray', () {
     const exe = 'D:/Program Files/如期清单/OnSchedule.exe';
     final command = DesktopService.startupCommand(exe);
-    expect(command, '"$exe" --start-in-tray');
+    expect(command, '"$exe" --auto-start');
     expect(DesktopService.isTrayLaunch([command.split(' ').last]), isTrue);
     expect(DesktopService.isTrayLaunch([]), isFalse);
     expect(DesktopService.isTrayLaunch(['--start-in-tray-off']), isFalse);
+  });
+  test('login respects the saved preference and manual launches stay visible',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final desktop = DesktopService.instance;
+    const login = ['--auto-start'];
+    expect(await desktop.shouldStartHidden(login), isTrue);
+    expect(await desktop.shouldStartHidden(['--start-in-tray']), isTrue);
+    expect(await desktop.shouldStartHidden([]), isFalse);
+    expect(await desktop.setSilentStart(false), isTrue);
+    expect(await desktop.shouldStartHidden(login), isFalse);
+    expect(await desktop.shouldStartHidden(['--start-in-tray']), isFalse);
+    expect(await desktop.shouldStartHidden([]), isFalse);
+    expect(await desktop.setSilentStart(true), isTrue);
+    expect(await desktop.shouldStartHidden(login), isTrue);
   });
   test('temporary Windows installations skip startup registration', () {
     expect(DesktopService.isTemporaryInstall('C:/temp/test/app.exe', 'C:/Temp'),

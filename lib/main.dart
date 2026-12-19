@@ -12,7 +12,8 @@ import 'state/app_controller.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final silent = Platform.isWindows && DesktopService.isTrayLaunch(args);
+  final silent = Platform.isWindows &&
+      await DesktopService.instance.shouldStartHidden(args);
   final isPrimary =
       await DesktopService.instance.ensureSingleInstance(wakeExisting: !silent);
   if (!isPrimary) {

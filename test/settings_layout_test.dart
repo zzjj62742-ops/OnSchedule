@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tickflow/state/app_controller.dart';
@@ -33,6 +35,7 @@ void main() {
       expect(find.byType(AlertDialog), mobile ? findsNothing : findsOneWidget);
       expect(find.text('关闭'), mobile ? findsNothing : findsOneWidget);
       if (mobile) {
+        expect(find.text('静默启动'), findsNothing);
         expect(find.byType(BackButton), findsOneWidget);
         expect(find.text('精确提醒'), findsOneWidget);
         expect(find.text('保存并立即同步').hitTestable(), findsNothing);
@@ -49,6 +52,24 @@ void main() {
         expect(find.text('请先填完服务器地址、账号和应用密码'), findsOneWidget);
         await tester.tap(find.byType(BackButton));
       } else {
+        if (Platform.isWindows) {
+          SharedPreferences.setMockInitialValues({});
+          expect(find.text('静默启动'), findsOneWidget);
+          final toggle = find.widgetWithText(SwitchListTile, '静默启动');
+          await tester.ensureVisible(toggle);
+          await tester.pumpAndSettle();
+          for (final value in [false, true]) {
+            await tester.tap(toggle);
+            await tester.pumpAndSettle();
+            expect(tester.widget<SwitchListTile>(toggle).value, value);
+            expect(
+                (await SharedPreferences.getInstance())
+                    .getBool('desktop_silent_start'),
+                value);
+          }
+          expect(tester.getTopLeft(find.text('静默启动')).dy,
+              greaterThan(tester.getTopLeft(find.text('开机自动启动')).dy));
+        }
         await tester.tap(find.text('关闭'));
       }
       await tester.pumpAndSettle();
