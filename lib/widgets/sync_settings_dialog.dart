@@ -482,7 +482,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             title: const Text('开机自动启动'),
             subtitle: Text(DesktopService.instance.temporaryInstall
                 ? '请先将程序解压到固定目录'
-                : '登录 Windows 时自动启动如期清单'),
+                : '登录 Windows 后静默运行，点击托盘图标打开清单'),
             value: _autoStart,
             onChanged: DesktopService.instance.temporaryInstall
                 ? null

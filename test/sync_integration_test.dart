@@ -29,6 +29,14 @@ void main() {
     expect(RepeatRule.weekdays.nextOccurrence(DateTime(2026, 1, 30, 9)),
         DateTime(2026, 2, 2, 9));
   });
+  test('only login requests start in the tray', () {
+    const exe = 'D:/Program Files/如期清单/OnSchedule.exe';
+    final command = DesktopService.startupCommand(exe);
+    expect(command, '"$exe" --start-in-tray');
+    expect(DesktopService.isTrayLaunch([command.split(' ').last]), isTrue);
+    expect(DesktopService.isTrayLaunch([]), isFalse);
+    expect(DesktopService.isTrayLaunch(['--start-in-tray-off']), isFalse);
+  });
   test('temporary Windows installations skip startup registration', () {
     expect(DesktopService.isTemporaryInstall('C:/temp/test/app.exe', 'C:/Temp'),
         isTrue);

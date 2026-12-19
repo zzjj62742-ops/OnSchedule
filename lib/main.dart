@@ -10,13 +10,15 @@ import 'services/update_service.dart';
 import 'services/desktop_service.dart';
 import 'state/app_controller.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final isPrimary = await DesktopService.instance.ensureSingleInstance();
+  final silent = Platform.isWindows && DesktopService.isTrayLaunch(args);
+  final isPrimary =
+      await DesktopService.instance.ensureSingleInstance(wakeExisting: !silent);
   if (!isPrimary) {
     exit(0);
   }
-  await DesktopService.instance.initWindow();
+  await DesktopService.instance.initWindow(silent: silent);
   runApp(const OnScheduleApp());
 }
 

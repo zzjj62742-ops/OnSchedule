@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:win32/win32.dart' show GetShellWindow;
 
 class DesktopService with WindowListener, TrayListener {
   DesktopService._();
@@ -18,6 +19,11 @@ class DesktopService with WindowListener, TrayListener {
   static const _runRegKey =
       r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
   static const _runValueName = 'TickFlow';
+
+  static const _trayArgument = '--start-in-tray';
+  static bool isTrayLaunch(List<String> args) => args.contains(_trayArgument);
+  static String startupCommand(String executable) =>
+      '"$executable" $_trayArgument';
 
   bool _autoStart = true;
   bool _minimizeToTray = true;
@@ -38,7 +44,7 @@ class DesktopService with WindowListener, TrayListener {
 
   /// Ensures only one TickFlow instance runs on Windows using an OS-level
   /// exclusive lock file + ephemeral loopback wake-up port.
-  Future<bool> ensureSingleInstance() async {
+  Future<bool> ensureSingleInstance({required bool wakeExisting}) async {
     if (!Platform.isWindows) return true;
 
     final appDir = await getApplicationDocumentsDirectory();
@@ -77,6 +83,7 @@ class DesktopService with WindowListener, TrayListener {
       try {
         raf?.closeSync();
       } catch (_) {}
+      if (!wakeExisting) return false;
       // Another instance is already holding the lock; wake it up.
       try {
         final portFile = File(portPath);
@@ -103,7 +110,7 @@ class DesktopService with WindowListener, TrayListener {
     }
   }
 
-  Future<void> initWindow() async {
+  Future<void> initWindow({required bool silent}) async {
     if (!Platform.isWindows) return;
 
     final prefs = await SharedPreferences.getInstance();
@@ -126,11 +133,9 @@ class DesktopService with WindowListener, TrayListener {
       titleBarStyle: TitleBarStyle.normal,
     );
 
-    await windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.setPreventClose(_minimizeToTray);
-      await windowManager.show();
-      await windowManager.focus();
-    });
+    await windowManager.waitUntilReadyToShow(options);
+    await windowManager.setPreventClose(_minimizeToTray);
+    if (!silent) await showWindow();
   }
 
   Future<void> initTray({
@@ -145,6 +150,10 @@ class DesktopService with WindowListener, TrayListener {
     trayManager.addListener(this);
 
     try {
+      // Explorer may still be starting at sign-in.
+      for (var i = 0; i < 60 && GetShellWindow() == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
       await trayManager.setIcon('assets/app_icon.ico');
       await trayManager.setToolTip('如期清单 · OnSchedule');
       await trayManager.setContextMenu(
@@ -159,7 +168,8 @@ class DesktopService with WindowListener, TrayListener {
       );
       _trayReady = true;
     } catch (_) {
-      // Ignore tray init errors in headless environments
+      // Relaunching the shortcut can still restore the hidden window.
+      debugPrint('Tray initialization failed');
     }
   }
 
@@ -204,7 +214,7 @@ class DesktopService with WindowListener, TrayListener {
           '/t',
           'REG_SZ',
           '/d',
-          '"$exePath"',
+          startupCommand(exePath),
           '/f',
         ]);
       } else {
