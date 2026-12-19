@@ -46,6 +46,28 @@ void main() {
         }
     ]
   };
+  test('release notes follow the selected package on both platforms', () {
+    for (final windows in [true, false]) {
+      expect(
+          UpdateAsset.select(
+                  {...release, 'body': '## 变化\r\n- 甲\r\n* 乙'}, '3.2.0',
+                  windows: windows)!
+              .notes,
+          '变化\n• 甲\n• 乙');
+      expect(UpdateAsset.select(release, '3.2.0', windows: windows)!.notes,
+          isEmpty);
+    }
+  });
+  test('installed notes come only from the current release', () async {
+    final spec = await rootBundle.loadString('pubspec.yaml');
+    final version = RegExp(r'^version: (\d+\.\d+\.\d+)', multiLine: true)
+        .firstMatch(spec)![1]!;
+    final notes =
+        installedNotes(await rootBundle.loadString('CHANGELOG.md'), version);
+    expect(notes, isNotEmpty);
+    expect(notes, isNot(contains('## [')));
+    expect(installedNotes('## [v1.0.10]\n- abc', '1.0.1'), isEmpty);
+  });
   test('packaged updater and version available', () async {
     expect(await rootBundle.loadString('pubspec.yaml'),
         matches(RegExp(r'^version:\s*\d+\.\d+\.\d+\+\d+', multiLine: true)));

@@ -1,18 +1,34 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../services/update_service.dart';
 import '../state/app_controller.dart';
 
 Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
   final updates = UpdateService.instance;
-  if (updates.ready == null || updates.busy) return;
+  final asset = updates.ready;
+  if (asset == null || updates.busy) return;
   final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-              title: Text('更新到 ${updates.ready!.version}'),
-              content: Text(Platform.isWindows
-                  ? '如期清单将关闭并重新打开。请先保存未提交的编辑并结束专注计时。'
-                  : '将打开系统安装界面，请确认安装。若系统提示需要允许此来源，请按系统提示操作后重试。'),
+              title: Text('更新到 ${asset.version}'),
+              content: SingleChildScrollView(
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    if (asset.notes.isNotEmpty) ...[
+                      Text('本次更新', style: Theme.of(ctx).textTheme.titleSmall),
+                      const SizedBox(height: 8),
+                      Text(asset.notes, style: const TextStyle(height: 1.5)),
+                      const Divider(height: 28),
+                    ],
+                    Text(
+                        Platform.isWindows
+                            ? '如期清单将关闭并重新打开。请先保存未提交的编辑并结束专注计时。'
+                            : '将打开系统安装界面，请确认安装。若系统提示需要允许此来源，请按系统提示操作后重试。',
+                        style: Theme.of(ctx).textTheme.bodySmall),
+                  ])),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
@@ -21,7 +37,9 @@ Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
                     onPressed: () => Navigator.pop(ctx, true),
                     child: Text(Platform.isWindows ? '重启更新' : '安装更新')),
               ]));
-  if (!context.mounted || ok != true) return;
+  if (!context.mounted || ok != true || updates.ready != asset || updates.busy) {
+    return;
+  }
   if (ctrl.isSyncing) {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('同步进行中，请稍后在设置里更新')));
@@ -54,6 +72,24 @@ Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
   }
 }
 
+Future<void> _showInstalledNotes(BuildContext context, String version) async {
+  final changes =
+      installedNotes(await rootBundle.loadString('CHANGELOG.md'), version);
+  if (!context.mounted) return;
+  await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+            title: Text('版本 $version 更新说明'),
+            content: SingleChildScrollView(
+                child: Text(changes.isEmpty ? '此版本暂无更新说明' : changes,
+                    style: const TextStyle(height: 1.5))),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx), child: const Text('关闭'))
+            ],
+          ));
+}
+
 class UpdatePanel extends StatelessWidget {
   final AppController controller;
   const UpdatePanel(this.controller, {super.key});
@@ -66,10 +102,20 @@ class UpdatePanel extends StatelessWidget {
               SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('自动下载更新'),
-                  subtitle: Text('当前版本 ${updates.current} · 使用当前网络下载，安装前确认'),
+                  subtitle: const Text('使用当前网络下载，安装前确认'),
                   value: updates.automatic,
                   onChanged:
                       updates.current.isEmpty ? null : updates.setAutomatic),
+              if (updates.current.isNotEmpty)
+                Row(children: [
+                  Expanded(
+                      child: Text('当前版本 ${updates.current}',
+                          style: Theme.of(context).textTheme.bodySmall)),
+                  TextButton(
+                      onPressed: () =>
+                          _showInstalledNotes(context, updates.current),
+                      child: const Text('更新说明'))
+                ]),
               if (Theme.of(context).platform == TargetPlatform.android &&
                   updates.ready != null)
                 SizedBox(

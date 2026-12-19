@@ -11,12 +11,34 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'desktop_service.dart';
 
+String formatUpdateNotes(Object? body) {
+  if (body is! String) return '';
+  final text = body
+      .trim()
+      .replaceAll('\r', '')
+      .replaceAll(RegExp(r'^[-*] +', multiLine: true), '• ')
+      .replaceAll(RegExp(r'^#{1,6} +', multiLine: true), '');
+  return text;
+}
+
+String installedNotes(String changelog, String version) {
+  final sections = changelog.split(RegExp(r'^## ', multiLine: true));
+  for (final section in sections) {
+    final lines = const LineSplitter().convert(section);
+    if (lines.isNotEmpty && lines.first.trim() == '[v$version]') {
+      return formatUpdateNotes(lines.skip(1).join('\n'));
+    }
+  }
+  return '';
+}
+
 class UpdateAsset {
   static const repo = 'zzjj62742-ops/OnSchedule';
   final String version, hash;
   final Uri url;
   final int size;
-  UpdateAsset(this.version, this.hash, this.url, this.size);
+  final String notes;
+  UpdateAsset(this.version, this.hash, this.url, this.size, {this.notes = ''});
 
   static bool newer(String next, String current) {
     final a = next.split('.').map(int.parse).toList();
@@ -50,7 +72,8 @@ class UpdateAsset {
         size > 256 * 1024 * 1024) {
       throw const FormatException('安装包信息异常');
     }
-    return UpdateAsset(version, digest.substring(7), Uri.parse(url), size);
+    return UpdateAsset(version, digest.substring(7), Uri.parse(url), size,
+        notes: formatUpdateNotes(release['body']));
   }
 
   Future<bool> valid(File file) async =>

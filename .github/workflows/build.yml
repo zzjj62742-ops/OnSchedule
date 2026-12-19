@@ -320,6 +320,7 @@ jobs:
     needs: [ build-android, build-windows ]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Download Android APK
         uses: actions/download-artifact@v4
         with:
@@ -342,5 +343,7 @@ jobs:
           if gh release view "${TAG_NAME}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --clobber
           else
-            gh release create "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --title "${TAG_NAME}" --generate-notes
+            awk -v heading="## [${TAG_NAME}]" '$0 == heading {found=1; next} found && /^## / {exit} found {print}' CHANGELOG.md > release-notes.md
+            grep -q '[^[:space:]]' release-notes.md || echo '本次版本暂无更新说明。' > release-notes.md
+            gh release create "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --title "如期清单 · OnSchedule ${TAG_NAME}" --notes-file release-notes.md
           fi

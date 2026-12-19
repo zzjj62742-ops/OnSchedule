@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tickflow/state/app_controller.dart';
 import 'package:tickflow/services/update_service.dart';
@@ -14,6 +15,7 @@ void main() {
     addTearDown(() {
       ctrl.dispose();
       updates.ready = null;
+      updates.current = '';
     });
     await tester.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -30,10 +32,22 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final spec = await rootBundle.loadString('pubspec.yaml');
+    updates.current = RegExp(r'^version: (\d+\.\d+\.\d+)', multiLine: true)
+        .firstMatch(spec)![1]!;
     await render();
+    await tester.tap(find.text('更新说明'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(installedNotes(
+            await rootBundle.loadString('CHANGELOG.md'), updates.current)),
+        findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
     expect(find.text('安装'), findsNothing);
     expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
-    updates.ready = UpdateAsset('4.1.0', '', Uri(), 100);
+    updates.ready =
+        UpdateAsset('4.1.0', '', Uri(), 100, notes: '• 更新说明测试\n' * 60);
     // Simulate the final notification after package verification.
     // ignore: invalid_use_of_protected_member
     updates.notifyListeners();
@@ -43,6 +57,9 @@ void main() {
     await tester.tap(find.text('安装'));
     await tester.pumpAndSettle();
     expect(find.text('更新到 4.1.0'), findsOneWidget);
+    expect(find.text('本次更新'), findsOneWidget);
+    expect(find.textContaining('更新说明测试'), findsOneWidget);
+    expect(find.text('稍后').hitTestable(), findsOneWidget);
     await tester.tap(find.text('稍后'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('收起更新提示'));
