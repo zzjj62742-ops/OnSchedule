@@ -290,6 +290,12 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Prepare reliable Windows tray registration
+        shell: pwsh
+        run: |
+          ./tool/prepare_tray.ps1
+          flutter pub get
+
       - name: Test on Windows
         run: flutter test
 

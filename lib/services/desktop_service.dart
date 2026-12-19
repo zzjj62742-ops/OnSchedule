@@ -8,7 +8,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
-import 'package:win32/win32.dart' show GetShellWindow;
 
 class DesktopService with WindowListener, TrayListener {
   DesktopService._();
@@ -150,11 +149,16 @@ class DesktopService with WindowListener, TrayListener {
     trayManager.addListener(this);
 
     try {
-      // Explorer may still be starting at sign-in.
-      for (var i = 0; i < 60 && GetShellWindow() == 0; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+      // Explorer may not yet be accepting icons during login.
+      for (var attempt = 0; ; attempt++) {
+        try {
+          await trayManager.setIcon('assets/app_icon.ico');
+          break;
+        } catch (_) {
+          if (attempt >= 30) rethrow;
+          await Future<void>.delayed(Duration(seconds: attempt < 5 ? 1 : 5));
+        }
       }
-      await trayManager.setIcon('assets/app_icon.ico');
       await trayManager.setToolTip('如期清单 · OnSchedule');
       await trayManager.setContextMenu(
         Menu(

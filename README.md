@@ -137,7 +137,7 @@ flutter run -d android   # 运行 Android 端
 
 ---
 
-Windows 自行构建时，请在生成的 `windows/runner/flutter_window.cpp` 中移除首帧回调里的 `this->Show();`，让应用根据启动方式控制窗口显示。正式版构建已自动处理。
+Windows 自行构建时，请在生成的 `windows/runner/flutter_window.cpp` 中移除首帧回调里的 `this->Show();`，让应用根据启动方式控制窗口显示。正式版构建已自动处理。托盘组件的注册检查和资源管理器重启恢复逻辑见 [Windows 构建脚本](tool/prepare_tray.ps1)，在干净构建目录首次执行 `flutter pub get` 后运行该脚本并再次执行 `flutter pub get`。
 
 Android 原生小组件、通知权限和签名由 [构建流程](.github/workflows/build.yml) 在创建平台工程后配置。仅运行上面的基础命令不会安装小组件。
 
