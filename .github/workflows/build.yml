@@ -306,6 +306,15 @@ jobs:
         shell: pwsh
         run: |
           Rename-Item -LiteralPath "build/windows/x64/runner/Release/tickflow.exe" -NewName "OnSchedule.exe"
+          # Older updaters reject root files other than the executable and DLLs.
+          $manifest = 'build/windows/x64/runner/Release/native_assets.yaml'
+          if (Test-Path -LiteralPath $manifest) {
+            $content = Get-Content -Raw -LiteralPath $manifest
+            if ($content -notmatch '\A\s*format-version:\s*(-\s*\d+\s*){3}native-assets:\s*\{\}\s*\z') {
+              throw 'Non-empty native asset manifest requires review before packaging'
+            }
+            Remove-Item -LiteralPath $manifest
+          }
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "OnSchedule-Windows-x64.zip" -Force
 
       - name: Upload Windows ZIP

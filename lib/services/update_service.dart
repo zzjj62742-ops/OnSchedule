@@ -288,7 +288,21 @@ class UpdateService extends ChangeNotifier {
           });
       for (var i = 0; i < 200; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
-        if (await File(p.join(work.path, 'error.txt')).exists()) break;
+        final error = File(p.join(work.path, 'error.txt'));
+        if (await error.exists()) {
+          final reason = (await error.readAsString()).trim();
+          debugPrint('Update preparation: $reason');
+          if (const {
+            'Unexpected file',
+            'Incomplete package',
+            'Wrong version',
+            'Invalid package'
+          }.contains(reason)) {
+            _status('更新包内容与当前版本不兼容，请从 GitHub 下载新版手动安装');
+            return;
+          }
+          break;
+        }
         if (await File(p.join(work.path, 'ready')).exists()) {
           await File(p.join(work.path, 'apply'))
               .writeAsString('ok', flush: true);

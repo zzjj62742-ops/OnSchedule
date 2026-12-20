@@ -22,7 +22,7 @@ try {
     $items = Get-ChildItem -LiteralPath $stage -File -Recurse
     foreach ($item in $items) {
         $rel = $item.FullName.Substring($stage.Length + 1)
-        if ($rel -notmatch '^(OnSchedule\.exe|[^\\]+\.dll|data\\.+)$') { throw 'Unexpected file' }
+        if ($rel -notmatch '^(OnSchedule\.exe|native_assets\.yaml|[^\\]+\.dll|data\\.+)$') { throw 'Unexpected file' }
     }
     $probe = Join-Path $root ([Guid]::NewGuid().ToString())
     [IO.File]::WriteAllText($probe,'')
