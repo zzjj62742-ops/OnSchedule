@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -46,11 +47,12 @@ class TaskTile extends StatelessWidget {
     final hasTime = local.hour != 0 || local.minute != 0;
     final timeStr = hasTime ? ' ${DateFormat('HH:mm').format(local)}' : '';
 
-    if (diff == 0) return '今天$timeStr';
-    if (diff == 1) return '明天$timeStr';
-    if (diff == -1) return '昨天$timeStr';
+    if (diff == 0) return tr('今天$timeStr', 'Today$timeStr');
+    if (diff == 1) return tr('明天$timeStr', 'Tomorrow$timeStr');
+    if (diff == -1) return tr('昨天$timeStr', 'Yesterday$timeStr');
     if (local.year == now.year) {
-      return '${DateFormat('M月d日').format(local)}$timeStr';
+      return tr('${DateFormat('M月d日').format(local)}$timeStr',
+          '${DateFormat('MMM d').format(local)}$timeStr');
     }
     return '${DateFormat('yyyy/M/d').format(local)}$timeStr';
   }
@@ -66,264 +68,273 @@ class TaskTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
       child: Material(
-        color: isHighlighted ? Color.alphaBlend(cs.primary.withAlpha(22),cs.surface) : cs.surfaceContainerLowest,
-        shape:RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
-          side:BorderSide(color:isHighlighted?cs.primary.withAlpha(145):cs.outlineVariant.withAlpha(185))),
+        color: isHighlighted
+            ? Color.alphaBlend(cs.primary.withAlpha(22), cs.surface)
+            : cs.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+                color: isHighlighted
+                    ? cs.primary.withAlpha(145)
+                    : cs.outlineVariant.withAlpha(185))),
         clipBehavior: Clip.antiAlias,
         child: GestureDetector(
           onSecondaryTapDown: onSecondaryTapDown,
           child: Stack(
             children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              hoverColor: cs.onSurface.withAlpha(10),
-              onTap: onTap,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                if (isMultiSelectMode)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Checkbox(
-                      value: isCheckedForBatch,
-                      onChanged: (_) => onTap(),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  )
-                else if (!showCompleteButton)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: Icon(
-                      task.priority == TaskPriority.none
-                          ? Icons.flag_outlined
-                          : Icons.flag,
-                      size: 18,
-                      color: task.priority == TaskPriority.none
-                          ? cs.outline.withAlpha(160)
-                          : task.priority.color,
-                    ),
-                  ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                hoverColor: cs.onSurface.withAlpha(10),
+                onTap: onTap,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Row(
-                        children: [
-                          if (task.isPinned)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 5),
-                              child: Icon(
-                                Icons.push_pin,
-                                size: 14,
-                                color: cs.primary,
-                              ),
-                            ),
-                          Expanded(
-                            child: Text(
-                              task.title,
-                              style: theme.textTheme.bodyLarge?.copyWith(
-                                decoration: completed
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                                color: completed
-                                    ? cs.onSurface.withAlpha(110)
-                                    : cs.onSurface,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
+                      if (isMultiSelectMode)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Checkbox(
+                            value: isCheckedForBatch,
+                            onChanged: (_) => onTap(),
+                            visualDensity: VisualDensity.compact,
                           ),
-                        ],
-                      ),
-                      if (task.notes.trim().isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          task.notes.trim(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurface.withAlpha(140),
+                        )
+                      else if (!showCompleteButton)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: Icon(
+                            task.priority == TaskPriority.none
+                                ? Icons.flag_outlined
+                                : Icons.flag,
+                            size: 18,
+                            color: task.priority == TaskPriority.none
+                                ? cs.outline.withAlpha(160)
+                                : task.priority.color,
                           ),
                         ),
-                      ],
-                      const SizedBox(height: 6),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        runSpacing: 4,
-                        children: [
-                          // Column 1: List name (leftmost, aligned vertically)
-                          if (list != null)
-                            SizedBox(
-                              width: 72,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.folder_rounded,
-                                    size: 13,
-                                    color: list!.color,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      list!.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: cs.onSurface.withAlpha(160),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          // Column 2: Time (bell replaces clock when reminder is set)
-                          if (task.dueDate != null || task.reminderAt != null)
-                            SizedBox(
-                              width: 114,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    task.reminderAt != null
-                                        ? Icons.notifications_active_outlined
-                                        : Icons.schedule,
-                                    size: 13,
-                                    color: task.isOverdue
-                                        ? Colors.redAccent
-                                        : cs.primary,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Flexible(
-                                    child: Text(
-                                      _formatDueDate(
-                                        task.dueDate ?? task.reminderAt!,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: task.isOverdue
-                                            ? Colors.redAccent
-                                            : cs.primary,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          // Column 3: Attachment count (at the end, no middle gaps)
-                          if (attachmentCount > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.attach_file,
-                                    size: 13,
-                                    color: cs.onSurface.withAlpha(150),
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    '$attachmentCount',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: cs.onSurface.withAlpha(150),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          // Optional trailing repeat / subtasks badges
-                          if (task.repeatRule != RepeatRule.none)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.repeat,
-                                    size: 13,
-                                    color: cs.onSurface.withAlpha(150),
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    task.repeatRule.label,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: cs.onSurface.withAlpha(150),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (subtaskCount > 0)
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.checklist_rounded,
-                                  size: 13,
-                                  color: cs.onSurface.withAlpha(150),
-                                ),
-                                const SizedBox(width: 2),
-                                Text(
-                                  '$completedSubtaskCount/$subtaskCount',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: cs.onSurface.withAlpha(150),
+                                if (task.isPinned)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 5),
+                                    child: Icon(
+                                      Icons.push_pin,
+                                      size: 14,
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    task.title,
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      decoration: completed
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                      color: completed
+                                          ? cs.onSurface.withAlpha(110)
+                                          : cs.onSurface,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                        ],
+                            if (task.notes.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                task.notes.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: cs.onSurface.withAlpha(140),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 6),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              runSpacing: 4,
+                              children: [
+                                // Column 1: List name (leftmost, aligned vertically)
+                                if (list != null)
+                                  SizedBox(
+                                    width: 72,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.folder_rounded,
+                                          size: 13,
+                                          color: list!.color,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            list!.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color:
+                                                  cs.onSurface.withAlpha(160),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                // Column 2: Time (bell replaces clock when reminder is set)
+                                if (task.dueDate != null ||
+                                    task.reminderAt != null)
+                                  SizedBox(
+                                    width: 114,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          task.reminderAt != null
+                                              ? Icons
+                                                  .notifications_active_outlined
+                                              : Icons.schedule,
+                                          size: 13,
+                                          color: task.isOverdue
+                                              ? Colors.redAccent
+                                              : cs.primary,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Flexible(
+                                          child: Text(
+                                            _formatDueDate(
+                                              task.dueDate ?? task.reminderAt!,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: task.isOverdue
+                                                  ? Colors.redAccent
+                                                  : cs.primary,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                // Column 3: Attachment count (at the end, no middle gaps)
+                                if (attachmentCount > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.attach_file,
+                                          size: 13,
+                                          color: cs.onSurface.withAlpha(150),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          '$attachmentCount',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: cs.onSurface.withAlpha(150),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                // Optional trailing repeat / subtasks badges
+                                if (task.repeatRule != RepeatRule.none)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.repeat,
+                                          size: 13,
+                                          color: cs.onSurface.withAlpha(150),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          task.repeatRule.label,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: cs.onSurface.withAlpha(150),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (subtaskCount > 0)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.checklist_rounded,
+                                        size: 13,
+                                        color: cs.onSurface.withAlpha(150),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        '$completedSubtaskCount/$subtaskCount',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: cs.onSurface.withAlpha(150),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                      if (!isMultiSelectMode && showCompleteButton)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 10),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: isCompleting ? 1 : 0),
+                            duration: const Duration(milliseconds: 240),
+                            builder: (_, t, child) => Transform.scale(
+                              scale: isCompleting
+                                  ? 1 + 0.16 * (1 - (2 * t - 1).abs())
+                                  : 1,
+                              child: child,
+                            ),
+                            child: _CompleteCheckBox(
+                              isCompleted: completed,
+                              priority: task.priority,
+                              onToggle: onToggle,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                if (!isMultiSelectMode && showCompleteButton)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: isCompleting ? 1 : 0),
-                      duration: const Duration(milliseconds: 240),
-                      builder: (_, t, child) => Transform.scale(
-                        scale: isCompleting
-                            ? 1 + 0.16 * (1 - (2 * t - 1).abs())
-                            : 1,
-                        child: child,
-                      ),
-                      child: _CompleteCheckBox(
-                        isCompleted: completed,
-                        priority: task.priority,
-                        onToggle: onToggle,
-                      ),
+              ),
+              if (isHighlighted)
+                Positioned(
+                  left: 0,
+                  top: 8,
+                  bottom: 8,
+                  width: 3,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: cs.primary,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-        ),
-        if (isHighlighted)
-          Positioned(
-            left: 0,
-            top: 8,
-            bottom: 8,
-            width: 3,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: cs.primary,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-      ],
-    ),
         ),
       ),
     );
@@ -367,7 +378,9 @@ class _CompleteCheckBoxState extends State<_CompleteCheckBox> {
         onTap: widget.onToggle,
         behavior: HitTestBehavior.opaque,
         child: Tooltip(
-          message: completed ? '标记为未完成' : '标记为已完成',
+          message: completed
+              ? tr('标记为未完成', 'Mark incomplete')
+              : tr('标记为已完成', 'Mark complete'),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             width: 20,

@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
@@ -55,7 +56,7 @@ class FocusClock extends ChangeNotifier {
     if (started) return;
     _picked = true;
     taskId = task?.id;
-    title = task?.title ?? '自由专注';
+    title = task?.title ?? tr('自由专注', 'Free focus');
     notifyListeners();
   }
 
@@ -83,7 +84,7 @@ class FocusClock extends ChangeNotifier {
   Duration left = const Duration(minutes: 25);
   Timer? _timer;
   String? taskId;
-  String title = '自由专注';
+  String title = tr('自由专注', 'Free focus');
   VoidCallback? onEnd;
   String get label {
     final seconds = (left.inMilliseconds + 999) ~/ 1000;
@@ -122,8 +123,8 @@ class FocusClock extends ChangeNotifier {
       deadline = null;
       if (left == duration) left -= const Duration(milliseconds: 1);
     }
-    unawaited(
-        ReminderService.instance.scheduleFocus(deadline, '$title · 专注结束'));
+    unawaited(ReminderService.instance.scheduleFocus(
+        deadline, tr('$title · 专注结束', '$title · Session complete')));
     notifyListeners();
   }
 
@@ -147,7 +148,7 @@ class FocusClock extends ChangeNotifier {
 }
 
 void announceFocus(BuildContext context, FocusClock clock) {
-  const text = '专注结束，休息一下吧';
+  final text = tr('专注结束，休息一下吧', 'Time for a break');
   ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text('${clock.title} · $text')));
   unawaited(ReminderService.instance.showWindowsToast(text, clock.title));
@@ -178,7 +179,8 @@ class FocusPage extends StatelessWidget {
                 final s = int.tryParse(seconds.text) ?? 0;
                 final n = m * 60 + s;
                 if (n < 1 || n > 10800 || s > 59) {
-                  rebuild(() => error = '请设置 1 秒到 180 分钟，秒数小于 60');
+                  rebuild(() => error = tr('请设置 1 秒到 180 分钟，秒数小于 60',
+                      'Use 1 second to 180 minutes. Seconds must be under 60.'));
                   return;
                 }
                 Navigator.pop(ctx, Duration(seconds: n));
@@ -188,14 +190,14 @@ class FocusPage extends StatelessWidget {
                   Expanded(
                       child: TextField(
                           controller: ctrl,
-                          autofocus: label == '分钟',
+                          autofocus: label == tr('分钟', 'Minutes'),
                           onTap: () => ctrl.selection = TextSelection(
                               baseOffset: 0, extentOffset: ctrl.text.length),
                           keyboardType: TextInputType.number,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(
-                                label == '分钟' ? 3 : 2)
+                                label == tr('分钟', 'Minutes') ? 3 : 2)
                           ],
                           textAlign: TextAlign.center,
                           onSubmitted: (_) => submit(),
@@ -203,17 +205,17 @@ class FocusPage extends StatelessWidget {
                               labelText: label,
                               border: const OutlineInputBorder())));
               return AlertDialog(
-                  title: const Text('设置时长'),
+                  title: Text(tr('设置时长', 'Duration')),
                   content: SizedBox(
                       width: 260,
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         const SizedBox(height: 8),
                         Row(children: [
-                          field(minutes, '分钟'),
+                          field(minutes, tr('分钟', 'Minutes')),
                           const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 10),
                               child: Text(':')),
-                          field(seconds, '秒')
+                          field(seconds, tr('秒', 'Seconds'))
                         ]),
                         if (error != null)
                           Text(error!,
@@ -223,8 +225,8 @@ class FocusPage extends StatelessWidget {
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx),
-                        child: const Text('取消')),
-                    FilledButton(onPressed: submit, child: const Text('确定'))
+                        child: Text(tr('取消', 'Cancel'))),
+                    FilledButton(onPressed: submit, child: Text(tr('确定', 'OK')))
                   ]);
             }));
     if (result != null) await clock.configure(result);
@@ -239,7 +241,8 @@ class FocusPage extends StatelessWidget {
     final active = clock.started;
     final tasks = controller.widgetTasks;
     final task = tasks.where((t) => t.id == clock.taskId).firstOrNull;
-    final title = active ? clock.title : task?.title ?? '自由专注';
+    final title =
+        active ? clock.title : task?.title ?? tr('自由专注', 'Free focus');
     const presets = [15, 25, 45];
     final minutes = presets
         .where((m) => Duration(minutes: m) == clock.duration)
@@ -264,13 +267,14 @@ class FocusPage extends StatelessWidget {
                       ? Text(title,
                           maxLines: 1, overflow: TextOverflow.ellipsis)
                       : PopupMenuButton<String>(
-                          tooltip: '选择任务',
+                          tooltip: tr('选择任务', 'Choose task'),
                           initialValue: task?.id ?? '',
                           onSelected: (id) => clock.choose(
                               tasks.where((t) => t.id == id).firstOrNull),
                           itemBuilder: (_) => [
-                                const PopupMenuItem(
-                                    value: '', child: Text('自由专注')),
+                                PopupMenuItem(
+                                    value: '',
+                                    child: Text(tr('自由专注', 'Free focus'))),
                                 for (final t in tasks)
                                   PopupMenuItem(
                                       value: t.id,
@@ -297,7 +301,7 @@ class FocusPage extends StatelessWidget {
             time
           else
             PopupMenuButton<int>(
-                tooltip: '设置时长',
+                tooltip: tr('设置时长', 'Duration'),
                 initialValue: minutes ?? 0,
                 onSelected: (m) {
                   if (m == 0) {
@@ -308,8 +312,9 @@ class FocusPage extends StatelessWidget {
                 },
                 itemBuilder: (_) => [
                       for (final m in presets)
-                        PopupMenuItem(value: m, child: Text('$m 分')),
-                      const PopupMenuItem(value: 0, child: Text('自定义'))
+                        PopupMenuItem(
+                            value: m, child: Text(tr('$m 分', '$m min'))),
+                      PopupMenuItem(value: 0, child: Text(tr('自定义', 'Custom')))
                     ],
                 child: time),
           SizedBox(height: compact ? 8 : 16),
@@ -330,18 +335,19 @@ class FocusPage extends StatelessWidget {
                             },
                   child: Text(
                       clock.turning
-                          ? '准备'
+                          ? tr('准备', 'Ready')
                           : clock.running
-                              ? '暂停'
+                              ? tr('暂停', 'Pause')
                               : active
-                                  ? '继续'
+                                  ? tr('继续', 'Resume')
                                   : 'Start',
                       style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.w600)))),
           SizedBox(
               height: 48,
               child: active
-                  ? TextButton(onPressed: clock.reset, child: const Text('重置'))
+                  ? TextButton(
+                      onPressed: clock.reset, child: Text(tr('重置', 'Reset')))
                   : null)
         ]));
   }
@@ -358,10 +364,10 @@ class FocusPage extends StatelessWidget {
                 child: Row(children: [
                   if (expandSidebar != null)
                     IconButton(
-                        tooltip: '展开侧边栏',
+                        tooltip: tr('展开侧边栏', 'Open sidebar'),
                         onPressed: expandSidebar,
                         icon: const Icon(Icons.menu)),
-                  Text('番茄钟',
+                  Text(tr('番茄钟', 'Focus'),
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge

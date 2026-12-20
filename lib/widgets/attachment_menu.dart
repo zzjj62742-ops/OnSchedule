@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 
 Future<void> attachmentMenu(
@@ -10,9 +11,9 @@ Future<void> attachmentMenu(
       position: RelativeRect.fromRect(
           point & const Size(1, 1), Offset.zero & overlay.size),
       items: [
-        const PopupMenuItem(value: 'copy', child: Text('复制')),
+        PopupMenuItem(value: 'copy', child: Text(tr('复制', 'Copy'))),
         if (save != null)
-          const PopupMenuItem(value: 'save', child: Text('另存为…')),
+          PopupMenuItem(value: 'save', child: Text(tr('另存为…', 'Save as…'))),
       ]);
   if (!context.mounted) return;
   if (choice == 'copy') copy();

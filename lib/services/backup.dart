@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -18,7 +19,7 @@ class Backup {
     if (data['lists'] is! List ||
         data['tasks'] is! List ||
         (data['app'] != null && data['app'] != 'OnSchedule')) {
-      throw const FormatException('无效的如期清单备份');
+      throw FormatException(tr('无效的如期清单备份', 'Invalid OnSchedule backup'));
     }
     final names = <String>{};
     return [
@@ -28,7 +29,8 @@ class Backup {
           final name = item.remoteName;
           checkedAttachmentName(name);
           if (!names.add(name.toLowerCase())) {
-            throw const FormatException('附件名无效或重复');
+            throw FormatException(
+                tr('附件名无效或重复', 'Invalid or duplicate attachment name'));
           }
           return item;
         }()
@@ -41,7 +43,9 @@ class Backup {
     var total = 0;
     void add(String path, List<int> bytes) {
       total += bytes.length;
-      if (total > limit) throw const FormatException('备份内容超过 128 MiB');
+      if (total > limit) {
+        throw FormatException(tr('备份内容超过 128 MiB', 'Backup exceeds 128 MiB'));
+      }
       archive.addFile(ArchiveFile(path, bytes.length, bytes));
     }
 
@@ -51,10 +55,11 @@ class Backup {
       final name = item.remoteName;
       final file = await lookup(name);
       if (!await file.exists() || await file.length() != item.fileSize) {
-        throw FormatException('附件缺失或大小不符，请先同步：${item.fileName}');
+        throw FormatException(tr('附件缺失或大小不符，请先同步：${item.fileName}',
+            'Missing or incomplete file. Sync first: ${item.fileName}'));
       }
       if (total + item.fileSize > limit) {
-        throw const FormatException('备份内容超过 128 MiB');
+        throw FormatException(tr('备份内容超过 128 MiB', 'Backup exceeds 128 MiB'));
       }
       final bytes = await file.readAsBytes();
       hashes[name] = sha256.convert(bytes).toString();
@@ -75,16 +80,19 @@ class Backup {
       for (final entry in zip) {
         total += entry.size;
         if (entry.size < 0 || total > limit || !names.add(entry.name)) {
-          throw const FormatException('备份过大或包含重复文件');
+          throw FormatException(
+              tr('备份过大或包含重复文件', 'Oversized backup or duplicate files'));
         }
       }
     }
     List<int> extract(String name) {
       final file = zip!.findFile(name);
-      if (file == null || !file.isFile) throw FormatException('备份缺少 $name');
+      if (file == null || !file.isFile) {
+        throw FormatException(tr('备份缺少 $name', 'Missing file: $name'));
+      }
       final content = file.content as List<int>;
       if (content.length != file.size || getCrc32(content) != file.crc32) {
-        throw FormatException('文件损坏：$name');
+        throw FormatException(tr('文件损坏：$name', 'Damaged file: $name'));
       }
       return content;
     }
@@ -94,13 +102,16 @@ class Backup {
     final items = attachments(data);
     if (zipped) {
       final manifest = jsonDecode(utf8.decode(extract('manifest.json')));
-      if (manifest['version'] != 1) throw const FormatException('不支持此备份版本');
+      if (manifest['version'] != 1) {
+        throw FormatException(tr('不支持此备份版本', 'Unsupported backup version'));
+      }
       for (final item in items) {
         final name = item.remoteName;
         final raw = extract('attachments/$name');
         if (raw.length != item.fileSize ||
             sha256.convert(raw).toString() != manifest['sha256'][name]) {
-          throw FormatException('附件校验失败：${item.fileName}');
+          throw FormatException(tr('附件校验失败：${item.fileName}',
+              'Attachment verification failed: ${item.fileName}'));
         }
         files[name] = raw;
       }
@@ -117,7 +128,8 @@ class Backup {
         if (await file.exists()) {
           if (sha256.convert(await file.readAsBytes()) !=
               sha256.convert(entry.value)) {
-            throw FormatException('本地已有不同内容的同名附件：${entry.key}');
+            throw FormatException(tr('本地已有不同内容的同名附件：${entry.key}',
+                'Local file differs: ${entry.key}'));
           }
           continue;
         }

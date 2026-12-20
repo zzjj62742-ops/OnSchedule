@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -98,7 +99,8 @@ class SyncService {
     if (!config.isConfigured) {
       return SyncResult(
         success: false,
-        message: '请先在同步设置中填写 WebDAV 地址、账号和应用密码',
+        message: tr('请先在同步设置中填写 WebDAV 地址、账号和应用密码',
+            'Enter your WebDAV URL, account and app password in settings.'),
         syncedAt: DateTime.now(),
       );
     }
@@ -212,7 +214,7 @@ class SyncService {
         await SettingsService.instance.updateLastSyncAt(now);
         return SyncResult(
           success: true,
-          message: '同步成功（已是最新）',
+          message: tr('同步成功（已是最新）', 'Up to date'),
           dataChanged: false,
           syncedAt: now,
         );
@@ -283,7 +285,8 @@ class SyncService {
       for (final att in mergedAttachments) {
         if (att.fileSize < 0 ||
             !seen.add(checkedAttachmentName(att.remoteName).toLowerCase())) {
-          throw const FormatException('无效或重复的附件');
+          throw FormatException(
+              tr('无效或重复的附件', 'Invalid or duplicate attachment'));
         }
       }
       String pathFor(AttachmentItem att) =>
@@ -394,7 +397,8 @@ class SyncService {
       if (missing > 0) {
         return SyncResult(
             success: false,
-            message: '任务已同步，$missing 个附件缺失或大小不符，将重试',
+            message: tr('任务已同步，$missing 个附件缺失或大小不符，将重试',
+                'Tasks synced. Retrying $missing missing or incomplete files.'),
             dataChanged: true,
             syncedAt: DateTime.now());
       }
@@ -431,12 +435,17 @@ class SyncService {
       await SettingsService.instance.updateLastSyncAt(now);
 
       final extra = (uploaded > 0 || downloaded > 0)
-          ? '（上传附件 $uploaded 个，下载附件 $downloaded 个）'
-          : (needUploadJson || localChanged ? '' : '（已是最新）');
+          ? tr('（上传附件 $uploaded 个，下载附件 $downloaded 个）',
+              ' ($uploaded uploaded, $downloaded downloaded)')
+          : (needUploadJson || localChanged
+              ? ''
+              : tr('（已是最新）', ' (up to date)'));
       return SyncResult(
         success: true,
-        message:
-            conflicts > 0 ? '同步成功$extra，已保存 $conflicts 个冲突版本' : '同步成功$extra',
+        message: conflicts > 0
+            ? tr('同步成功$extra，已保存 $conflicts 个冲突版本',
+                'Synced$extra. Conflict copies: $conflicts')
+            : tr('同步成功$extra', 'Synced$extra'),
         uploadedAttachments: uploaded,
         downloadedAttachments: downloaded,
         dataChanged: localChanged || uploaded > 0 || downloaded > 0,
@@ -448,10 +457,12 @@ class SyncService {
       return SyncResult(
         success: false,
         message: e is SocketException || e is TimeoutException
-            ? '等待联网 · 连接失败或超时'
+            ? tr('等待联网 · 连接失败或超时',
+                'Waiting for network · Connection failed or timed out')
             : e is WebDavException || e is StateError
-                ? '同步失败：$e'
-                : '同步失败：${e.runtimeType}，请检查服务器与本地数据',
+                ? tr('同步失败：$e', 'Sync failed: $e')
+                : tr('同步失败：${e.runtimeType}，请检查服务器与本地数据',
+                    'Sync failed: ${e.runtimeType}. Check server and local data.'),
         syncedAt: DateTime.now(),
       );
     } finally {

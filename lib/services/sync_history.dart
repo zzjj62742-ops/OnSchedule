@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -58,7 +59,8 @@ class SyncHistory {
     }
     if (count > 0 &&
         !await prefs.setStringList(_versions, saved.take(50).toList())) {
-      throw StateError('无法保存冲突版本，已暂停同步');
+      throw StateError(
+          tr('无法保存冲突版本，已暂停同步', 'Sync paused. Failed to save conflict copy.'));
     }
     return count;
   }

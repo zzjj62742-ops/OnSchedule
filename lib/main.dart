@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -19,6 +20,7 @@ Future<void> main(List<String> args) async {
   if (!isPrimary) {
     exit(0);
   }
+  await language.init();
   await DesktopService.instance.initWindow(silent: silent);
   runApp(const OnScheduleApp());
 }
@@ -77,65 +79,67 @@ class _OnScheduleAppState extends State<OnScheduleApp> {
   Widget build(BuildContext context) {
     const seed = Color(0xFF4772FA);
 
-    return ValueListenableBuilder<ThemeMode>(
-        valueListenable: _controller.theme,
-        builder: (_, mode, child) => MaterialApp(
-              title: '如期清单 · OnSchedule',
-              debugShowCheckedModeBanner: false,
-              locale: const Locale('zh', 'CN'),
-              supportedLocales: const [
-                Locale('zh', 'CN'),
-                Locale('en', 'US'),
-              ],
-              localizationsDelegates: const [
-                GlobalMaterialLocalizations.delegate,
-                GlobalWidgetsLocalizations.delegate,
-                GlobalCupertinoLocalizations.delegate,
-              ],
-              themeMode: mode,
-              theme: ThemeData(
-                useMaterial3: true,
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: seed,
-                  brightness: Brightness.light,
-                ),
-                scaffoldBackgroundColor: const Color(0xFFF6F7FB),
-                cardColor: Colors.white,
-                scrollbarTheme: ScrollbarThemeData(
-                  thickness: WidgetStateProperty.resolveWith(
-                    (states) =>
-                        states.contains(WidgetState.hovered) ? 6.0 : 4.0,
+    return ValueListenableBuilder<Locale>(
+        valueListenable: language,
+        builder: (_, locale, __) => ValueListenableBuilder<ThemeMode>(
+            valueListenable: _controller.theme,
+            builder: (_, mode, child) => MaterialApp(
+                  title: tr('如期清单 · OnSchedule', 'OnSchedule'),
+                  debugShowCheckedModeBanner: false,
+                  locale: locale,
+                  supportedLocales: const [
+                    Locale('zh', 'CN'),
+                    Locale('en', 'US'),
+                  ],
+                  localizationsDelegates: const [
+                    GlobalMaterialLocalizations.delegate,
+                    GlobalWidgetsLocalizations.delegate,
+                    GlobalCupertinoLocalizations.delegate,
+                  ],
+                  themeMode: mode,
+                  theme: ThemeData(
+                    useMaterial3: true,
+                    colorScheme: ColorScheme.fromSeed(
+                      seedColor: seed,
+                      brightness: Brightness.light,
+                    ),
+                    scaffoldBackgroundColor: const Color(0xFFF6F7FB),
+                    cardColor: Colors.white,
+                    scrollbarTheme: ScrollbarThemeData(
+                      thickness: WidgetStateProperty.resolveWith(
+                        (states) =>
+                            states.contains(WidgetState.hovered) ? 6.0 : 4.0,
+                      ),
+                      radius: const Radius.circular(8),
+                      thumbColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.hovered)
+                            ? Colors.black26
+                            : Colors.black12,
+                      ),
+                      trackVisibility: const WidgetStatePropertyAll(false),
+                    ),
                   ),
-                  radius: const Radius.circular(8),
-                  thumbColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.hovered)
-                        ? Colors.black26
-                        : Colors.black12,
+                  darkTheme: ThemeData(
+                    useMaterial3: true,
+                    colorScheme: ColorScheme.fromSeed(
+                      seedColor: seed,
+                      brightness: Brightness.dark,
+                    ),
+                    scrollbarTheme: ScrollbarThemeData(
+                      thickness: WidgetStateProperty.resolveWith(
+                        (states) =>
+                            states.contains(WidgetState.hovered) ? 6.0 : 4.0,
+                      ),
+                      radius: const Radius.circular(8),
+                      thumbColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.hovered)
+                            ? Colors.white30
+                            : Colors.white12,
+                      ),
+                      trackVisibility: const WidgetStatePropertyAll(false),
+                    ),
                   ),
-                  trackVisibility: const WidgetStatePropertyAll(false),
-                ),
-              ),
-              darkTheme: ThemeData(
-                useMaterial3: true,
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: seed,
-                  brightness: Brightness.dark,
-                ),
-                scrollbarTheme: ScrollbarThemeData(
-                  thickness: WidgetStateProperty.resolveWith(
-                    (states) =>
-                        states.contains(WidgetState.hovered) ? 6.0 : 4.0,
-                  ),
-                  radius: const Radius.circular(8),
-                  thumbColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.hovered)
-                        ? Colors.white30
-                        : Colors.white12,
-                  ),
-                  trackVisibility: const WidgetStatePropertyAll(false),
-                ),
-              ),
-              home: HomeScreen(controller: _controller),
-            ));
+                  home: HomeScreen(controller: _controller),
+                )));
   }
 }

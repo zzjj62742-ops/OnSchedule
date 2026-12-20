@@ -1,3 +1,4 @@
+import '../language.dart';
 import 'package:flutter/material.dart';
 
 class TaskList {
@@ -19,6 +20,8 @@ class TaskList {
 
   static const String inboxId = 'inbox';
 
+  String get displayName =>
+      id == inboxId && name == '收集箱' ? tr(name, 'Inbox') : name;
   Color get color => Color(colorValue);
 
   TaskList copyWith({

@@ -1,4 +1,4 @@
-**简体中文** · [English](README.en.md)
+**简体中文** · [English](README.en.md) · [官网](https://zzjj62742-ops.github.io/OnSchedule/?lang=zh) · [支持项目](https://zzjj62742-ops.github.io/OnSchedule/?lang=zh#support)
 
 <div align="center">
   <img src="assets/app_icon.png" alt="如期清单 OnSchedule" width="84" />
@@ -16,6 +16,8 @@
 ---
 
 ## 快速开始
+
+在「设置与同步 → 语言」中选择跟随系统、简体中文或 English。语言偏好只保存在当前设备。
 
 [下载最新正式版](https://github.com/zzjj62742-ops/OnSchedule/releases/latest) · [配置双端同步](#配置坚果云-webdav-双端同步) · [更新日志](CHANGELOG.md)
 

@@ -1,4 +1,4 @@
-[简体中文](README.md) · **English**
+[简体中文](README.md) · **English** · [Website](https://zzjj62742-ops.github.io/OnSchedule/?lang=en) · [Support](https://zzjj62742-ops.github.io/OnSchedule/?lang=en#support)
 
 <div align="center">
   <img src="assets/app_icon.png" alt="OnSchedule" width="84" />
@@ -16,7 +16,7 @@
 | Windows x64 | OnSchedule-Windows-x64-*.zip | Extract the entire archive and run **OnSchedule.exe**. |
 | Android | OnSchedule-Android-*.apk | Open the APK and confirm installation in Android. |
 
-The app interface is primarily in Chinese. This guide includes the labels you will see on screen. You can start offline and configure sync later.
+Choose System, 简体中文 or English under Settings & sync → Language. Chinese quick-entry phrases and older release notes remain in Chinese. You can start offline and configure sync later.
 
 ![Desktop task list with sidebar and task details](docs/screenshots/main.png)
 

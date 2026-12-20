@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -35,7 +36,15 @@ class _CalendarViewState extends State<CalendarView> {
   }
 
   String _weekdayLabel(DateTime date) {
-    const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final names = [
+      tr('周一', 'Mon'),
+      tr('周二', 'Tue'),
+      tr('周三', 'Wed'),
+      tr('周四', 'Thu'),
+      tr('周五', 'Fri'),
+      tr('周六', 'Sat'),
+      tr('周日', 'Sun')
+    ];
     return names[date.weekday - 1];
   }
 
@@ -107,7 +116,7 @@ class _CalendarViewState extends State<CalendarView> {
                 }
               }
               if (latest == null) {
-                return const Center(child: Text('任务已删除'));
+                return Center(child: Text(tr('任务已删除', 'Task deleted')));
               }
               return Column(
                 children: [
@@ -115,8 +124,8 @@ class _CalendarViewState extends State<CalendarView> {
                     padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
                     child: Row(
                       children: [
-                        const Text(
-                          '日程详情',
+                        Text(
+                          tr('日程详情', 'Schedule'),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
@@ -147,8 +156,9 @@ class _CalendarViewState extends State<CalendarView> {
 
   Future<void> _openDayPopup(DateTime date) async {
     final ctrl = widget.controller;
-    final label =
-        '${DateFormat('yyyy年M月d日').format(date)} · ${_weekdayLabel(date)}';
+    final label = tr(
+        '${DateFormat('yyyy年M月d日').format(date)} · ${_weekdayLabel(date)}',
+        '${DateFormat('MMM d, yyyy').format(date)} · ${_weekdayLabel(date)}');
 
     await showDialog<void>(
       context: context,
@@ -193,7 +203,8 @@ class _CalendarViewState extends State<CalendarView> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
-                              '${dayTasks.length} 项日程',
+                              tr('${dayTasks.length} 项日程',
+                                  'Events: ${dayTasks.length}'),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -203,7 +214,7 @@ class _CalendarViewState extends State<CalendarView> {
                           ),
                           const Spacer(),
                           IconButton(
-                            tooltip: '关闭',
+                            tooltip: tr('关闭', 'Close'),
                             icon: const Icon(Icons.close),
                             onPressed: () => Navigator.of(ctx).pop(),
                           ),
@@ -227,7 +238,7 @@ class _CalendarViewState extends State<CalendarView> {
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
-                                    '当天暂无日程',
+                                    tr('当天暂无日程', 'No events'),
                                     style: TextStyle(
                                       color: cs.onSurface.withAlpha(130),
                                     ),
@@ -437,7 +448,8 @@ class _CalendarViewState extends State<CalendarView> {
                                                 left: 4,
                                               ),
                                               child: Text(
-                                                '+${dayTasks.length - 4} 更多',
+                                                tr('+${dayTasks.length - 4} 更多',
+                                                    '+${dayTasks.length - 4} more'),
                                                 style: TextStyle(
                                                   fontSize: 10,
                                                   color: cs.primary,
@@ -478,7 +490,8 @@ class _CalendarViewState extends State<CalendarView> {
     final totalCells = numWeeks * 7;
 
     final selectedTasks = _tasksForDay(_selectedDay);
-    final selectedLabel = DateFormat('yyyy年M月d日').format(_selectedDay);
+    final selectedLabel =
+        DateFormat(tr('yyyy年M月d日', 'MMM d, yyyy')).format(_selectedDay);
     final borderColor = cs.outlineVariant.withAlpha(150);
 
     return Column(
@@ -486,9 +499,9 @@ class _CalendarViewState extends State<CalendarView> {
         Center(
             child: SegmentedButton<bool>(
           showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: false, label: Text('月历视图')),
-            ButtonSegment(value: true, label: Text('周历视图')),
+          segments: [
+            ButtonSegment(value: false, label: Text(tr('月历视图', 'Month'))),
+            ButtonSegment(value: true, label: Text(tr('周历视图', 'Week'))),
           ],
           selected: {_weekly},
           onSelectionChanged: (values) =>
@@ -499,7 +512,9 @@ class _CalendarViewState extends State<CalendarView> {
           child: Row(
             children: [
               IconButton(
-                tooltip: _weekly ? '上一周' : '上个月',
+                tooltip: _weekly
+                    ? tr('上一周', 'Previous week')
+                    : tr('上个月', 'Previous month'),
                 icon: const Icon(Icons.chevron_left),
                 onPressed: () => _move(-1),
               ),
@@ -509,14 +524,16 @@ class _CalendarViewState extends State<CalendarView> {
                       child: Text(
                         _weekly
                             ? '${DateFormat("yyyy/M/d").format(_monday)} – ${DateFormat("M/d").format(_cellDate(7))}'
-                            : DateFormat('yyyy年 M月').format(_focusedMonth),
+                            : DateFormat(tr('yyyy年 M月', 'MMMM yyyy'))
+                                .format(_focusedMonth),
                         style:
                             Theme.of(context).textTheme.titleMedium?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
                       ))),
               IconButton(
-                tooltip: _weekly ? '下一周' : '下个月',
+                tooltip:
+                    _weekly ? tr('下一周', 'Next week') : tr('下个月', 'Next month'),
                 icon: const Icon(Icons.chevron_right),
                 onPressed: () => _move(1),
               ),
@@ -530,7 +547,7 @@ class _CalendarViewState extends State<CalendarView> {
                   ),
                 ),
                 onPressed: _goToday,
-                child: const Text('今天', style: TextStyle(fontSize: 12)),
+                child: Text(tr('今天', 'Today'), style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -540,7 +557,15 @@ class _CalendarViewState extends State<CalendarView> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
-            children: const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+            children: [
+              tr('周一', 'Mon'),
+              tr('周二', 'Tue'),
+              tr('周三', 'Wed'),
+              tr('周四', 'Thu'),
+              tr('周五', 'Fri'),
+              tr('周六', 'Sat'),
+              tr('周日', 'Sun')
+            ]
                 .map(
                   (w) => Expanded(
                     child: Center(
@@ -695,7 +720,8 @@ class _CalendarViewState extends State<CalendarView> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    '${selectedTasks.length} 项日程',
+                    tr('${selectedTasks.length} 项日程',
+                        'Events: ${selectedTasks.length}'),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
@@ -710,7 +736,7 @@ class _CalendarViewState extends State<CalendarView> {
             child: selectedTasks.isEmpty
                 ? Center(
                     child: Text(
-                      '$selectedLabel 暂无日程',
+                      tr('$selectedLabel 暂无日程', 'No events on $selectedLabel'),
                       style: TextStyle(color: cs.onSurface.withAlpha(130)),
                     ),
                   )

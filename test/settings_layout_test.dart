@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,9 @@ void main() {
         mobile
             ? 'Android opens settings as a scrollable page'
             : 'Windows keeps settings in a dialog', (tester) async {
+      language.choice = 'system';
+      language.value = const Locale('zh', 'CN');
+      SharedPreferences.setMockInitialValues({});
       final ctrl = AppController();
       addTearDown(ctrl.dispose);
       await tester.binding.setSurfaceSize(
@@ -31,6 +35,19 @@ void main() {
                       child: const Text('open'))))));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('跟随系统').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Settings & sync'), findsOneWidget);
+      expect(find.text('Support OnSchedule'), findsOneWidget);
+      expect(
+          (await SharedPreferences.getInstance()).getString('language'), 'en');
+      await tester.tap(find.text('English').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('简体中文').last);
+      await tester.pumpAndSettle();
+      expect(language.value.languageCode, 'zh');
       expect(find.text('设置与同步'), findsOneWidget);
       expect(find.byType(AlertDialog), mobile ? findsNothing : findsOneWidget);
       expect(find.text('关闭'), mobile ? findsNothing : findsOneWidget);

@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 import '../state/app_controller.dart';
 import '../models/task_item.dart';
@@ -18,14 +19,14 @@ Future<void> showTaskContextMenu(
     final action = await showMenu<String>(
       context: context,
       position: position,
-      items: const [
+      items: [
         PopupMenuItem(
           value: 'restore',
           child: Row(
             children: [
               Icon(Icons.restore_from_trash, size: 18, color: Colors.green),
               SizedBox(width: 10),
-              Text('从垃圾桶恢复'),
+              Text(tr('从垃圾桶恢复', 'Restore')),
             ],
           ),
         ),
@@ -36,7 +37,8 @@ Future<void> showTaskContextMenu(
               Icon(Icons.delete_forever_outlined,
                   size: 18, color: Colors.redAccent),
               SizedBox(width: 10),
-              Text('彻底删除', style: TextStyle(color: Colors.redAccent)),
+              Text(tr('彻底删除', 'Delete forever'),
+                  style: TextStyle(color: Colors.redAccent)),
             ],
           ),
         ),
@@ -65,7 +67,7 @@ Future<void> showTaskContextMenu(
               color: task.isPinned ? cs.primary : cs.onSurfaceVariant,
             ),
             const SizedBox(width: 10),
-            Text(task.isPinned ? '取消置顶' : '置顶任务'),
+            Text(task.isPinned ? tr('取消置顶', 'Unpin') : tr('置顶任务', 'Pin')),
           ],
         ),
       ),
@@ -81,7 +83,9 @@ Future<void> showTaskContextMenu(
               color: cs.onSurfaceVariant,
             ),
             const SizedBox(width: 10),
-            Text(task.isCompleted ? '标记为未完成' : '标记为已完成'),
+            Text(task.isCompleted
+                ? tr('标记为未完成', 'Mark incomplete')
+                : tr('标记为已完成', 'Mark complete')),
           ],
         ),
       ),
@@ -139,18 +143,19 @@ Future<void> showTaskContextMenu(
               color: cs.onSurfaceVariant,
             ),
             const SizedBox(width: 10),
-            const Text('移动到文件夹…'),
+            Text(tr('移动到文件夹…', 'Move to list…')),
           ],
         ),
       ),
       const PopupMenuDivider(height: 8),
-      const PopupMenuItem(
+      PopupMenuItem(
         value: 'delete',
         child: Row(
           children: [
             Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
             SizedBox(width: 10),
-            Text('移入垃圾桶', style: TextStyle(color: Colors.redAccent)),
+            Text(tr('移入垃圾桶', 'Move to Trash'),
+                style: TextStyle(color: Colors.redAccent)),
           ],
         ),
       ),
@@ -181,7 +186,7 @@ Future<void> showTaskContextMenu(
                 children: [
                   Icon(Icons.folder_rounded, size: 17, color: l.color),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(l.name)),
+                  Expanded(child: Text(l.displayName)),
                   if (task.listId == l.id)
                     Icon(Icons.check, size: 16, color: cs.primary),
                 ],

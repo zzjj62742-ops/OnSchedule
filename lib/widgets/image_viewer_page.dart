@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -188,10 +189,11 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                                             file,
                                             fit: BoxFit.contain,
                                             errorBuilder: (_, __, ___) =>
-                                                const Padding(
+                                                Padding(
                                               padding: EdgeInsets.all(24),
                                               child: Text(
-                                                '无法加载图片',
+                                                tr('无法加载图片',
+                                                    'Cannot load image'),
                                                 style: TextStyle(
                                                   color: Colors.white70,
                                                 ),
@@ -222,7 +224,7 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                   child: Center(
                     child: _buildNavArrow(
                       icon: Icons.chevron_left,
-                      tooltip: '上一张 (←)',
+                      tooltip: tr('上一张 (←)', 'Previous (←)'),
                       onPressed: () => _goTo(_currentIndex - 1),
                       visible: showArrows,
                     ),
@@ -236,7 +238,7 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                   child: Center(
                     child: _buildNavArrow(
                       icon: Icons.chevron_right,
-                      tooltip: '下一张 (→)',
+                      tooltip: tr('下一张 (→)', 'Next (→)'),
                       onPressed: () => _goTo(_currentIndex + 1),
                       visible: showArrows,
                     ),

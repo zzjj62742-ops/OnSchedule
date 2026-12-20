@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 import '../state/app_controller.dart';
 import '../models/task_list.dart';
@@ -21,7 +22,8 @@ Future<void> showListEditor(BuildContext context, AppController controller,
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDlgState) => AlertDialog(
-        title: Text(editing == null ? '新建清单' : '编辑清单'),
+        title: Text(
+            editing == null ? tr('新建清单', 'New list') : tr('编辑清单', 'Edit list')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -30,8 +32,8 @@ Future<void> showListEditor(BuildContext context, AppController controller,
               initialValue: listName,
               onChanged: (value) => listName = value,
               autofocus: true,
-              decoration: const InputDecoration(
-                hintText: '例如：学习、购物、项目资料',
+              decoration: InputDecoration(
+                hintText: tr('例如：学习、购物、项目资料', 'Study, shopping, projects…'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -62,21 +64,22 @@ Future<void> showListEditor(BuildContext context, AppController controller,
                 final ok = await showDialog<bool>(
                   context: ctx,
                   builder: (c) => AlertDialog(
-                    title: const Text('删除清单'),
+                    title: Text(tr('删除清单', 'Delete list')),
                     content: Text(
-                      '确定删除清单「${editing.name}」吗？（该清单下的任务会自动移回「收集箱」，不会丢失）',
+                      tr('确定删除清单「${editing.name}」吗？（该清单下的任务会自动移回「收集箱」，不会丢失）',
+                          'Delete “${editing.name}”? Tasks will move to Inbox.'),
                     ),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.of(c).pop(false),
-                        child: const Text('取消'),
+                        child: Text(tr('取消', 'Cancel')),
                       ),
                       FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: Colors.redAccent,
                         ),
                         onPressed: () => Navigator.of(c).pop(true),
-                        child: const Text('确认删除'),
+                        child: Text(tr('确认删除', 'Delete')),
                       ),
                     ],
                   ),
@@ -87,11 +90,11 @@ Future<void> showListEditor(BuildContext context, AppController controller,
                 }
               },
               icon: const Icon(Icons.delete_outline, size: 18),
-              label: const Text('删除清单'),
+              label: Text(tr('删除清单', 'Delete list')),
             ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
+            child: Text(tr('取消', 'Cancel')),
           ),
           FilledButton(
             onPressed: () async {
@@ -103,7 +106,8 @@ Future<void> showListEditor(BuildContext context, AppController controller,
               }
               if (ctx.mounted) Navigator.of(ctx).pop();
             },
-            child: Text(editing == null ? '创建' : '保存'),
+            child:
+                Text(editing == null ? tr('创建', 'Create') : tr('保存', 'Save')),
           ),
         ],
       ),

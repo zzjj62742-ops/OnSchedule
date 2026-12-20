@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 // Glass contour adapted from Playpool Studios' hourglass_widget (MIT).
 // See assets/licenses/hourglass_widget.txt for the upstream revision and license.
 import 'dart:math' as math;
@@ -65,8 +66,9 @@ class _FocusGlassState extends State<FocusGlass> with TickerProviderStateMixin {
     final reduce = MediaQuery.disableAnimationsOf(context);
     return RepaintBoundary(
         child: Semantics(
-            label: '沙漏',
-            value: '已完成 ${(100 * widget.progress).round()}%',
+            label: tr('沙漏', 'Hourglass'),
+            value: tr('已完成 ${(100 * widget.progress).round()}%',
+                '${(100 * widget.progress).round()}% complete'),
             child: CustomPaint(
                 painter: _GlassPainter(flip, flow, widget.progress,
                     widget.started, dark, reduce, widget.sample))));

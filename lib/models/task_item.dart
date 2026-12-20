@@ -1,16 +1,18 @@
+import '../language.dart';
 import 'package:flutter/material.dart';
 
 enum TaskPriority {
-  none(0, '无优先级', Color(0xFF9E9E9E)),
-  low(1, '低', Color(0xFF4772FA)),
-  medium(2, '中', Color(0xFFFFA000)),
-  high(3, '高', Color(0xFFE53935));
+  none(0, '无优先级', 'None', Color(0xFF9E9E9E)),
+  low(1, '低', 'Low', Color(0xFF4772FA)),
+  medium(2, '中', 'Medium', Color(0xFFFFA000)),
+  high(3, '高', 'High', Color(0xFFE53935));
 
   final int value;
-  final String label;
+  final String zh, en;
+  String get label => tr(zh, en);
   final Color color;
 
-  const TaskPriority(this.value, this.label, this.color);
+  const TaskPriority(this.value, this.zh, this.en, this.color);
 
   static TaskPriority fromValue(int value) {
     return TaskPriority.values.firstWhere(
@@ -21,17 +23,18 @@ enum TaskPriority {
 }
 
 enum RepeatRule {
-  none('none', '不重复'),
-  daily('daily', '每天'),
-  weekdays('weekdays', '每个工作日'),
-  weekly('weekly', '每周'),
-  monthly('monthly', '每月'),
-  yearly('yearly', '每年');
+  none('none', '不重复', 'Never'),
+  daily('daily', '每天', 'Daily'),
+  weekdays('weekdays', '每个工作日', 'Weekdays'),
+  weekly('weekly', '每周', 'Weekly'),
+  monthly('monthly', '每月', 'Monthly'),
+  yearly('yearly', '每年', 'Yearly');
 
   final String code;
-  final String label;
+  final String zh, en;
+  String get label => tr(zh, en);
 
-  const RepeatRule(this.code, this.label);
+  const RepeatRule(this.code, this.zh, this.en);
 
   static RepeatRule fromCode(String? code) {
     return RepeatRule.values.firstWhere(

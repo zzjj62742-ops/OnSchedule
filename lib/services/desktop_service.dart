@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'storage_paths.dart';
 import 'dart:io';
 import 'dart:math';
@@ -145,11 +146,11 @@ class DesktopService with WindowListener, TrayListener {
     }
 
     await windowManager.ensureInitialized();
-    const options = WindowOptions(
+    final options = WindowOptions(
       size: Size(1120, 740),
       minimumSize: Size(680, 500),
       center: true,
-      title: '如期清单 · OnSchedule',
+      title: tr('如期清单 · OnSchedule', 'OnSchedule'),
       titleBarStyle: TitleBarStyle.normal,
     );
 
@@ -180,21 +181,31 @@ class DesktopService with WindowListener, TrayListener {
           await Future<void>.delayed(Duration(seconds: attempt < 5 ? 1 : 5));
         }
       }
-      await trayManager.setToolTip('如期清单 · OnSchedule');
-      await trayManager.setContextMenu(
-        Menu(
-          items: [
-            MenuItem(key: 'show', label: '打开如期清单'),
-            MenuItem(key: 'sync', label: '立即同步（坚果云）'),
-            MenuItem.separator(),
-            MenuItem(key: 'exit', label: '退出程序'),
-          ],
-        ),
-      );
+      await _localizeTray();
+      language.addListener(_localizeTray);
       _trayReady = true;
     } catch (_) {
       // Relaunching the shortcut can still restore the hidden window.
       debugPrint('Tray initialization failed');
+    }
+  }
+
+  Future<void> _localizeTray() async {
+    try {
+      await windowManager.setTitle(tr('如期清单 · OnSchedule', 'OnSchedule'));
+      await trayManager.setToolTip(tr('如期清单 · OnSchedule', 'OnSchedule'));
+      await trayManager.setContextMenu(
+        Menu(
+          items: [
+            MenuItem(key: 'show', label: tr('打开如期清单', 'Open OnSchedule')),
+            MenuItem(key: 'sync', label: tr('立即同步（坚果云）', 'Sync now')),
+            MenuItem.separator(),
+            MenuItem(key: 'exit', label: tr('退出程序', 'Quit')),
+          ],
+        ),
+      );
+    } catch (e) {
+      debugPrint('Tray labels: $e');
     }
   }
 

@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import '../services/windows_clipboard.dart';
 import 'dart:async';
 import 'dart:io';
@@ -194,7 +195,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   Widget build(BuildContext context) {
     final parsed = parseTask(_titleCtrl.text, DateTime.now());
     final lists = widget.controller.lists;
-    final fmt = DateFormat('M月d日 HH:mm');
+    final fmt = DateFormat(tr('M月d日 HH:mm', 'MMM d HH:mm'));
     final cs = Theme.of(context).colorScheme;
 
     Widget content = SizedBox(
@@ -208,15 +209,16 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
               controller: _titleCtrl,
               onChanged: (_) => setState(() {}),
               autofocus: true,
-              decoration: const InputDecoration(
-                hintText: '例如：明天下午3点开组会',
+              decoration: InputDecoration(
+                hintText: tr('例如：明天下午3点开组会', 'Task title'),
                 border: OutlineInputBorder(),
               ),
               onSubmitted: (_) => _submit(),
             ),
             if (!_manualDue && parsed.due != null)
               Text(
-                  '识别为 ${fmt.format(parsed.due!)}  ${parsed.reminder != null && _reminderAt == null ? "到时提醒" : ""}',
+                  tr('识别为 ${fmt.format(parsed.due!)}  ${parsed.reminder != null && _reminderAt == null ? "到时提醒" : ""}',
+                      'Due ${fmt.format(parsed.due!)}'),
                   style: TextStyle(color: cs.primary)),
             const SizedBox(height: 10),
             TextField(
@@ -224,7 +226,10 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
               maxLines: 3,
               decoration: InputDecoration(
                 hintMaxLines: 2,
-                hintText: Platform.isWindows ? '添加备注，或按 Ctrl+V 粘贴图片' : '添加备注…',
+                hintText: Platform.isWindows
+                    ? tr('添加备注，或按 Ctrl+V 粘贴图片',
+                        'Add notes or paste an image (Ctrl+V)')
+                    : tr('添加备注…', 'Add notes…'),
                 border: const OutlineInputBorder(),
               ),
             ),
@@ -236,7 +241,9 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                 ActionChip(
                   avatar: const Icon(Icons.event, size: 16),
                   label: Text(
-                    _dueDate == null ? '截止时间' : fmt.format(_dueDate!),
+                    _dueDate == null
+                        ? tr('截止时间', 'Due date')
+                        : fmt.format(_dueDate!),
                   ),
                   onPressed: () => _pickDateTime(forReminder: false),
                 ),
@@ -246,7 +253,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                     _reminderAt != null
                         ? fmt.format(_reminderAt!)
                         : (!_manualDue && parsed.reminder != null
-                            ? '到时提醒'
+                            ? tr('到时提醒', 'Remind when due')
                             : ReminderService.instance.autoLabel(
                                 _manualDue ? _dueDate : parsed.due ?? _dueDate,
                                 DateTime.now())),
@@ -296,8 +303,8 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
               value: lists.any((l) => l.id == _listId)
                   ? _listId
                   : (lists.isNotEmpty ? lists.first.id : null),
-              decoration: const InputDecoration(
-                labelText: '所属清单',
+              decoration: InputDecoration(
+                labelText: tr('所属清单', 'List'),
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -313,7 +320,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                             color: l.color,
                           ),
                           const SizedBox(width: 8),
-                          Text(l.name),
+                          Text(l.displayName),
                         ],
                       ),
                     ),
@@ -332,14 +339,15 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
               spacing: 4,
               children: [
                 Text(
-                  '附件（${_pendingAttachments.length}）',
+                  tr('附件（${_pendingAttachments.length}）',
+                      'Attachments (${_pendingAttachments.length})'),
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 IconButton(
-                    tooltip: '添加图片或文件',
+                    tooltip: tr('添加图片或文件', 'Add files'),
                     onPressed: _pickFiles,
                     icon: const Icon(Icons.add_rounded)),
               ],
@@ -360,7 +368,9 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                   color: _isDragging ? cs.primary.withAlpha(20) : null,
                 ),
                 child: Text(
-                  Platform.isWindows ? '可将图片或文件拖到这里' : '点 + 添加图片或文件',
+                  Platform.isWindows
+                      ? tr('可将图片或文件拖到这里', 'Drop files here')
+                      : tr('点 + 添加图片或文件', 'Tap + to add files'),
                   style: TextStyle(
                     fontSize: 12,
                     color: cs.onSurface.withAlpha(140),
@@ -449,12 +459,12 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     }
 
     return AlertDialog(
-      title: const Text('新建任务'),
+      title: Text(tr('新建任务', 'New task')),
       content: content,
       actions: [
         TextButton(
           onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(tr('取消', 'Cancel')),
         ),
         FilledButton(
           onPressed: _isSubmitting ? null : _submit,
@@ -467,7 +477,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                     color: Colors.white,
                   ),
                 )
-              : const Text('创建'),
+              : Text(tr('创建', 'Create')),
         ),
       ],
     );

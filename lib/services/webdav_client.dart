@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -56,7 +57,7 @@ class WebDavClient {
     final token = base64Encode(utf8.encode('$username:$password'));
     return {
       'Authorization': 'Basic $token',
-      'User-Agent': 'OnSchedule/3.4.8',
+      'User-Agent': 'OnSchedule/3.5.0',
     };
   }
 
@@ -76,10 +77,14 @@ class WebDavClient {
     final status = streamed.statusCode;
     await streamed.stream.drain<void>();
     if (status == 401 || status == 403) {
-      throw WebDavException('账号或应用密码错误，请检查坚果云 WebDAV 应用密码', statusCode: status);
+      throw WebDavException(
+          tr('账号或应用密码错误，请检查坚果云 WebDAV 应用密码',
+              'Check your WebDAV account and app password'),
+          statusCode: status);
     }
     if (status < 200 || status >= 300) {
-      throw WebDavException('连接 WebDAV 失败', statusCode: status);
+      throw WebDavException(tr('连接 WebDAV 失败', 'WebDAV connection failed'),
+          statusCode: status);
     }
   }
 
@@ -98,11 +103,15 @@ class WebDavClient {
       return;
     }
     if (status == 401 || status == 403) {
-      throw WebDavException('没有目录创建权限，请检查账号密码', statusCode: status);
+      throw WebDavException(
+          tr('没有目录创建权限，请检查账号密码', 'Cannot create folder. Check access.'),
+          statusCode: status);
     }
     // Check with PROPFIND whether directory already exists
     if (!await exists(normalized)) {
-      throw WebDavException('无法创建远端目录 $normalized', statusCode: status);
+      throw WebDavException(
+          tr('无法创建远端目录 $normalized', 'Cannot create folder $normalized'),
+          statusCode: status);
     }
   }
 
@@ -157,10 +166,14 @@ class WebDavClient {
       return const WebDavDownloadResult(bytes: null);
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
-      throw WebDavException('认证失败，请检查 WebDAV 账号密码', statusCode: res.statusCode);
+      throw WebDavException(
+          tr('认证失败，请检查 WebDAV 账号密码', 'Check WebDAV credentials'),
+          statusCode: res.statusCode);
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw WebDavException('下载失败: $relativePath', statusCode: res.statusCode);
+      throw WebDavException(
+          tr('下载失败: $relativePath', 'Download failed: $relativePath'),
+          statusCode: res.statusCode);
     }
     return WebDavDownloadResult(
       bytes: res.bodyBytes,
@@ -185,14 +198,19 @@ class WebDavClient {
         .put(_resolve(relativePath), headers: headers, body: bytes)
         .timeout(const Duration(seconds: 90));
     if (res.statusCode == 412) {
-      throw WebDavException('远端数据已被其他设备更新，请重试合并', statusCode: 412);
+      throw WebDavException(
+          tr('远端数据已被其他设备更新，请重试合并', 'Remote changes detected. Sync again.'),
+          statusCode: 412);
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
-      throw WebDavException('上传认证失败，请检查 WebDAV 账号密码',
+      throw WebDavException(
+          tr('上传认证失败，请检查 WebDAV 账号密码', 'Check credentials for upload'),
           statusCode: res.statusCode);
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw WebDavException('上传失败: $relativePath', statusCode: res.statusCode);
+      throw WebDavException(
+          tr('上传失败: $relativePath', 'Upload failed: $relativePath'),
+          statusCode: res.statusCode);
     }
     return res.headers['etag'];
   }
@@ -209,7 +227,8 @@ class WebDavClient {
         await _client.send(request).timeout(const Duration(minutes: 10));
     await response.stream.timeout(const Duration(seconds: 60)).drain<void>();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw WebDavException('附件上传失败', statusCode: response.statusCode);
+      throw WebDavException(tr('附件上传失败', 'Attachment upload failed'),
+          statusCode: response.statusCode);
     }
   }
 
@@ -222,7 +241,8 @@ class WebDavClient {
     if (response.statusCode != 200) {
       await stream.drain<void>();
       if (response.statusCode == 404) return false;
-      throw WebDavException('附件下载失败', statusCode: response.statusCode);
+      throw WebDavException(tr('附件下载失败', 'Attachment download failed'),
+          statusCode: response.statusCode);
     }
     final dir = await target.parent.createTemp('.partial-');
     final temp = File('${dir.path}/download');
@@ -232,7 +252,9 @@ class WebDavClient {
       try {
         await sink.addStream(stream.map((bytes) {
           received += bytes.length;
-          if (received > size) throw const FormatException('附件大小不符');
+          if (received > size) {
+            throw FormatException(tr('附件大小不符', 'Attachment size mismatch'));
+          }
           return bytes;
         }));
       } finally {
@@ -252,7 +274,9 @@ class WebDavClient {
         .timeout(const Duration(seconds: 20));
     if (res.statusCode == 404) return;
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw WebDavException('删除远端文件失败: $relativePath',
+      throw WebDavException(
+          tr('删除远端文件失败: $relativePath',
+              'Cannot delete remote file: $relativePath'),
           statusCode: res.statusCode);
     }
   }

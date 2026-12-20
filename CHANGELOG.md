@@ -1,5 +1,12 @@
 # 更新日志 (Changelog)
 
+## [v3.5.0]
+
+- 新增简体中文、English 和跟随系统。打开「设置与同步 → 语言」切换，偏好仅保存在本机。
+- 设置中新增「支持如期清单」，可打开双语官网并提交反馈。
+- Choose English, Simplified Chinese or System in Settings & sync → Language. Your choice stays on this device.
+- Open Support OnSchedule in settings to visit the bilingual website and send feedback.
+
 ## [v3.4.8]
 
 - 修复 Windows 应用内更新因空的 Flutter 资源清单被拒绝的问题。此前更新失败的用户请重新检查更新，选择 v3.4.8。

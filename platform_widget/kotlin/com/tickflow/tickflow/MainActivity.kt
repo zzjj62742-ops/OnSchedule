@@ -31,8 +31,9 @@ class MainActivity : FlutterActivity() {
                     intent.removeExtra(TASK)
                 }
                 "refresh" -> {
-                    val rows = (call.arguments as List<*>).take(4)
+                    val rows = call.argument<List<*>>("rows").orEmpty().take(4)
                     val prefs = getSharedPreferences("schedule", MODE_PRIVATE).edit()
+                    prefs.putString("language", call.argument<String>("language"))
                     for (index in 0..3) {
                         val row = rows.getOrNull(index) as? Map<*, *>
                         prefs.putString("id$index", row?.get("id") as? String)
@@ -54,6 +55,9 @@ class ScheduleWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val view = RemoteViews(context.packageName, R.layout.schedule_card)
         val prefs = context.getSharedPreferences("schedule", Context.MODE_PRIVATE)
+        val zh = prefs.getString("language", java.util.Locale.getDefault().language) == "zh"
+        view.setTextViewText(R.id.schedule_title, if (zh) "如期清单   ›" else "OnSchedule   ›")
+        val empty = if (zh) "暂无待办" else "No tasks"
         fun open(code: Int, id: String?): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -65,7 +69,7 @@ class ScheduleWidget : AppWidgetProvider() {
         listOf(R.id.task0, R.id.task1, R.id.task2, R.id.task3).forEachIndexed { index, row ->
             val title = prefs.getString("title$index", null)
             view.setViewVisibility(row, if (title != null || index == 0) android.view.View.VISIBLE else android.view.View.GONE)
-            view.setTextViewText(row, if (title == null) "暂无待办" else "○   $title")
+            view.setTextViewText(row, if (title == null) empty else "○   $title")
             view.setOnClickPendingIntent(row, open(index + 1, prefs.getString("id$index", null)))
         }
         ids.forEach { manager.updateAppWidget(it, view) }

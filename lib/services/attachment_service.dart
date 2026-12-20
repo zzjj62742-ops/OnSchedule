@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'windows_clipboard.dart';
 import 'storage_paths.dart';
 import 'dart:async';
@@ -40,7 +41,7 @@ class AttachmentService {
     final dir = await getAttachmentsDir();
     final file = File(p.join(dir.path, checkedAttachmentName(remoteName)));
     if (await FileSystemEntity.isLink(file.path)) {
-      throw const FormatException('附件不能是链接');
+      throw FormatException(tr('附件不能是链接', 'Attachments cannot be links'));
     }
     return file;
   }
@@ -172,7 +173,9 @@ class AttachmentService {
   Future<OpenResult> openAttachment(AttachmentItem item) async {
     final file = await getLocalFile(item.remoteName);
     if (!await file.exists()) {
-      return OpenResult(type: ResultType.fileNotFound, message: '文件尚未同步到本地');
+      return OpenResult(
+          type: ResultType.fileNotFound,
+          message: tr('文件尚未同步到本地', 'File not synced yet'));
     }
     return OpenFilex.open(file.path);
   }
@@ -186,7 +189,7 @@ class AttachmentService {
     if (Platform.isAndroid) {
       final bytes = await srcFile.readAsBytes();
       final savedPath = await FilePicker.platform.saveFile(
-        dialogTitle: '保存文件',
+        dialogTitle: tr('保存文件', 'Save file'),
         fileName: item.fileName,
         bytes: bytes,
       );
@@ -194,7 +197,7 @@ class AttachmentService {
     }
 
     final savePath = await FilePicker.platform.saveFile(
-      dialogTitle: '另存为',
+      dialogTitle: tr('另存为', 'Save as'),
       fileName: item.fileName,
     );
     if (savePath == null || savePath.isEmpty) return null;
@@ -231,7 +234,8 @@ class AttachmentService {
     final srcFile = await getLocalFile(item.remoteName);
     if (!await srcFile.exists()) return false;
 
-    if (item.isImage && await WindowsClipboard.copy(srcFile.path, image: true)) {
+    if (item.isImage &&
+        await WindowsClipboard.copy(srcFile.path, image: true)) {
       return true;
     }
     try {

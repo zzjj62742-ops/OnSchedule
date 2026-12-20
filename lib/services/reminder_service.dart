@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
@@ -43,8 +44,10 @@ class ReminderService {
 
   String autoLabel(DateTime? deadline, DateTime created) {
     final time = automaticTime(deadline, created);
-    if (time == null) return '定时提醒';
-    return '自动 ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}';
+    if (time == null) return tr('定时提醒', 'Reminder');
+    return tr(
+        '自动 ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}',
+        'Auto ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}');
   }
 
   Future<void> init() async {
@@ -142,20 +145,20 @@ class ReminderService {
 
     if (Platform.isAndroid) {
       final scheduledDate = tz.TZDateTime.from(localTime, tz.local);
-      const androidDetails = AndroidNotificationDetails(
+      final androidDetails = AndroidNotificationDetails(
         'tickflow_reminders',
-        '任务提醒',
-        channelDescription: '如期清单的任务到期提醒通知',
+        tr('任务提醒', 'Task reminder'),
+        channelDescription: tr('如期清单的任务到期提醒通知', 'OnSchedule due reminders'),
         importance: Importance.max,
         priority: Priority.high,
       );
-      const details = NotificationDetails(android: androidDetails);
+      final details = NotificationDetails(android: androidDetails);
 
       try {
         await _schedule((mode) => _plugin.zonedSchedule(
               _notificationId(task.id),
               task.title,
-              task.notes.isNotEmpty ? task.notes : '任务到期提醒',
+              task.notes.isNotEmpty ? task.notes : tr('任务到期提醒', 'Task due'),
               scheduledDate,
               details,
               androidScheduleMode: mode,
@@ -188,11 +191,12 @@ class ReminderService {
       }
       await _schedule((mode) => _plugin.zonedSchedule(
           _focusId,
-          '如期清单 · 番茄钟',
+          tr('如期清单 · 番茄钟', 'OnSchedule · Focus'),
           message,
           tz.TZDateTime.from(end, tz.local),
-          const NotificationDetails(
-              android: AndroidNotificationDetails('focus_timer', '番茄钟',
+          NotificationDetails(
+              android: AndroidNotificationDetails(
+                  'focus_timer', tr('番茄钟', 'Focus'),
                   importance: Importance.high, priority: Priority.high)),
           androidScheduleMode: mode,
           uiLocalNotificationDateInterpretation:
@@ -217,10 +221,15 @@ class ReminderService {
   Future<void> showWindowsToast(String title, String body) async {
     if (!Platform.isWindows) return;
     try {
-      await (_toastSetup ??= localNotifier.setup(appName: '如期清单'));
+      await (_toastSetup ??=
+          localNotifier.setup(appName: tr('如期清单', 'OnSchedule')));
       final toast = LocalNotification(
-        title: title.trim().isEmpty ? '如期清单提醒' : title.trim(),
-        body: body.trim().isEmpty ? '您有一条待办任务到期提醒' : body.trim(),
+        title: title.trim().isEmpty
+            ? tr('如期清单提醒', 'OnSchedule reminder')
+            : title.trim(),
+        body: body.trim().isEmpty
+            ? tr('您有一条待办任务到期提醒', 'A task is due')
+            : body.trim(),
       );
       var released = false;
       Future<void> release() async {
@@ -232,6 +241,7 @@ class ReminderService {
           localNotifier.removeListener(toast);
         }
       }
+
       toast.onClick = () async {
         await release();
         await DesktopService.instance.showWindow();
@@ -278,8 +288,9 @@ class ReminderService {
         final first = pending.first;
         unawaited(showWindowsToast(
             pending.length == 1
-                ? '任务提醒：${first.title}'
-                : '有 ${pending.length} 条任务待处理',
+                ? tr('任务提醒：${first.title}', 'Reminder: ${first.title}')
+                : tr('有 ${pending.length} 条任务待处理',
+                    'Tasks due: ${pending.length}'),
             pending.length == 1
                 ? first.notes
                 : pending.take(4).map((t) => t.title).join('、')));

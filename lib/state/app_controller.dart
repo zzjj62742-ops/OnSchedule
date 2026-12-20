@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,12 +21,13 @@ import '../services/sync_service.dart';
 import '../services/sync_history.dart';
 
 enum TaskSort {
-  smart('智能排序'),
-  date('截止时间'),
-  priority('优先级别');
+  smart('智能排序', 'Smart'),
+  date('截止时间', 'Due date'),
+  priority('优先级别', 'Priority');
 
-  final String label;
-  const TaskSort(this.label);
+  final String zh, en;
+  String get label => tr(zh, en);
+  const TaskSort(this.zh, this.en);
 }
 
 enum SmartFilter { all, today, next7Days, calendar, focus, completed, trash }
@@ -112,10 +114,12 @@ class AppController extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   SyncHistory? get history =>
       _prefs == null ? null : SyncHistory(_prefs!, _webDavConfig);
-  bool get waitingForNetwork => _syncStatusMessage?.startsWith('等待联网') ?? false;
+  bool get waitingForNetwork =>
+      _syncStatusMessage?.startsWith(tr('等待联网', 'Waiting for network')) ??
+      false;
   Future<void> restoreVersion(TaskItem task) async {
     await createTask(
-        title: '恢复 · ${task.title}',
+        title: tr('恢复 · ${task.title}', 'Recovered · ${task.title}'),
         notes: task.notes,
         priority: task.priority,
         dueDate: task.dueDate,
@@ -138,28 +142,29 @@ class AppController extends ChangeNotifier {
 
   String get currentSectionTitle {
     if (_searchQuery.trim().isNotEmpty) {
-      return '搜索："${_searchQuery.trim()}"';
+      return tr(
+          '搜索："${_searchQuery.trim()}"', 'Search: “${_searchQuery.trim()}”');
     }
     if (_activeSmartFilter != null) {
       switch (_activeSmartFilter!) {
         case SmartFilter.all:
-          return '全部任务';
+          return tr('全部任务', 'All tasks');
         case SmartFilter.today:
-          return '今日任务';
+          return tr('今日任务', 'Today');
         case SmartFilter.next7Days:
-          return '最近7天';
+          return tr('最近7天', 'Next 7 days');
         case SmartFilter.focus:
-          return '番茄钟';
+          return tr('番茄钟', 'Focus');
         case SmartFilter.calendar:
-          return '视图';
+          return tr('视图', 'Calendar');
         case SmartFilter.completed:
-          return '已完成';
+          return tr('已完成', 'Completed');
         case SmartFilter.trash:
-          return '垃圾桶';
+          return tr('垃圾桶', 'Trash');
       }
     }
     final list = getListById(_activeListId);
-    return list?.name ?? '收集箱';
+    return list?.displayName ?? tr('收集箱', 'Inbox');
   }
 
   TaskList? getListById(String? id) {
@@ -200,8 +205,8 @@ class AppController extends ChangeNotifier {
           .take(4)
           .map((t) => {'id': t.id, 'title': t.title.replaceAll('\n', ' ')})
           .toList();
-      await const MethodChannel('onschedule/widget')
-          .invokeMethod<void>('refresh', rows);
+      await const MethodChannel('onschedule/widget').invokeMethod<void>(
+          'refresh', {'rows': rows, 'language': language.value.languageCode});
     } on PlatformException catch (e) {
       debugPrint('Widget: $e');
     } on MissingPluginException {
@@ -313,6 +318,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    language.addListener(_refreshWidget);
     _isLoading = true;
     notifyListeners();
 
@@ -878,13 +884,13 @@ class AppController extends ChangeNotifier {
     if (_isSyncing || _restoring) {
       return SyncResult(
         success: false,
-        message: '正在同步中，请稍候…',
+        message: tr('正在同步中，请稍候…', 'Sync in progress…'),
         syncedAt: DateTime.now(),
       );
     }
     _isSyncing = true;
     if (!silent) {
-      _syncStatusMessage = '正在与 WebDAV 同步…';
+      _syncStatusMessage = tr('正在与 WebDAV 同步…', 'Syncing with WebDAV…');
     }
     syncChanges.value++;
 
@@ -934,7 +940,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String> importBackup(Backup backup) async {
-    if (_isSyncing || _restoring) throw StateError('正在同步或恢复，请稍后重试');
+    if (_isSyncing || _restoring) {
+      throw StateError(
+          tr('正在同步或恢复，请稍后重试', 'Sync or restore in progress. Try later.'));
+    }
     _restoring = true;
     try {
       final data = jsonDecode(backup.json);
@@ -965,7 +974,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       _scheduleAutoSync();
       final n = tasks.length, m = backup.files.length;
-      return '已恢复 $n 条任务和 $m 个附件文件';
+      return tr('已恢复 $n 条任务和 $m 个附件文件', 'Restored $n tasks and $m files');
     } finally {
       _restoring = false;
     }
@@ -973,6 +982,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    language.removeListener(_refreshWidget);
     for (final t in _recent.values) {
       t.cancel();
     }

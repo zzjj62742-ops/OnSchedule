@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -133,7 +134,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     if (count > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('已添加 $count 个${imagesOnly ? '图片' : '文件'}附件'),
+          content: Text(tr('已添加 $count 个${imagesOnly ? '图片' : '文件'}附件',
+              'Attachments added: $count')),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -149,8 +151,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
       setState(() => _isPastingImage = false);
       if (ok) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('已从剪贴板粘贴截图为图片附件'),
+          SnackBar(
+            content: Text(tr('已从剪贴板粘贴截图为图片附件', 'Screenshot attached')),
             duration: Duration(seconds: 2),
           ),
         );
@@ -166,7 +168,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     if (!await file.exists()) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('附件尚未下载到本地，请先点击同步')),
+          SnackBar(
+              content: Text(
+                  tr('附件尚未下载到本地，请先点击同步', 'Sync to download this file first'))),
         );
       }
       return;
@@ -218,7 +222,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     final result = await AttachmentService.instance.openAttachment(att);
     if (result.type != ResultType.done && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('无法打开文件：${result.message}')),
+        SnackBar(
+            content: Text(tr(
+                '无法打开文件：${result.message}', 'Cannot open: ${result.message}'))),
       );
     }
   }
@@ -231,8 +237,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
         SnackBar(
           content: Text(
             ok
-                ? '已复制「${att.fileName}」，可直接 Ctrl+V 粘贴到微信/文档'
-                : '复制失败，请确认附件已同步到本地',
+                ? tr('已复制「${att.fileName}」，可直接 Ctrl+V 粘贴到微信/文档',
+                    'Copied “${att.fileName}”. Paste with Ctrl+V.')
+                : tr('复制失败，请确认附件已同步到本地', 'Copy failed. Sync first.'),
           ),
           duration: const Duration(seconds: 2),
         ),
@@ -245,7 +252,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     if (saved != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('已保存「${att.fileName}」'),
+          content: Text(tr('已保存「${att.fileName}」', 'Saved “${att.fileName}”')),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -267,21 +274,27 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text(isTrashed ? '彻底删除任务' : '移入垃圾桶'),
+        title: Text(isTrashed
+            ? tr('彻底删除任务', 'Delete forever')
+            : tr('移入垃圾桶', 'Move to Trash')),
         content: Text(
           isTrashed
-              ? '确定要彻底删除「${widget.task.title}」及其所有附件吗？彻底删除后无法恢复。'
-              : '确定将「${widget.task.title}」移入垃圾桶吗？可在垃圾桶中恢复或彻底删除。',
+              ? tr('确定要彻底删除「${widget.task.title}」及其所有附件吗？彻底删除后无法恢复。',
+                  'Permanently delete “${widget.task.title}” and its files? This cannot be undone.')
+              : tr('确定将「${widget.task.title}」移入垃圾桶吗？可在垃圾桶中恢复或彻底删除。',
+                  'Move “${widget.task.title}” to Trash? You can restore it later.'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(tr('取消', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(isTrashed ? '彻底删除' : '移入垃圾桶'),
+            child: Text(isTrashed
+                ? tr('彻底删除', 'Delete forever')
+                : tr('移入垃圾桶', 'Move to Trash')),
           ),
         ],
       ),
@@ -338,7 +351,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                               color: l.color,
                             ),
                             const SizedBox(width: 6),
-                            Text(l.name, style: const TextStyle(fontSize: 13)),
+                            Text(l.displayName,
+                                style: const TextStyle(fontSize: 13)),
                           ],
                         ),
                       ),
@@ -353,7 +367,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             ),
             const Spacer(),
             PopupMenuButton<TaskPriority>(
-              tooltip: '设置优先级',
+              tooltip: tr('设置优先级', 'Priority'),
               onSelected: (p) =>
                   widget.controller.updateTask(task.copyWith(priority: p)),
               itemBuilder: (_) => TaskPriority.values
@@ -397,7 +411,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             const SizedBox(width: 6),
             if (!task.isTrashed)
               IconButton(
-                tooltip: task.isPinned ? '取消置顶' : '置顶任务',
+                tooltip:
+                    task.isPinned ? tr('取消置顶', 'Unpin') : tr('置顶任务', 'Pin'),
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
                   task.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
@@ -409,7 +424,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
               ),
             if (task.isTrashed)
               IconButton(
-                tooltip: '从垃圾桶恢复',
+                tooltip: tr('从垃圾桶恢复', 'Restore'),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.restore_from_trash, color: Colors.green),
                 onPressed: () async {
@@ -420,7 +435,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                 },
               ),
             IconButton(
-              tooltip: task.isTrashed ? '彻底删除' : '移入垃圾桶',
+              tooltip: task.isTrashed
+                  ? tr('彻底删除', 'Delete forever')
+                  : tr('移入垃圾桶', 'Move to Trash'),
               visualDensity: VisualDensity.compact,
               icon: _TrashCanIcon(
                 size: 20,
@@ -438,8 +455,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
-          decoration: const InputDecoration(
-            hintText: '任务标题',
+          decoration: InputDecoration(
+            hintText: tr('任务标题', 'Task title'),
             border: InputBorder.none,
           ),
           onChanged: (_) => _scheduleTextSave(),
@@ -450,7 +467,10 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
           minLines: 3,
           decoration: InputDecoration(
             hintMaxLines: 2,
-            hintText: Platform.isWindows ? '添加备注，或按 Ctrl+V 粘贴图片' : '添加备注…',
+            hintText: Platform.isWindows
+                ? tr('添加备注，或按 Ctrl+V 粘贴图片',
+                    'Add notes or paste an image (Ctrl+V)')
+                : tr('添加备注…', 'Add notes…'),
             border: InputBorder.none,
           ),
           onChanged: (_) => _scheduleTextSave(),
@@ -465,7 +485,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             _SchedulePill(
               icon: Icons.event_outlined,
               label: task.dueDate == null
-                  ? '截止时间'
+                  ? tr('截止时间', 'Due date')
                   : _formatShortDateTime(task.dueDate!),
               isActive: task.dueDate != null,
               isAlert: task.isOverdue,
@@ -489,7 +509,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                       .updateTask(task.copyWith(clearReminderAt: true)),
             ),
             PopupMenuButton<RepeatRule>(
-              tooltip: '设置重复周期',
+              tooltip: tr('设置重复周期', 'Repeat'),
               onSelected: (r) =>
                   widget.controller.updateTask(task.copyWith(repeatRule: r)),
               itemBuilder: (_) => RepeatRule.values
@@ -500,7 +520,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
               child: _SchedulePill(
                 icon: Icons.repeat,
                 label: task.repeatRule == RepeatRule.none
-                    ? '不重复'
+                    ? tr('不重复', 'Never')
                     : task.repeatRule.label,
                 isActive: task.repeatRule != RepeatRule.none,
               ),
@@ -526,8 +546,10 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                 const SizedBox(width: 6),
                 Text(
                   subtasks.isEmpty
-                      ? '子任务'
-                      : '子任务 ${subtasks.where((s) => s.isCompleted).length}/${subtasks.length}',
+                      ? tr('子任务', 'Subtasks')
+                      : tr(
+                          '子任务 ${subtasks.where((s) => s.isCompleted).length}/${subtasks.length}',
+                          'Subtasks ${subtasks.where((s) => s.isCompleted).length}/${subtasks.length}'),
                   style: Theme.of(context)
                       .textTheme
                       .titleSmall
@@ -548,7 +570,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             TextField(
               controller: _subtaskCtrl,
               decoration: InputDecoration(
-                hintText: '添加子任务…',
+                hintText: tr('添加子任务…', 'Add subtask…'),
                 isDense: true,
                 filled: true,
                 fillColor: cs.surfaceContainerHighest.withAlpha(55),
@@ -563,7 +585,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 4),
                       child: IconButton(
-                        tooltip: '添加子任务',
+                        tooltip: tr('添加子任务', 'Add subtask'),
                         visualDensity: VisualDensity.compact,
                         icon: Icon(
                           Icons.add_circle_outline,
@@ -623,7 +645,10 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    attachments.isEmpty ? '附件' : '附件 ${attachments.length}',
+                    attachments.isEmpty
+                        ? tr('附件', 'Files')
+                        : tr('附件 ${attachments.length}',
+                            'Files ${attachments.length}'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context)
@@ -633,7 +658,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                   ),
                 ),
                 IconButton(
-                  tooltip: '添加图片或文件',
+                  tooltip: tr('添加图片或文件', 'Add files'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _addAttachments(imagesOnly: false),
                   icon: Icon(
@@ -650,7 +675,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Center(
                   child: Text(
-                    Platform.isWindows ? '可将图片或文件拖到这里' : '点 + 添加图片或文件',
+                    Platform.isWindows
+                        ? tr('可将图片或文件拖到这里', 'Drop files here')
+                        : tr('点 + 添加图片或文件', 'Tap + to add files'),
                     style: TextStyle(
                       fontSize: 12,
                       color: cs.onSurface.withAlpha(110),
@@ -723,7 +750,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                                       minimumSize: const Size(32, 32),
                                       padding: EdgeInsets.zero,
                                     ),
-                                    tooltip: '上一张',
+                                    tooltip: tr('上一张', 'Previous'),
                                     icon: const Icon(Icons.chevron_left,
                                         size: 22),
                                     onPressed: () => _goToImagePage(
@@ -745,7 +772,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                                       minimumSize: const Size(32, 32),
                                       padding: EdgeInsets.zero,
                                     ),
-                                    tooltip: '下一张',
+                                    tooltip: tr('下一张', 'Next'),
                                     icon: const Icon(Icons.chevron_right,
                                         size: 22),
                                     onPressed: () => _goToImagePage(
@@ -810,13 +837,14 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                     subtitle: Text(
                       Platform.isWindows
                           ? att.formattedSize
-                          : '${att.formattedSize} · 长按保存',
+                          : tr('${att.formattedSize} · 长按保存',
+                              '${att.formattedSize} · Hold to save'),
                     ),
                     onTap: () => _openAttachment(att),
                     onLongPress:
                         !Platform.isWindows ? () => _saveAttachment(att) : null,
                     trailing: IconButton(
-                      tooltip: '删除附件',
+                      tooltip: tr('删除附件', 'Remove file'),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.delete_outline, size: 18),
                       onPressed: () => widget.controller.deleteAttachment(att),
@@ -858,7 +886,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
             if (count > 0 && context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('已拖入并添加 $count 个附件'),
+                  content: Text(tr('已拖入并添加 $count 个附件', 'Files added: $count')),
                   duration: const Duration(seconds: 2),
                 ),
               );
@@ -888,7 +916,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              '松开鼠标，将文件/图片添加到当前任务',
+                              tr('松开鼠标，将文件/图片添加到当前任务', 'Drop to attach files'),
                               style: TextStyle(
                                 color: cs.primary,
                                 fontWeight: FontWeight.w600,
@@ -908,7 +936,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
 
     if (widget.isFullScreen) {
       return Scaffold(
-        appBar: AppBar(title: const Text('任务详情')),
+        appBar: AppBar(title: Text(tr('任务详情', 'Task details'))),
         body: wrappedBody,
       );
     }
@@ -996,7 +1024,7 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
                   child: GestureDetector(
                     onTap: widget.onDelete,
                     child: Tooltip(
-                      message: '删除图片',
+                      message: tr('删除图片', 'Delete image'),
                       child: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: const BoxDecoration(
@@ -1238,7 +1266,7 @@ class _HoverableSubtaskRowState extends State<_HoverableSubtaskRow> {
           child: IgnorePointer(
             ignoring: isDesktop && !_hovered,
             child: IconButton(
-              tooltip: '删除子任务',
+              tooltip: tr('删除子任务', 'Delete subtask'),
               icon: Icon(
                 Icons.close,
                 size: 16,

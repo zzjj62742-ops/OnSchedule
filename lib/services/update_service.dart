@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -70,7 +71,7 @@ class UpdateAsset {
     if (!RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest) ||
         size <= 0 ||
         size > 256 * 1024 * 1024) {
-      throw const FormatException('安装包信息异常');
+      throw FormatException(tr('安装包信息异常', 'Invalid package details'));
     }
     return UpdateAsset(version, digest.substring(7), Uri.parse(url), size,
         notes: formatUpdateNotes(release['body']));
@@ -95,14 +96,16 @@ class UpdateAsset {
       await sink.addStream(
           res.stream.timeout(const Duration(seconds: 45)).map((chunk) {
         received += chunk.length;
-        if (received > size) throw const FormatException('大小不符');
+        if (received > size) throw FormatException(tr('大小不符', 'Size mismatch'));
         progress(received / size);
         return chunk;
       }));
     } finally {
       await sink.close();
     }
-    if (!await valid(partial)) throw const FormatException('校验失败');
+    if (!await valid(partial)) {
+      throw FormatException(tr('校验失败', 'Verification failed'));
+    }
     await partial.rename(file.path);
   }
 }
@@ -111,7 +114,7 @@ class UpdateService extends ChangeNotifier {
   static final instance = UpdateService._();
   UpdateService._();
   bool automatic = true, busy = false;
-  String current = '', message = '检查更新';
+  String current = '', message = tr('检查更新', 'Check for updates');
   UpdateAsset? ready;
   File? _file;
   Timer? _timer;
@@ -194,7 +197,7 @@ class UpdateService extends ChangeNotifier {
     if (busy || current.isEmpty) return;
     busy = true;
     _checked = DateTime.now();
-    _status('正在检查更新…');
+    _status(tr('正在检查更新…', 'Checking for updates…'));
     final client = http.Client();
     try {
       final res = await client.get(
@@ -209,7 +212,7 @@ class UpdateService extends ChangeNotifier {
           jsonDecode(utf8.decode(res.bodyBytes)), current,
           windows: Platform.isWindows);
       if (asset == null) {
-        _status('已是最新版本');
+        _status(tr('已是最新版本', 'Up to date'));
         return;
       }
       final base = await getTemporaryDirectory();
@@ -223,15 +226,19 @@ class UpdateService extends ChangeNotifier {
         final percent = (fraction * 100).floor();
         if (last != percent) {
           last = percent;
-          _status('正在下载 ${asset.version} · $percent%');
+          _status(tr('正在下载 ${asset.version} · $percent%',
+              'Downloading ${asset.version} · $percent%'));
         }
       });
       _file = file;
       ready = asset;
-      _status('新版 ${asset.version} 已下载并校验');
+      _status(tr(
+          '新版 ${asset.version} 已下载并校验', 'Version ${asset.version} verified'));
     } catch (e) {
       debugPrint('Update: $e');
-      _status(e is FormatException ? '安装包校验失败，请重试' : '未能获取更新，请检查网络后重试');
+      _status(e is FormatException
+          ? tr('安装包校验失败，请重试', 'Verification failed. Try again.')
+          : tr('未能获取更新，请检查网络后重试', 'Download failed. Check your connection.'));
     } finally {
       client.close();
       busy = false;
@@ -243,23 +250,25 @@ class UpdateService extends ChangeNotifier {
     final file = _file, asset = ready;
     if (file == null || asset == null || busy) return;
     busy = true;
-    _status('正在准备安装…');
+    _status(tr('正在准备安装…', 'Preparing…'));
     try {
       if (!await asset.valid(file)) {
         ready = null;
-        _status('安装包已过期，请重新检查');
+        _status(tr('安装包已过期，请重新检查', 'Package expired. Check again.'));
         return;
       }
       if (Platform.isAndroid) {
         final result = await OpenFilex.open(file.path,
             type: 'application/vnd.android.package-archive');
-        _status(
-            result.type == ResultType.done ? '请在系统界面确认安装' : '请允许如期清单安装应用后重试');
+        _status(result.type == ResultType.done
+            ? tr('请在系统界面确认安装', 'Confirm installation in Android')
+            : tr('请允许如期清单安装应用后重试',
+                'Allow OnSchedule to install apps and retry'));
         return;
       }
       if (!Platform.isWindows ||
           p.basename(Platform.resolvedExecutable) != 'OnSchedule.exe') {
-        _status('请使用正式版更新');
+        _status(tr('请使用正式版更新', 'Use the official release to update'));
         return;
       }
       final work = await file.parent.createTemp('install-');
@@ -298,7 +307,8 @@ class UpdateService extends ChangeNotifier {
             'Wrong version',
             'Invalid package'
           }.contains(reason)) {
-            _status('更新包内容与当前版本不兼容，请从 GitHub 下载新版手动安装');
+            _status(tr('更新包内容与当前版本不兼容，请从 GitHub 下载新版手动安装',
+                'Incompatible package. Download from GitHub.'));
             return;
           }
           break;
@@ -310,10 +320,11 @@ class UpdateService extends ChangeNotifier {
           return;
         }
       }
-      _status('更新准备失败，请检查程序目录权限和可用空间');
+      _status(tr(
+          '更新准备失败，请检查程序目录权限和可用空间', 'Check folder permissions and free space.'));
     } catch (e) {
       debugPrint('Install: $e');
-      _status('安装未完成，请重试');
+      _status(tr('安装未完成，请重试', 'Install failed. Try again.'));
     } finally {
       busy = false;
       notifyListeners();

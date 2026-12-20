@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>如期清单 · OnSchedule</title><link rel="icon" href="icon.png">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172340;background:#f7f9ff;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif}main,nav,footer{width:min(1120px,91%);margin:auto}nav,footer,.actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}nav,footer{padding:24px 0}nav b{margin-right:auto;display:flex;align-items:center;gap:10px}a,button{font:inherit;color:#3756bd;text-decoration:none;cursor:pointer}a:hover,button:hover{text-decoration:underline}button{border:0;background:none;padding:6px}.cta{display:inline-block;background:#324fc4;color:white;padding:12px 21px;border-radius:14px;font-weight:600}.alt{background:#e2e9ff;color:#243f9c}header{text-align:center;padding:66px 0 42px}h1{font-size:clamp(36px,6vw,72px);line-height:1.17;letter-spacing:-.045em;margin:18px auto}p{color:#516080;max-width:630px;margin:16px auto 26px}header p{font-size:19px}small{font-weight:700;color:#4361c3;letter-spacing:.1em}.actions{justify-content:center}.preview{background:linear-gradient(125deg,#c6d6ff,#dad5ff 55%,#b6e7eb);border-radius:30px;padding:4% 5% 0;overflow:hidden;box-shadow:0 24px 60px #1f408712}img{max-width:100%;display:block}.preview img{border-radius:14px 14px 0 0;box-shadow:0 0 34px #132a6426;width:100%}.tabs{display:flex;justify-content:center;gap:6px;margin:20px 0 60px}.tabs button{padding:8px 15px;border-radius:24px}.tabs [aria-pressed=true]{color:white;background:#23355b}article{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}h2{line-height:1.35;font-size:26px}section{text-align:center;background:#e8eeff;border-radius:24px;margin:44px auto;padding:42px 5%}footer{justify-content:space-between;border-top:1px solid #d8def0}#pay:empty{display:none}#pay{margin-bottom:20px}@media(max-width:700px){article{grid-template-columns:1fr;gap:8px}header{padding-top:26px}nav{gap:8px}nav b{font-size:14px}.actions{gap:10px}.cta{padding:11px 14px}header p{font-size:16px}.tabs button{padding:7px 10px}.preview{border-radius:15px}h2{font-size:22px}.tabs{margin-bottom:32px}}
+</style>
+<nav><b><img width="34" height="34" src="icon.png" alt="">OnSchedule</b><a href="#support" data-en="Support">支持项目</a><button id="lang">English</button></nav>
+<main><header><small>WINDOWS × ANDROID</small>
+<h1 data-en="Your day, on your terms.">今天的事，如期完成。</h1>
+<p data-en="Plan offline, focus on one task at a time and sync through your own WebDAV storage. No OnSchedule account needed.">打开如期清单，先看今天要做的事。无需注册，离线也能用。<br>用自己的 WebDAV 在电脑和手机之间同步任务和附件。</p>
+<div class="actions"><a class="cta" id="win" href="https://github.com/zzjj62742-ops/OnSchedule/releases/latest" data-en="Windows x64 · ZIP">下载 Windows 版</a><a class="cta alt" id="apk" href="https://github.com/zzjj62742-ops/OnSchedule/releases/latest" data-en="Android · APK">下载 Android 版</a></div>
+<a style="display:inline-block;margin-top:16px" href="https://github.com/zzjj62742-ops/OnSchedule/releases/latest" data-en="Release notes ↗">查看更新说明 ↗</a></header>
+<div class="preview"><img id="screen" src="screenshots/main.png" alt="OnSchedule"></div>
+<div class="tabs"><button aria-pressed="true" data-img="main" data-en="Tasks">任务</button><button data-img="calendar" data-en="Calendar">月历</button><button data-img="focus_desktop" data-en="Focus">番茄钟</button><button data-img="dark" data-en="Dark">深色</button></div>
+<article>
+<div><small>01 / PLAN</small><h2 data-en="Start with Today">从今天开始</h2><p data-en="See what is due today. Switch to the week or month to find room for the next deadline.">首页只看今天到期的任务。切换到周历或月历，看看哪天还有空，为下一个截止日期做好安排。</p></div>
+<div><small>02 / FOCUS</small><h2 data-en="One task at a time">翻转沙漏，专注一件事</h2><p data-en="Pick a task and start a 25-minute hourglass. Attach a screenshot or document so you can pick up where you left off.">选中任务，开始 25 分钟专注。把参考文件和截图放进任务，下次打开就能接着做。</p></div>
+<div><small>03 / SYNC</small><h2 data-en="Bring your own storage">数据留在自己手里</h2><p data-en="Keep tasks on your device, connect WebDAV when you need it and export a ZIP backup with your files.">任务保存在本机。按需连接坚果云或其他 WebDAV 服务，也可以把任务和附件一起导出为 ZIP 备份。</p></div>
+</article>
+<section id="support"><small>♥ ONSCHEDULE</small><h2 data-en="Support OnSchedule">支持如期清单</h2><p data-en="Tell us how you use OnSchedule, report a bug or star the project on GitHub.">喜欢如期清单？给项目点一颗星，或者告诉我们你在什么场景下使用它、哪里还可以更好。</p>
+<div class="actions" id="pay"></div>
+<div class="actions"><a class="cta" href="https://github.com/zzjj62742-ops/OnSchedule">☆ GitHub Star</a><a href="https://github.com/zzjj62742-ops/OnSchedule/issues/new" data-en="Share feedback ↗">提交反馈 ↗</a></div></section></main>
+<footer>© 2026 OnSchedule<a id="guide" data-en="User guide ↗" href="https://github.com/zzjj62742-ops/OnSchedule#readme">使用指南 ↗</a></footer>
+<script>
+const $=id=>document.getElementById(id),url=new URL(location.href)
+let en=(url.searchParams.get('lang')||navigator.language).slice(0,2)!=='zh'
+function render(){
+ document.documentElement.lang=en?'en':'zh-CN'
+ document.querySelectorAll('[data-en]').forEach(el=>{el.dataset.zh??=el.textContent;el.textContent=en?el.dataset.en:el.dataset.zh})
+ $('lang').textContent=en?'简体中文':'English'
+ $('guide').href='https://github.com/zzjj62742-ops/OnSchedule'+(en?'/blob/main/README.en.md':'#readme')
+ $('screen').alt='OnSchedule · '+document.querySelector('[aria-pressed=true]').textContent
+}
+$('lang').onclick=()=>{en=!en;url.href=location.href;url.searchParams.set('lang',en?'en':'zh');history.replaceState(null,'',url);render()}
+document.querySelectorAll('[data-img]').forEach(el=>el.onclick=()=>{document.querySelector('[aria-pressed=true]').setAttribute('aria-pressed','false');el.setAttribute('aria-pressed','true');$('screen').src='screenshots/'+el.dataset.img+'.png';render()})
+render()
+fetch('support.json').then(r=>r.json()).then(links=>{
+ for(const [label,href] of Object.entries(links)){
+ if(!href||!href.startsWith('https://'))continue
+ const a=document.createElement('a');a.href=href;a.className='cta';a.textContent=label+' ↗';$('pay').append(a)
+ }
+}).catch(()=>{})
+fetch('https://api.github.com/repos/zzjj62742-ops/OnSchedule/releases/latest').then(r=>r.json()).then(r=>{
+ for(const asset of r.assets||[]){
+ if(!asset.browser_download_url.startsWith('https://github.com/zzjj62742-ops/OnSchedule/releases/download/'))continue
+ if(asset.name.endsWith('.zip'))$('win').href=asset.browser_download_url
+ if(asset.name.endsWith('.apk'))$('apk').href=asset.browser_download_url
+ }
+}).catch(()=>{})
+</script></html>

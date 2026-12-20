@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 import '../services/update_service.dart';
 import '../state/app_controller.dart';
@@ -16,7 +17,7 @@ class UpdateBadge extends StatelessWidget {
         builder: (_, icon) {
           final ready = updates.ready != null;
           return Semantics(
-              label: ready ? '有新版本可安装' : null,
+              label: ready ? tr('有新版本可安装', 'Update available') : null,
               child: Badge(
                   isLabelVisible: ready,
                   smallSize: 9,
@@ -66,7 +67,9 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
                           Expanded(
                               child: Semantics(
                                   liveRegion: true,
-                                  child: Text('新版 $version 已下载',
+                                  child: Text(
+                                      tr('新版 $version 已下载',
+                                          'Version $version downloaded'),
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall
@@ -82,14 +85,17 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
                                   ? null
                                   : () =>
                                       confirmUpdate(context, widget.controller),
-                              child: Text(updates.busy ? '准备中' : '安装')),
+                              child: Text(updates.busy
+                                  ? tr('准备中', 'Preparing')
+                                  : tr('安装', 'Install'))),
                           IconButton(
-                              tooltip: '收起更新提示',
+                              tooltip: tr('收起更新提示', 'Dismiss update'),
                               onPressed: () {
                                 setState(() => _hidden = version);
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                        content: Text('稍后可在「设置与同步」中安装'),
+                                    SnackBar(
+                                        content: Text(tr('稍后可在「设置与同步」中安装',
+                                            'Install later in Settings & sync')),
                                         duration: Duration(seconds: 3)));
                               },
                               icon: const Icon(Icons.close, size: 19),

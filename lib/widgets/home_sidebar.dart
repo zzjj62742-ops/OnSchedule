@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:io';
 import 'mobile_update_notice.dart';
 import 'package:flutter/material.dart';
@@ -24,15 +25,17 @@ class HomeSidebar extends StatelessWidget {
       required this.onSync});
 
   String _formatLastSyncTime(DateTime? lastSyncAt) {
-    if (lastSyncAt == null) return '尚未同步';
+    if (lastSyncAt == null) return tr('尚未同步', 'Never synced');
     final local = lastSyncAt.toLocal();
     final now = DateTime.now();
     if (local.year == now.year &&
         local.month == now.month &&
         local.day == now.day) {
-      return '上次同步 ${DateFormat('HH:mm').format(local)}';
+      return tr('上次同步 ${DateFormat('HH:mm').format(local)}',
+          'Synced ${DateFormat('HH:mm').format(local)}');
     }
-    return '上次同步 ${DateFormat('M/d HH:mm').format(local)}';
+    return tr('上次同步 ${DateFormat('M/d HH:mm').format(local)}',
+        'Synced ${DateFormat('M/d HH:mm').format(local)}');
   }
 
   @override
@@ -183,10 +186,10 @@ class HomeSidebar extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('如期清单',
+                      Text(tr('如期清单', 'OnSchedule'),
                           style: TextStyle(
                               fontSize: 18, fontWeight: FontWeight.bold)),
-                      Text('OnSchedule',
+                      Text(tr('OnSchedule','如期清单'),
                           style: TextStyle(
                               fontSize: 12,
                               letterSpacing: 0.5,
@@ -196,7 +199,7 @@ class HomeSidebar extends StatelessWidget {
                   if (!inDrawer) ...[
                     const Spacer(),
                     IconButton(
-                      tooltip: '收起侧边栏',
+                      tooltip: tr('收起侧边栏', 'Hide sidebar'),
                       visualDensity: VisualDensity.compact,
                       icon: Icon(
                         Icons.menu_open,
@@ -219,7 +222,7 @@ class HomeSidebar extends StatelessWidget {
                       iconColor: ctrl.activeSmartFilter == SmartFilter.today
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '今日任务',
+                      label: tr('今日任务', 'Today'),
                       count: ctrl.countForSmartFilter(SmartFilter.today),
                       selected: ctrl.activeSmartFilter == SmartFilter.today,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.today),
@@ -229,7 +232,7 @@ class HomeSidebar extends StatelessWidget {
                       iconColor: ctrl.activeSmartFilter == SmartFilter.all
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '全部任务',
+                      label: tr('全部任务', 'All tasks'),
                       count: ctrl.countForSmartFilter(SmartFilter.all),
                       selected: ctrl.activeSmartFilter == SmartFilter.all,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.all),
@@ -239,7 +242,7 @@ class HomeSidebar extends StatelessWidget {
                       iconColor: ctrl.activeSmartFilter == SmartFilter.completed
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '已完成',
+                      label: tr('已完成', 'Completed'),
                       count: ctrl.countForSmartFilter(SmartFilter.completed),
                       selected: ctrl.activeSmartFilter == SmartFilter.completed,
                       onTap: () =>
@@ -250,7 +253,7 @@ class HomeSidebar extends StatelessWidget {
                       iconColor: ctrl.activeSmartFilter == SmartFilter.trash
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '垃圾桶',
+                      label: tr('垃圾桶', 'Trash'),
                       count: ctrl.countForSmartFilter(SmartFilter.trash),
                       selected: ctrl.activeSmartFilter == SmartFilter.trash,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.trash),
@@ -267,7 +270,7 @@ class HomeSidebar extends StatelessWidget {
                       iconColor: ctrl.activeSmartFilter == SmartFilter.calendar
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '视图',
+                      label: tr('视图', 'Calendar'),
                       count: 0,
                       selected: ctrl.activeSmartFilter == SmartFilter.calendar,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.calendar),
@@ -280,7 +283,7 @@ class HomeSidebar extends StatelessWidget {
                                   ctrl.activeSmartFilter == SmartFilter.focus
                                       ? cs.primary
                                       : cs.onSurface.withAlpha(150),
-                              label: '番茄钟',
+                              label: tr('番茄钟', 'Focus'),
                               count: 0,
                               selected:
                                   ctrl.activeSmartFilter == SmartFilter.focus,
@@ -298,7 +301,7 @@ class HomeSidebar extends StatelessWidget {
                   ]),
                   const SizedBox(height: 14),
                   section(
-                      '我的清单',
+                      tr('我的清单', 'My lists'),
                       [
                         ...ctrl.lists
                             .where((l) => l.id == TaskList.inboxId)
@@ -306,7 +309,7 @@ class HomeSidebar extends StatelessWidget {
                               (list) => navItem(
                                 icon: Icons.folder_rounded,
                                 iconColor: list.color,
-                                label: list.name,
+                                label: list.displayName,
                                 count: ctrl.countForList(list.id),
                                 selected: ctrl.activeListId == list.id,
                                 onTap: () => ctrl.selectList(list.id),
@@ -341,7 +344,7 @@ class HomeSidebar extends StatelessWidget {
                                   child: navItem(
                                     icon: Icons.folder_rounded,
                                     iconColor: list.color,
-                                    label: list.name,
+                                    label: list.displayName,
                                     count: count,
                                     selected: ctrl.activeListId == list.id,
                                     onTap: () => ctrl.selectList(list.id),
@@ -356,7 +359,7 @@ class HomeSidebar extends StatelessWidget {
                         SizedBox(
                             width: 40,
                             child: IconButton(
-                              tooltip: '新建清单',
+                              tooltip: tr('新建清单', 'New list'),
                               icon: Icon(Icons.add_circle_outline,
                                   size: 19, color: cs.primary),
                               onPressed: () => showListEditor(context, ctrl),
@@ -365,7 +368,7 @@ class HomeSidebar extends StatelessWidget {
                           SizedBox(
                               width: 40,
                               child: PopupMenuButton<TaskList>(
-                                  tooltip: '编辑清单',
+                                  tooltip: tr('编辑清单', 'Edit list'),
                                   position: PopupMenuPosition.under,
                                   icon: Icon(Icons.edit_outlined,
                                       size: 18, color: cs.onSurfaceVariant),
@@ -382,7 +385,8 @@ class HomeSidebar extends StatelessWidget {
                                                     color: list.color),
                                                 const SizedBox(width: 10),
                                                 Flexible(
-                                                    child: Text(list.name,
+                                                    child: Text(
+                                                        list.displayName,
                                                         maxLines: 1,
                                                         overflow: TextOverflow
                                                             .ellipsis))
@@ -416,7 +420,9 @@ class HomeSidebar extends StatelessWidget {
                                   : cs.outline,
                             ),
                       title: Text(
-                        ctrl.webDavConfig.isConfigured ? '云同步' : '配置云同步',
+                        ctrl.webDavConfig.isConfigured
+                            ? tr('云同步', 'Sync')
+                            : tr('配置云同步', 'Set up sync'),
                         style: const TextStyle(fontSize: 13),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -424,11 +430,12 @@ class HomeSidebar extends StatelessWidget {
                       subtitle: ctrl.webDavConfig.isConfigured
                           ? Text(
                               ctrl.isSyncing
-                                  ? '正在同步…'
+                                  ? tr('正在同步…', 'Syncing…')
                                   : (ctrl.lastSyncFailed
                                       ? (ctrl.waitingForNetwork
-                                          ? '等待联网，点击重试'
-                                          : '同步失败，点击重试')
+                                          ? tr('等待联网，点击重试', 'Offline. Retry')
+                                          : tr('同步失败，点击重试',
+                                              'Sync failed. Retry'))
                                       : _formatLastSyncTime(
                                           ctrl.webDavConfig.lastSyncAt,
                                         )),
@@ -443,7 +450,7 @@ class HomeSidebar extends StatelessWidget {
                             )
                           : null,
                       trailing: IconButton(
-                        tooltip: '设置与同步',
+                        tooltip: tr('设置与同步', 'Settings & sync'),
                         icon: Platform.isAndroid
                             ? const UpdateBadge(
                                 child: Icon(Icons.settings_outlined, size: 19))

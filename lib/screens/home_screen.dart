@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:io';
 import '../services/update_service.dart';
 import '../widgets/update_panel.dart';
@@ -47,9 +48,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _announced = next;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         duration: const Duration(seconds: 10),
-        content: Text('如期清单 $next 已下载'),
+        content: Text(tr('如期清单 $next 已下载', 'OnSchedule $next downloaded')),
         action: SnackBarAction(
-            label: '查看更新',
+            label: tr('查看更新', 'View update'),
             onPressed: () => confirmUpdate(context, widget.controller))));
   }
 
@@ -102,13 +103,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     messenger.removeCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
         duration: const Duration(seconds: 3),
-        content: Text(finish ? '今天的任务全部完成！' : '任务已完成'),
+        content: Text(finish
+            ? tr('今天的任务全部完成！', 'All done for today!')
+            : tr('任务已完成', 'Task completed')),
         action: SnackBarAction(
-            label: '撤销',
+            label: tr('撤销', 'Undo'),
             onPressed: () async {
               if (!await undo() && mounted) {
-                messenger.showSnackBar(
-                    const SnackBar(content: Text('任务已变动，无法自动撤销')));
+                messenger.showSnackBar(SnackBar(
+                    content: Text(
+                        tr('任务已变动，无法自动撤销', 'Task changed. Cannot undo.'))));
               }
             })));
   }
@@ -179,7 +183,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           showDialog<void>(
               context: context,
               builder: (ctx) => AlertDialog(
-                      title: Text('任务提醒 · ${tasks.length}'),
+                      title: Text(tr('任务提醒 · ${tasks.length}',
+                          'Reminders · ${tasks.length}')),
                       content: SizedBox(
                           width: 360,
                           child: SingleChildScrollView(
@@ -196,7 +201,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       actions: [
                         TextButton(
                             onPressed: () => Navigator.pop(ctx),
-                            child: const Text('知道了'))
+                            child: Text(tr('知道了', 'OK')))
                       ]));
           return;
         }
@@ -204,11 +209,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         showDialog<void>(
           context: context,
           builder: (_) => AlertDialog(
-            title: const Row(
+            title: Row(
               children: [
                 Icon(Icons.notifications_active, color: Color(0xFF4772FA)),
                 SizedBox(width: 8),
-                Text('任务提醒'),
+                Text(tr('任务提醒', 'Task reminder')),
               ],
             ),
             content: Column(
@@ -231,14 +236,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('知道了'),
+                child: Text(tr('知道了', 'OK')),
               ),
               FilledButton(
                 onPressed: () {
                   Navigator.of(context).pop();
                   widget.controller.toggleTaskCompleted(task);
                 },
-                child: const Text('标记完成'),
+                child: Text(tr('标记完成', 'Mark done')),
               ),
             ],
           ),
@@ -297,8 +302,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         SnackBar(
           content: Text(
             inTrash
-                ? '已彻底删除 ${targets.length} 条任务'
-                : '已将 ${targets.length} 条任务移入垃圾桶',
+                ? tr('已彻底删除 ${targets.length} 条任务',
+                    'Permanently deleted ${targets.length} tasks')
+                : tr('已将 ${targets.length} 条任务移入垃圾桶',
+                    'Moved ${targets.length} tasks to Trash'),
           ),
           duration: const Duration(seconds: 2),
         ),
@@ -321,7 +328,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('已从垃圾桶恢复 ${targets.length} 条任务'),
+          content: Text(tr('已从垃圾桶恢复 ${targets.length} 条任务',
+              'Restored ${targets.length} tasks')),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -365,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _sortButton() {
     final ctrl = widget.controller;
     return PopupMenuButton<TaskSort>(
-      tooltip: '排序',
+      tooltip: tr('排序', 'Sort'),
       icon: const Icon(Icons.sort, size: 22),
       onSelected: ctrl.setTaskSort,
       itemBuilder: (_) => [
@@ -423,7 +431,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 if (_sidebarCollapsed) ...[
                   IconButton(
-                    tooltip: '展开侧边栏',
+                    tooltip: tr('展开侧边栏', 'Open sidebar'),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.menu, size: 20),
                     onPressed: () => setState(() => _sidebarCollapsed = false),
@@ -447,7 +455,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       final n = await ctrl.clearCompletedTasks();
                       if (mounted && n > 0) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('已将 $n 条已完成任务移入垃圾桶')),
+                          SnackBar(
+                              content: Text(tr('已将 $n 条已完成任务移入垃圾桶',
+                                  'Moved $n completed tasks to Trash'))),
                         );
                       }
                     },
@@ -456,13 +466,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       size: 18,
                       color: Colors.redAccent,
                     ),
-                    label: const Text(
-                      '一键清空',
+                    label: Text(
+                      tr('一键清空', 'Clear all'),
                       style: TextStyle(color: Colors.redAccent),
                     ),
                   ),
                 IconButton(
-                  tooltip: '搜索任务',
+                  tooltip: tr('搜索任务', 'Search tasks'),
                   icon: const Icon(Icons.search, size: 20),
                   onPressed: () => setState(() => _showSearch = !_showSearch),
                 ),
@@ -471,7 +481,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _sortButton(),
                 if (!inCalendar)
                   IconButton(
-                    tooltip: _isMultiSelectMode ? '完成编辑' : '批量编辑',
+                    tooltip: _isMultiSelectMode
+                        ? tr('完成编辑', 'Done')
+                        : tr('批量编辑', 'Edit tasks'),
                     icon: Icon(
                       _isMultiSelectMode ? Icons.check : Icons.edit_outlined,
                       size: 20,
@@ -489,7 +501,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               controller: _searchCtrl,
               autofocus: true,
               decoration: InputDecoration(
-                hintText: '搜索任务标题或备注…',
+                hintText: tr('搜索任务标题或备注…', 'Search titles or notes…'),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.close),
@@ -523,7 +535,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Text(
-                    '已选 ${_batchSelectedIds.length} 项',
+                    tr('已选 ${_batchSelectedIds.length} 项',
+                        '${_batchSelectedIds.length} selected'),
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   const Spacer(),
@@ -542,8 +555,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: Text(
                       _batchSelectedIds.length == tasks.length &&
                               tasks.isNotEmpty
-                          ? '取消全选'
-                          : '全选',
+                          ? tr('取消全选', 'Deselect all')
+                          : tr('全选', 'Select all'),
                     ),
                   ),
                   if (inTrash) ...[
@@ -553,7 +566,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ? null
                           : _restoreSelectedBatch,
                       icon: const Icon(Icons.restore_from_trash, size: 18),
-                      label: const Text('恢复'),
+                      label: Text(tr('恢复', 'Restore')),
                     ),
                   ],
                   const SizedBox(width: 4),
@@ -564,7 +577,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onPressed:
                         _batchSelectedIds.isEmpty ? null : _deleteSelectedBatch,
                     icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                    label: Text(inTrash ? '彻底删除' : '一键删除'),
+                    label: Text(inTrash
+                        ? tr('彻底删除', 'Delete forever')
+                        : tr('一键删除', 'Delete')),
                   ),
                 ],
               ),
@@ -578,7 +593,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 if (inTrash) ...[
                   Expanded(
                     child: Text(
-                      '垃圾桶中的任务在这里删除后才会彻底清除',
+                      tr('垃圾桶中的任务在这里删除后才会彻底清除',
+                          'Deleting tasks here is permanent'),
                       style: TextStyle(
                         fontSize: 12,
                         color: cs.onSurface.withAlpha(150),
@@ -592,7 +608,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         final n = await ctrl.emptyTrash();
                         if (mounted && n > 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('已彻底清空垃圾桶（$n 条任务）')),
+                            SnackBar(
+                                content: Text(tr('已彻底清空垃圾桶（$n 条任务）',
+                                    'Emptied Trash ($n tasks)'))),
                           );
                         }
                       },
@@ -601,8 +619,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         size: 18,
                         color: Colors.redAccent,
                       ),
-                      label: const Text(
-                        '清空垃圾桶',
+                      label: Text(
+                        tr('清空垃圾桶', 'Empty Trash'),
                         style: TextStyle(color: Colors.redAccent),
                       ),
                     ),
@@ -611,7 +629,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: TextField(
                       controller: _quickAddCtrl,
                       decoration: InputDecoration(
-                        hintText: '添加任务，如明天下午3点开组会',
+                        hintText: tr('添加任务，如明天下午3点开组会', 'Add a task'),
                         isDense: true,
                         filled: true,
                         fillColor: cs.surfaceContainerHighest.withAlpha(65),
@@ -622,7 +640,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         suffixIcon: Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: IconButton(
-                            tooltip: '详细新建任务 (Ctrl+N)',
+                            tooltip: tr('详细新建任务 (Ctrl+N)', 'New task (Ctrl+N)'),
                             visualDensity: VisualDensity.compact,
                             icon: Icon(
                               Icons.add_circle_outline,
@@ -686,7 +704,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          '这里还没有任务',
+                          tr('这里还没有任务', 'No tasks yet'),
                           style: TextStyle(color: cs.onSurface.withAlpha(140)),
                         ),
                       ],
@@ -820,7 +838,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 if (context.mounted && n > 0) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                        content: Text('已将 $n 条已完成任务移入垃圾桶')),
+                                        content: Text(tr('已将 $n 条已完成任务移入垃圾桶',
+                                            'Moved $n completed tasks to Trash'))),
                                   );
                                 }
                               },
@@ -829,13 +848,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 size: 18,
                                 color: Colors.redAccent,
                               ),
-                              label: const Text(
-                                '一键清空',
+                              label: Text(
+                                tr('一键清空', 'Clear all'),
                                 style: TextStyle(color: Colors.redAccent),
                               ),
                             ),
                           IconButton(
-                            tooltip: '搜索任务',
+                            tooltip: tr('搜索任务', 'Search tasks'),
                             icon: const Icon(Icons.search),
                             onPressed: () =>
                                 setState(() => _showSearch = !_showSearch),
@@ -844,7 +863,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ctrl.searchQuery.trim().isNotEmpty)
                             _sortButton(),
                           IconButton(
-                            tooltip: _isMultiSelectMode ? '完成编辑' : '批量编辑',
+                            tooltip: _isMultiSelectMode
+                                ? tr('完成编辑', 'Done')
+                                : tr('批量编辑', 'Edit tasks'),
                             onPressed: _toggleMultiSelectMode,
                             icon: Icon(
                               _isMultiSelectMode
@@ -883,7 +904,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               )
                             : Center(
                                 child: Text(
-                                  '点击左侧任务查看详情、子任务与图片/文件附件',
+                                  tr('点击左侧任务查看详情、子任务与图片/文件附件',
+                                      'Select a task to see its details, subtasks and files'),
                                   style: TextStyle(
                                     color: Theme.of(context)
                                         .colorScheme

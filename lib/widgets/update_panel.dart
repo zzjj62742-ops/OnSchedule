@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -11,38 +12,48 @@ Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
   final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-              title: Text('更新到 ${asset.version}'),
+              title: Text(
+                  tr('更新到 ${asset.version}', 'Update to ${asset.version}')),
               content: SingleChildScrollView(
                   child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                     if (asset.notes.isNotEmpty) ...[
-                      Text('本次更新', style: Theme.of(ctx).textTheme.titleSmall),
+                      Text(tr('本次更新', 'What’s new'),
+                          style: Theme.of(ctx).textTheme.titleSmall),
                       const SizedBox(height: 8),
                       Text(asset.notes, style: const TextStyle(height: 1.5)),
                       const Divider(height: 28),
                     ],
                     Text(
                         Platform.isWindows
-                            ? '如期清单将关闭并重新打开。请先保存未提交的编辑并结束专注计时。'
-                            : '将打开系统安装界面，请确认安装。若系统提示需要允许此来源，请按系统提示操作后重试。',
+                            ? tr('如期清单将关闭并重新打开。请先保存未提交的编辑并结束专注计时。',
+                                'OnSchedule will restart. Save edits and finish focus sessions first.')
+                            : tr('将打开系统安装界面，请确认安装。若系统提示需要允许此来源，请按系统提示操作后重试。',
+                                'Confirm installation in Android. Allow installs from this source if prompted.'),
                         style: Theme.of(ctx).textTheme.bodySmall),
                   ])),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('稍后')),
+                    child: Text(tr('稍后', 'Later'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(ctx, true),
-                    child: Text(Platform.isWindows ? '重启更新' : '安装更新')),
+                    child: Text(Platform.isWindows
+                        ? tr('重启更新', 'Restart & update')
+                        : tr('安装更新', 'Install update'))),
               ]));
-  if (!context.mounted || ok != true || updates.ready != asset || updates.busy) {
+  if (!context.mounted ||
+      ok != true ||
+      updates.ready != asset ||
+      updates.busy) {
     return;
   }
   if (ctrl.isSyncing) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('同步进行中，请稍后在设置里更新')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr('同步进行中，请稍后在设置里更新',
+            'Sync in progress. Update later in Settings.'))));
     return;
   }
   if (Platform.isWindows) {
@@ -50,13 +61,15 @@ Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
     showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => const PopScope(
+        builder: (_) => PopScope(
             canPop: false,
             child: AlertDialog(
                 content: Row(children: [
               CircularProgressIndicator(),
               SizedBox(width: 18),
-              Expanded(child: Text('正在检查安装包，完成后将自动重启…'))
+              Expanded(
+                  child: Text(tr(
+                      '正在检查安装包，完成后将自动重启…', 'Checking package before restart…')))
             ]))));
     try {
       await updates.install();
@@ -79,13 +92,18 @@ Future<void> _showInstalledNotes(BuildContext context, String version) async {
   await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-            title: Text('版本 $version 更新说明'),
+            title:
+                Text(tr('版本 $version 更新说明', 'Version $version release notes')),
             content: SingleChildScrollView(
-                child: Text(changes.isEmpty ? '此版本暂无更新说明' : changes,
+                child: Text(
+                    changes.isEmpty
+                        ? tr('此版本暂无更新说明', 'No release notes')
+                        : changes,
                     style: const TextStyle(height: 1.5))),
             actions: [
               TextButton(
-                  onPressed: () => Navigator.pop(ctx), child: const Text('关闭'))
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(tr('关闭', 'Close')))
             ],
           ));
 }
@@ -101,21 +119,26 @@ class UpdatePanel extends StatelessWidget {
         builder: (_, child) => Column(children: [
               SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('自动下载更新'),
-                  subtitle: const Text('使用当前网络下载，安装前确认'),
+                  title: Text(tr('自动下载更新', 'Auto-download updates')),
+                  subtitle: Text(tr('使用当前网络下载，安装前确认',
+                      'Use current network. Ask before installing.')),
                   value: updates.automatic,
                   onChanged:
                       updates.current.isEmpty ? null : updates.setAutomatic),
               if (updates.current.isNotEmpty)
-                Row(children: [
-                  Expanded(
-                      child: Text('当前版本 ${updates.current}',
-                          style: Theme.of(context).textTheme.bodySmall)),
-                  TextButton(
-                      onPressed: () =>
-                          _showInstalledNotes(context, updates.current),
-                      child: const Text('更新说明'))
-                ]),
+                Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                          tr('当前版本 ${updates.current}',
+                              'Version ${updates.current}'),
+                          style: Theme.of(context).textTheme.bodySmall),
+                      TextButton(
+                          onPressed: () =>
+                              _showInstalledNotes(context, updates.current),
+                          child: Text(tr('更新说明', 'Release notes')))
+                    ]),
               if (Theme.of(context).platform == TargetPlatform.android &&
                   updates.ready != null)
                 SizedBox(
@@ -126,26 +149,29 @@ class UpdatePanel extends StatelessWidget {
                           : () => confirmUpdate(context, controller),
                       icon: const Icon(Icons.system_update_rounded),
                       label: Text(updates.busy
-                          ? '正在准备安装…'
-                          : '安装新版 ${updates.ready!.version}'),
+                          ? tr('正在准备安装…', 'Preparing…')
+                          : tr('安装新版 ${updates.ready!.version}',
+                              'Install ${updates.ready!.version}')),
                     ))
               else
-                Row(children: [
-                  Expanded(
-                      child: Text(updates.message,
-                          style: Theme.of(context).textTheme.bodySmall)),
-                  TextButton(
-                      onPressed: updates.busy || updates.current.isEmpty
-                          ? null
-                          : updates.ready == null
-                              ? updates.check
-                              : () => confirmUpdate(context, controller),
-                      child: Text(updates.ready == null
-                          ? '检查更新'
-                          : Platform.isWindows
-                              ? '重启更新'
-                              : '安装更新'))
-                ])
+                Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(updates.message,
+                          style: Theme.of(context).textTheme.bodySmall),
+                      TextButton(
+                          onPressed: updates.busy || updates.current.isEmpty
+                              ? null
+                              : updates.ready == null
+                                  ? updates.check
+                                  : () => confirmUpdate(context, controller),
+                          child: Text(updates.ready == null
+                              ? tr('检查更新', 'Check for updates')
+                              : Platform.isWindows
+                                  ? tr('重启更新', 'Restart & update')
+                                  : tr('安装更新', 'Install update')))
+                    ])
             ]));
   }
 }
