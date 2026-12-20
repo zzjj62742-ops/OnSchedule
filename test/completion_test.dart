@@ -1,3 +1,4 @@
+import 'package:tickflow/language.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tickflow/models/attachment_item.dart';
@@ -109,6 +110,28 @@ void main() {
     ctrl.selectSmartFilter(SmartFilter.all);
     expect(ctrl.visibleTasks.length, 5);
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('English sidebar and calendar fit the desktop', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await language.select('en');
+    addTearDown(() => language.select('zh'));
+    final ctrl = AppController(database: _MemoryDb());
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1240, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.runAsync(ctrl.initialize);
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
+    await tester.pumpAndSettle();
+    expect(ctrl.currentSectionTitle, 'Today');
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Week'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Next week'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    ctrl.dispose();
   });
 
   testWidgets('phone and desktop list, order, completion and undo',

@@ -183,21 +183,25 @@ class HomeSidebar extends StatelessWidget {
                 children: [
                   Icon(Icons.check_circle, color: cs.primary, size: 26),
                   const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(tr('如期清单', 'OnSchedule'),
-                          style: TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold)),
-                      Text(tr('OnSchedule','如期清单'),
-                          style: TextStyle(
-                              fontSize: 12,
-                              letterSpacing: 0.5,
-                              color: cs.onSurfaceVariant)),
-                    ],
-                  ),
+                  Expanded(
+                      child: FittedBox(
+                          alignment: Alignment.centerLeft,
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(tr('如期清单', 'OnSchedule'),
+                                  style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold)),
+                              Text(tr('OnSchedule', '如期清单'),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      letterSpacing: 0.5,
+                                      color: cs.onSurfaceVariant)),
+                            ],
+                          ))),
                   if (!inDrawer) ...[
-                    const Spacer(),
                     IconButton(
                       tooltip: tr('收起侧边栏', 'Hide sidebar'),
                       visualDensity: VisualDensity.compact,
