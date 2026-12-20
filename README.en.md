@@ -1,4 +1,4 @@
-[简体中文](README.md) · **English** · [Website](https://zzjj62742-ops.github.io/OnSchedule/?lang=en) · [Support](https://zzjj62742-ops.github.io/OnSchedule/?lang=en#support)
+[简体中文](README.md) · **English** · [Website](https://zzjj62742-ops.github.io/OnSchedule/?lang=en) · [Support](https://zzjj62742-ops.github.io/OnSchedule/?lang=en#support) · [Sponsor on Afdian](https://ifdian.net/a/onschedule)
 
 <div align="center">
   <img src="assets/app_icon.png" alt="OnSchedule" width="84" />

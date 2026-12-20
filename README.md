@@ -1,4 +1,4 @@
-**简体中文** · [English](README.en.md) · [官网](https://zzjj62742-ops.github.io/OnSchedule/?lang=zh) · [支持项目](https://zzjj62742-ops.github.io/OnSchedule/?lang=zh#support)
+**简体中文** · [English](README.en.md) · [官网](https://zzjj62742-ops.github.io/OnSchedule/?lang=zh) · [支持项目](https://zzjj62742-ops.github.io/OnSchedule/?lang=zh#support) · [爱发电赞助](https://ifdian.net/a/onschedule)
 
 <div align="center">
   <img src="assets/app_icon.png" alt="如期清单 OnSchedule" width="84" />

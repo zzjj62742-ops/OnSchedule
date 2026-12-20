@@ -37,7 +37,7 @@ render()
 fetch('support.json').then(r=>r.json()).then(links=>{
  for(const [label,href] of Object.entries(links)){
  if(!href||!href.startsWith('https://'))continue
- const a=document.createElement('a');a.href=href;a.className='cta';a.textContent=label+' ↗';$('pay').append(a)
+ const a=document.createElement('a');a.href=href;a.className='cta';if(label==='爱发电'){a.dataset.zh='爱发电赞助 ↗';a.dataset.en='Sponsor on Afdian ↗';a.textContent=en?a.dataset.en:a.dataset.zh}else a.textContent=label+' ↗';$('pay').append(a)
  }
 }).catch(()=>{})
 fetch('https://api.github.com/repos/zzjj62742-ops/OnSchedule/releases/latest').then(r=>r.json()).then(r=>{
