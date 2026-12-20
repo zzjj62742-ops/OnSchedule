@@ -53,15 +53,23 @@ class _CalendarViewState extends State<CalendarView> {
       });
   }
 
-  void _prevMonth() {
-    setState(() {
-      _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month - 1, 1);
-    });
-  }
+  bool _weekly = false;
 
-  void _nextMonth() {
+  DateTime get _monday =>
+      DateUtils.addDaysToDate(_selectedDay, 1 - _selectedDay.weekday);
+  DateTime _cellDate(int day) => _weekly
+      ? DateUtils.addDaysToDate(_monday, day - 1)
+      : DateTime(_focusedMonth.year, _focusedMonth.month, day);
+
+  void _move(int direction) {
     setState(() {
-      _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month + 1, 1);
+      if (_weekly) {
+        _selectedDay = DateUtils.addDaysToDate(_selectedDay, direction * 7);
+      } else {
+        _selectedDay =
+            DateTime(_focusedMonth.year, _focusedMonth.month + direction, 1);
+      }
+      _focusedMonth = DateTime(_selectedDay.year, _selectedDay.month);
     });
   }
 
@@ -139,7 +147,8 @@ class _CalendarViewState extends State<CalendarView> {
 
   Future<void> _openDayPopup(DateTime date) async {
     final ctrl = widget.controller;
-    final label = '${DateFormat('yyyy年M月d日').format(date)} · ${_weekdayLabel(date)}';
+    final label =
+        '${DateFormat('yyyy年M月d日').format(date)} · ${_weekdayLabel(date)}';
 
     await showDialog<void>(
       context: context,
@@ -163,7 +172,8 @@ class _CalendarViewState extends State<CalendarView> {
                       padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
                       child: Row(
                         children: [
-                          Icon(Icons.event_outlined, size: 20, color: cs.primary),
+                          Icon(Icons.event_outlined,
+                              size: 20, color: cs.primary),
                           const SizedBox(width: 8),
                           Text(
                             label,
@@ -295,13 +305,7 @@ class _CalendarViewState extends State<CalendarView> {
                     final cellIndex = weekIdx * 7 + colIdx;
                     final dayNum = cellIndex - leadingEmpty + 1;
                     final inMonth = dayNum >= 1 && dayNum <= daysInMonth;
-                    final date = inMonth
-                        ? DateTime(
-                            _focusedMonth.year,
-                            _focusedMonth.month,
-                            dayNum,
-                          )
-                        : null;
+                    final date = inMonth ? _cellDate(dayNum) : null;
                     final isToday = date != null && _isSameDay(date, today);
                     final isSelected =
                         date != null && _isSameDay(date, _selectedDay);
@@ -363,7 +367,7 @@ class _CalendarViewState extends State<CalendarView> {
                                                 : Colors.transparent,
                                           ),
                                           child: Text(
-                                            '$dayNum',
+                                            '${date.day}',
                                             style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: isToday
@@ -380,8 +384,7 @@ class _CalendarViewState extends State<CalendarView> {
                                     const SizedBox(height: 3),
                                     Expanded(
                                       child: ListView(
-                                        physics:
-                                            const ClampingScrollPhysics(),
+                                        physics: const ClampingScrollPhysics(),
                                         children: [
                                           ...dayTasks.take(4).map((t) {
                                             final c = _chipColor(t, cs);
@@ -467,9 +470,10 @@ class _CalendarViewState extends State<CalendarView> {
     final today = DateTime(now.year, now.month, now.day);
 
     final firstOfMonth = DateTime(_focusedMonth.year, _focusedMonth.month, 1);
-    final leadingEmpty = firstOfMonth.weekday - 1;
-    final daysInMonth =
-        DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0).day;
+    final leadingEmpty = _weekly ? 0 : firstOfMonth.weekday - 1;
+    final daysInMonth = _weekly
+        ? 7
+        : DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0).day;
     final numWeeks = (leadingEmpty + daysInMonth + 6) ~/ 7;
     final totalCells = numWeeks * 7;
 
@@ -479,26 +483,42 @@ class _CalendarViewState extends State<CalendarView> {
 
     return Column(
       children: [
-        // Month navigation header
+        Center(
+            child: SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('月历视图')),
+            ButtonSegment(value: true, label: Text('周历视图')),
+          ],
+          selected: {_weekly},
+          onSelectionChanged: (values) =>
+              setState(() => _weekly = values.single),
+        )),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
           child: Row(
             children: [
               IconButton(
-                tooltip: '上个月',
+                tooltip: _weekly ? '上一周' : '上个月',
                 icon: const Icon(Icons.chevron_left),
-                onPressed: _prevMonth,
+                onPressed: () => _move(-1),
               ),
-              Text(
-                DateFormat('yyyy年 M月').format(_focusedMonth),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
+              Flexible(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _weekly
+                            ? '${DateFormat("yyyy/M/d").format(_monday)} – ${DateFormat("M/d").format(_cellDate(7))}'
+                            : DateFormat('yyyy年 M月').format(_focusedMonth),
+                        style:
+                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      ))),
               IconButton(
-                tooltip: '下个月',
+                tooltip: _weekly ? '下一周' : '下个月',
                 icon: const Icon(Icons.chevron_right),
-                onPressed: _nextMonth,
+                onPressed: () => _move(1),
               ),
               const SizedBox(width: 8),
               FilledButton.tonal(
@@ -579,11 +599,7 @@ class _CalendarViewState extends State<CalendarView> {
                       ),
                     );
                   }
-                  final date = DateTime(
-                    _focusedMonth.year,
-                    _focusedMonth.month,
-                    dayNum,
-                  );
+                  final date = _cellDate(dayNum);
                   final isSelected = _isSameDay(date, _selectedDay);
                   final isToday = _isSameDay(date, today);
                   final dayTasks = _tasksForDay(date);
@@ -611,7 +627,7 @@ class _CalendarViewState extends State<CalendarView> {
                               color: isToday ? cs.primary : Colors.transparent,
                             ),
                             child: Text(
-                              '$dayNum',
+                              '${date.day}',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: isToday || isSelected

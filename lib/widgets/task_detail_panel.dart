@@ -102,7 +102,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
         ? TimeOfDay.fromDateTime(localCurrent)
         : (forReminder
             ? const TimeOfDay(hour: 8, minute: 0)
-            : const TimeOfDay(hour: 22, minute: 0));
+            : const TimeOfDay(hour: 18, minute: 0));
     final time = await showTimePicker(
       context: context,
       initialTime: defaultTime,

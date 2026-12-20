@@ -102,7 +102,7 @@ void main() {
         dueDate: tomorrow.subtract(const Duration(milliseconds: 1)));
     await ctrl.createTask(title: 'future', dueDate: tomorrow);
     await ctrl.createTask(title: 'undated');
-    ctrl.selectSmartFilter(SmartFilter.today);
+    expect(ctrl.activeSmartFilter, SmartFilter.today);
     expect(ctrl.visibleTasks.map((t) => t.title),
         unorderedEquals(['start', 'last']));
     expect(ctrl.countForSmartFilter(SmartFilter.today), 2);
@@ -121,6 +121,7 @@ void main() {
     addTearDown(() => tester.view.resetDevicePixelRatio());
     tester.view.physicalSize = const Size(360, 720);
     await tester.runAsync(ctrl.initialize);
+    ctrl.selectSmartFilter(SmartFilter.all);
     await ctrl.createTask(title: 'first', priority: TaskPriority.high);
     await ctrl.createTask(title: 'second', dueDate: DateTime(2035));
     expect(ctrl.visibleTasks.first.title, 'first');
@@ -160,11 +161,19 @@ void main() {
         lessThan(tester.getCenter(find.byTooltip('批量编辑')).dx));
     expect(find.text('智能清单'), findsNothing);
     expect(find.text('今日任务'), findsOneWidget);
-    expect(find.text('月历'), findsOneWidget);
-    await tester.tap(find.text('月历'));
+    expect(find.text('视图'), findsOneWidget);
+    await tester.tap(find.text('视图'));
     await tester.pumpAndSettle();
-    expect(ctrl.currentSectionTitle, '月历');
+    expect(ctrl.currentSectionTitle, '视图');
     expect(ctrl.activeSmartFilter, SmartFilter.calendar);
+    await tester.tap(find.text('周历视图'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('下一周'), findsOneWidget);
+    await tester.tap(find.byTooltip('下一周'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('月历视图'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('下个月'), findsOneWidget);
     expect(find.text('我的清单'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
@@ -172,6 +181,7 @@ void main() {
   testWidgets('smart sort prioritizes urgent work and respects pins',
       (tester) async {
     final ctrl = AppController(database: _MemoryDb());
+    ctrl.selectSmartFilter(SmartFilter.all);
     final now = DateTime.now();
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
     void add(String id, {DateTime? due, bool high = false}) {
@@ -227,6 +237,7 @@ void main() {
     final db = _MemoryDb();
     var dings = 0;
     final ctrl = AppController(database: db, onCompleted: () => dings++);
+    ctrl.selectSmartFilter(SmartFilter.all);
     addTearDown(ctrl.dispose);
     final now = DateTime.now().toUtc();
     final task = TaskItem(

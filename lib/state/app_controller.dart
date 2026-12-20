@@ -85,7 +85,7 @@ class AppController extends ChangeNotifier {
   List<SubtaskItem> _subtasks = [];
   List<AttachmentItem> _attachments = [];
 
-  SmartFilter? _activeSmartFilter = SmartFilter.all;
+  SmartFilter? _activeSmartFilter = SmartFilter.today;
   String? _activeListId;
   String? _selectedTaskId;
   String _searchQuery = '';
@@ -151,7 +151,7 @@ class AppController extends ChangeNotifier {
         case SmartFilter.focus:
           return '番茄钟';
         case SmartFilter.calendar:
-          return '月历';
+          return '视图';
         case SmartFilter.completed:
           return '已完成';
         case SmartFilter.trash:

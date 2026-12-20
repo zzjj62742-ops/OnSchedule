@@ -267,7 +267,7 @@ class HomeSidebar extends StatelessWidget {
                       iconColor: ctrl.activeSmartFilter == SmartFilter.calendar
                           ? cs.primary
                           : cs.onSurface.withAlpha(150),
-                      label: '月历',
+                      label: '视图',
                       count: 0,
                       selected: ctrl.activeSmartFilter == SmartFilter.calendar,
                       onTap: () => ctrl.selectSmartFilter(SmartFilter.calendar),
