@@ -1,5 +1,16 @@
 # 更新日志 (Changelog)
 
+## [v3.6.4]
+
+- 侧栏左下角恢复「设置」，发现新版时显示版本号。「支持如期清单」可从设置中打开。
+- 移除「测试连接」和「保存并立即同步」。修改 WebDAV 配置后点「保存」，回到首页点击右上角的同步时间手动同步。
+- GitHub 接口限流时改用官方发布页检查更新，下载后仍会核对大小和 SHA-256。
+- Android 从 v3.6.0 或更早版本升级会独立安装，请先备份或同步，确认数据完整后再卸载旧应用。
+- Settings returns to the sidebar footer with a new version indicator. Support remains in Settings.
+- Save WebDAV changes in Settings and tap the sync time on the home screen to sync manually.
+- Update checks fall back to the official release page when the GitHub API is rate limited. Size and SHA-256 checks remain in place.
+- Android installs separately from v3.6.0 and earlier. Back up or sync first.
+
 ## [v3.6.3]
 
 - 「添加新清单」移到「我的清单」标题下方，右上角的编辑按钮与任务数量对齐。
