@@ -30,3 +30,10 @@ $src = $src.Replace('if (message == WM_DESTROY) {', '
 Set-Content $cpp $src -Encoding utf8
 if (Test-Path pubspec_overrides.yaml) { throw 'Existing overrides found' }
 Set-Content pubspec_overrides.yaml "dependency_overrides:\n  tray_manager:\n    path: $dir".Replace('\n',[Environment]::NewLine)
+
+# Include the shell drag source in the generated runner.
+$runner = 'windows/runner/flutter_window.cpp'
+if ((Test-Path $runner) -and !(Select-String -Path $runner -SimpleMatch 'tool/file_drag.cpp' -Quiet)) {
+  Add-Content -Path $runner -Value '
+#include "../../tool/file_drag.cpp"'
+}

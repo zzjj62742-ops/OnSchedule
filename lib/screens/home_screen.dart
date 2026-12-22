@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:tickflow/language.dart';
 import 'dart:io';
 import '../services/update_service.dart';
@@ -629,7 +630,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: TextField(
                       controller: _quickAddCtrl,
                       decoration: InputDecoration(
-                        hintText: tr('添加任务，如明天下午3点开组会', 'Add a task'),
+                        hintText: tr('添加任务', 'Add a task'),
                         isDense: true,
                         filled: true,
                         fillColor: cs.surfaceContainerHighest.withAlpha(65),
@@ -830,50 +831,120 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   actions: focus
                       ? null
                       : [
-                          if (ctrl.activeSmartFilter == SmartFilter.completed &&
-                              ctrl.visibleTasks.isNotEmpty)
-                            TextButton.icon(
-                              onPressed: () async {
-                                final n = await ctrl.clearCompletedTasks();
-                                if (context.mounted && n > 0) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                        content: Text(tr('已将 $n 条已完成任务移入垃圾桶',
-                                            'Moved $n completed tasks to Trash'))),
-                                  );
-                                }
-                              },
-                              icon: const Icon(
-                                Icons.delete_sweep,
-                                size: 18,
-                                color: Colors.redAccent,
-                              ),
-                              label: Text(
-                                tr('一键清空', 'Clear all'),
-                                style: TextStyle(color: Colors.redAccent),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: tr('搜索任务', 'Search tasks'),
-                            icon: const Icon(Icons.search),
-                            onPressed: () =>
-                                setState(() => _showSearch = !_showSearch),
-                          ),
-                          if (ctrl.activeSmartFilter != SmartFilter.calendar ||
-                              ctrl.searchQuery.trim().isNotEmpty)
-                            _sortButton(),
-                          IconButton(
-                            tooltip: _isMultiSelectMode
-                                ? tr('完成编辑', 'Done')
-                                : tr('批量编辑', 'Edit tasks'),
-                            onPressed: _toggleMultiSelectMode,
-                            icon: Icon(
-                              _isMultiSelectMode
-                                  ? Icons.check
-                                  : Icons.edit_outlined,
-                              size: 20,
-                            ),
-                          ),
+                          ListenableBuilder(
+                              listenable: ctrl.syncChanges,
+                              builder: (_, child) {
+                                final last =
+                                    ctrl.webDavConfig.lastSyncAt?.toLocal();
+                                return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                          ctrl.lastSyncFailed
+                                              ? Icons.sync_problem
+                                              : Icons.sync,
+                                          size: 16),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                          ctrl.isSyncing
+                                              ? tr('同步中', 'Syncing')
+                                              : last == null
+                                                  ? tr('未同步', 'Never synced')
+                                                  : DateFormat(
+                                                          DateUtils.isSameDay(
+                                                                  last,
+                                                                  DateTime
+                                                                      .now())
+                                                              ? 'HH:mm'
+                                                              : 'M/d HH:mm')
+                                                      .format(last),
+                                          style: const TextStyle(fontSize: 11)),
+                                      PopupMenuButton<String>(
+                                          tooltip: tr('更多操作', 'More actions'),
+                                          onSelected: (action) async {
+                                            if (action == 'search') {
+                                              setState(() =>
+                                                  _showSearch = !_showSearch);
+                                            }
+                                            if (action == 'edit') {
+                                              _toggleMultiSelectMode();
+                                            }
+                                            if (action == 'settings') {
+                                              await _openSyncSettings();
+                                            }
+                                            if (action == 'clear') {
+                                              await ctrl.clearCompletedTasks();
+                                            }
+                                            if (action == 'sort' &&
+                                                context.mounted) {
+                                              final sort =
+                                                  await showModalBottomSheet<
+                                                          TaskSort>(
+                                                      context: context,
+                                                      builder: (ctx) =>
+                                                          SafeArea(
+                                                              child: Column(
+                                                                  mainAxisSize:
+                                                                      MainAxisSize
+                                                                          .min,
+                                                                  children: [
+                                                                for (final mode
+                                                                    in TaskSort
+                                                                        .values)
+                                                                  ListTile(
+                                                                      title: Text(mode
+                                                                          .label),
+                                                                      selected:
+                                                                          ctrl.taskSort ==
+                                                                              mode,
+                                                                      onTap: () =>
+                                                                          Navigator.pop(
+                                                                              ctx,
+                                                                              mode))
+                                                              ])));
+                                              if (sort != null && mounted) {
+                                                ctrl.setTaskSort(sort);
+                                              }
+                                            }
+                                          },
+                                          itemBuilder: (_) => [
+                                                PopupMenuItem(
+                                                    value: 'search',
+                                                    child: Text(
+                                                        tr('搜索', 'Search'))),
+                                                if (ctrl.activeSmartFilter !=
+                                                        SmartFilter.calendar ||
+                                                    ctrl.searchQuery
+                                                        .trim()
+                                                        .isNotEmpty) ...[
+                                                  PopupMenuItem(
+                                                      value: 'edit',
+                                                      child: Text(
+                                                          _isMultiSelectMode
+                                                              ? tr('完成编辑',
+                                                                  'Done')
+                                                              : tr('编辑',
+                                                                  'Edit'))),
+                                                  PopupMenuItem(
+                                                      value: 'sort',
+                                                      child: Text(
+                                                          tr('排序', 'Sort'))),
+                                                ],
+                                                PopupMenuItem(
+                                                    value: 'settings',
+                                                    child: Text(
+                                                        tr('设置', 'Settings'))),
+                                                if (ctrl.activeSmartFilter ==
+                                                        SmartFilter.completed &&
+                                                    ctrl.visibleTasks
+                                                        .isNotEmpty)
+                                                  PopupMenuItem(
+                                                      value: 'clear',
+                                                      child: Text(tr('一键清空',
+                                                          'Clear all'))),
+                                              ]),
+                                    ]);
+                              }),
                         ],
                 ),
           body: _withMobileNotice(isWide
@@ -921,15 +992,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : focus
                   ? page
                   : _buildTaskListPane(isWide: false)),
-          floatingActionButton: isWide || focus
-              ? null
-              : FloatingActionButton(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => AddTaskDialog(controller: ctrl),
-                  ),
-                  child: const Icon(Icons.add),
-                ),
         );
 
         final scaffold = Stack(children: [

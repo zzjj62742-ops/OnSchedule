@@ -1,3 +1,4 @@
+import '../services/file_drag.dart';
 import 'package:tickflow/language.dart';
 import 'dart:async';
 import 'dart:io';
@@ -991,6 +992,9 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
           children: [
             GestureDetector(
               onTap: widget.onTap,
+              onPanStart: Platform.isWindows && widget.file != null
+                  ? (_) => dragFile(widget.file!.absolute.path)
+                  : null,
               onSecondaryTapUp: widget.onCopy == null
                   ? null
                   : (e) => attachmentMenu(

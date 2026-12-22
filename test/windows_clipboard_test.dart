@@ -13,6 +13,7 @@ void main() {
         await WindowsClipboard.copy(File('assets/app_icon.png').absolute.path,
             image: true),
         isTrue);
+    expect(IsClipboardFormatAvailable(CLIPBOARD_FORMAT.CF_HDROP), isNot(0));
     expect(await WindowsClipboard.pastePng(path), isTrue);
     expect((await File(path).readAsBytes()).take(8),
         [137, 80, 78, 71, 13, 10, 26, 10]);

@@ -233,6 +233,90 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                 border: const OutlineInputBorder(),
               ),
             ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [
+                Text(
+                  tr('附件（${_pendingAttachments.length}）',
+                      'Attachments (${_pendingAttachments.length})'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                IconButton(
+                    tooltip: tr('添加图片或文件', 'Add files'),
+                    onPressed: _pickFiles,
+                    icon: const Icon(Icons.add_rounded)),
+              ],
+            ),
+            if (_pendingAttachments.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _isDragging ? cs.primary : cs.outlineVariant,
+                    width: _isDragging ? 2 : 1,
+                  ),
+                  color: _isDragging ? cs.primary.withAlpha(20) : null,
+                ),
+                child: Text(
+                  Platform.isWindows
+                      ? tr('可将图片或文件拖到这里', 'Drop files here')
+                      : tr('点 + 添加图片或文件', 'Tap + to add files'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.onSurface.withAlpha(140),
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: List.generate(_pendingAttachments.length, (i) {
+                  final att = _pendingAttachments[i];
+                  return InputChip(
+                    avatar: att.isImage
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: Image.file(
+                              File(att.path),
+                              width: 22,
+                              height: 22,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const Icon(Icons.image, size: 16),
+                            ),
+                          )
+                        : const Icon(Icons.insert_drive_file_outlined,
+                            size: 16),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 160),
+                      child: Text(
+                        att.displayName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    onDeleted: () => setState(() {
+                      final removed = _pendingAttachments.removeAt(i);
+                      if (removed.isTempFile) {
+                        try {
+                          File(removed.path).deleteSync();
+                        } catch (_) {}
+                      }
+                    }),
+                  );
+                }),
+              ),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -331,92 +415,6 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
               },
             ),
             const SizedBox(height: 12),
-
-            // Direct Attachments section inside Create Task Dialog!
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              children: [
-                Text(
-                  tr('附件（${_pendingAttachments.length}）',
-                      'Attachments (${_pendingAttachments.length})'),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                IconButton(
-                    tooltip: tr('添加图片或文件', 'Add files'),
-                    onPressed: _pickFiles,
-                    icon: const Icon(Icons.add_rounded)),
-              ],
-            ),
-            if (_pendingAttachments.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: _isDragging ? cs.primary : cs.outlineVariant,
-                    width: _isDragging ? 2 : 1,
-                  ),
-                  color: _isDragging ? cs.primary.withAlpha(20) : null,
-                ),
-                child: Text(
-                  Platform.isWindows
-                      ? tr('可将图片或文件拖到这里', 'Drop files here')
-                      : tr('点 + 添加图片或文件', 'Tap + to add files'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.onSurface.withAlpha(140),
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              )
-            else
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: List.generate(_pendingAttachments.length, (i) {
-                  final att = _pendingAttachments[i];
-                  return InputChip(
-                    avatar: att.isImage
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: Image.file(
-                              File(att.path),
-                              width: 22,
-                              height: 22,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const Icon(Icons.image, size: 16),
-                            ),
-                          )
-                        : const Icon(Icons.insert_drive_file_outlined,
-                            size: 16),
-                    label: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 160),
-                      child: Text(
-                        att.displayName,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    onDeleted: () => setState(() {
-                      final removed = _pendingAttachments.removeAt(i);
-                      if (removed.isTempFile) {
-                        try {
-                          File(removed.path).deleteSync();
-                        } catch (_) {}
-                      }
-                    }),
-                  );
-                }),
-              ),
           ],
         ),
       ),

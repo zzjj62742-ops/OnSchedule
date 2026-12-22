@@ -70,7 +70,10 @@ class TaskTile extends StatelessWidget {
       child: Material(
         color: isHighlighted
             ? Color.alphaBlend(cs.primary.withAlpha(22), cs.surface)
-            : cs.surfaceContainerLowest,
+            : task.isOverdue
+                ? Color.alphaBlend(
+                    cs.error.withAlpha(18), cs.surfaceContainerLowest)
+                : cs.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(

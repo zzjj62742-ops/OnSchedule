@@ -10,7 +10,12 @@ import 'package:win32/win32.dart';
 class WindowsClipboard {
   static Future<bool> pastePng(String path) => _run(() => _paste(path));
   static Future<bool> copy(String path, {required bool image}) =>
-      _run(() => image ? _copyBitmap(path) : _copyFile(path));
+      _run(() => _clipboard(() {
+            if (EmptyClipboard() == 0) return false;
+            final file = _copyFile(path);
+            final bitmap = image && _copyBitmap(path);
+            return file || bitmap;
+          }, writing: true));
 
   static Future<bool> _run(bool Function() operation) async {
     if (!Platform.isWindows) return false;
@@ -119,9 +124,7 @@ bool _paste(String path) {
   });
 }
 
-bool _publish(int format, int handle) => _clipboard(
-    () => EmptyClipboard() != 0 && SetClipboardData(format, handle) != 0,
-    writing: true);
+bool _publish(int format, int handle) => SetClipboardData(format, handle) != 0;
 
 bool _copyBitmap(String path) => _withImage((arena, image) {
       if (_load(path.toNativeUtf16(allocator: arena), image) != 0) return false;

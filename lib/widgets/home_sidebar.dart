@@ -8,7 +8,7 @@ import '../models/task_list.dart';
 import 'focus_timer.dart';
 import 'list_editor.dart';
 
-class HomeSidebar extends StatelessWidget {
+class HomeSidebar extends StatefulWidget {
   final AppController ctrl;
   final FocusClock clock;
   final bool inDrawer;
@@ -23,6 +23,99 @@ class HomeSidebar extends StatelessWidget {
       required this.clearSearch,
       required this.onSettings,
       required this.onSync});
+
+  @override
+  State<HomeSidebar> createState() => _HomeSidebarState();
+}
+
+class _HomeSidebarState extends State<HomeSidebar> {
+  bool editing = false;
+  final names = <String, String>{};
+  Future<void> toggleEditing() async {
+    final controller = ctrl;
+    if (editing) {
+      for (final list in controller.lists.toList()) {
+        final name = names[list.id]?.trim();
+        if (name != null && name.isNotEmpty && name != list.name) {
+          await controller.updateList(list, name, list.colorValue);
+        }
+      }
+    }
+    if (mounted) {
+      setState(() {
+        editing = !editing;
+        names.clear();
+        selectedIds.clear();
+      });
+    }
+  }
+
+  final selectedIds = <String>{};
+  AppController get ctrl => widget.ctrl;
+  FocusClock get clock => widget.clock;
+  bool get inDrawer => widget.inDrawer;
+  VoidCallback get onNavigate => widget.onNavigate;
+  VoidCallback get onCollapse => widget.onCollapse;
+  VoidCallback get clearSearch => widget.clearSearch;
+  VoidCallback get onSettings => widget.onSettings;
+  VoidCallback get onSync => widget.onSync;
+
+  Future<void> removeSelected() async {
+    final targets =
+        ctrl.lists.where((l) => selectedIds.contains(l.id)).toList();
+    if (targets.isEmpty) return;
+    String? destination = TaskList.inboxId;
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, refresh) => AlertDialog(
+                  title: Text(tr('删除清单', 'Delete lists')),
+                  content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(targets.map((l) => l.name).join('、')),
+                    DropdownButton<String>(
+                      isExpanded: true,
+                      value: destination ?? '',
+                      items: [
+                        for (final l in ctrl.lists
+                            .where((l) => !selectedIds.contains(l.id)))
+                          DropdownMenuItem(
+                              value: l.id,
+                              child: Text(
+                                  '${tr('迁移到', 'Move to')} ${l.displayName}',
+                                  overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(
+                            value: '',
+                            child:
+                                Text(tr('任务一并移入垃圾桶', 'Move tasks to Trash'))),
+                      ],
+                      onChanged: (id) =>
+                          refresh(() => destination = id == '' ? null : id),
+                    ),
+                  ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(tr('取消', 'Cancel'))),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(tr('确认删除', 'Delete'))),
+                  ],
+                )));
+    if (confirmed != true || !mounted) return;
+    final controller = ctrl;
+    for (final list in targets) {
+      await controller.deleteList(list.id,
+          destination: destination ?? TaskList.inboxId,
+          trash: destination == null);
+    }
+    if (mounted) {
+      setState(() {
+        selectedIds.clear();
+        editing = false;
+      });
+    }
+  }
 
   String _formatLastSyncTime(DateTime? lastSyncAt) {
     if (lastSyncAt == null) return tr('尚未同步', 'Never synced');
@@ -99,7 +192,7 @@ class HomeSidebar extends StatelessWidget {
         child: count > 0
             ? Text(
                 '$count',
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
                   color: selected ? cs.primary : cs.onSurface.withAlpha(140),
@@ -342,6 +435,34 @@ class HomeSidebar extends StatelessWidget {
                               itemBuilder: (_, idx) {
                                 final list = customLists[idx];
                                 final count = ctrl.countForList(list.id);
+                                if (editing) {
+                                  return Row(key: ValueKey(list.id), children: [
+                                    Expanded(
+                                        child: TextFormField(
+                                      initialValue: list.name,
+                                      decoration: const InputDecoration(
+                                          isDense: true,
+                                          border: OutlineInputBorder()),
+                                      onChanged: (name) =>
+                                          names[list.id] = name,
+                                      onFieldSubmitted: (name) {
+                                        if (name.trim().isNotEmpty) {
+                                          ctrl.updateList(list, name.trim(),
+                                              list.colorValue);
+                                        }
+                                      },
+                                    )),
+                                    Checkbox(
+                                        value: selectedIds.contains(list.id),
+                                        onChanged: (checked) => setState(() {
+                                              if (checked == true) {
+                                                selectedIds.add(list.id);
+                                              } else {
+                                                selectedIds.remove(list.id);
+                                              }
+                                            })),
+                                  ]);
+                                }
                                 return ReorderableDragStartListener(
                                   key: ValueKey(list.id),
                                   index: idx,
@@ -360,42 +481,32 @@ class HomeSidebar extends StatelessWidget {
                         ),
                       ],
                       action: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (editing && selectedIds.isNotEmpty)
+                          SizedBox(
+                              width: 32,
+                              child: IconButton(
+                                  onPressed: removeSelected,
+                                  icon: const Icon(Icons.delete_outline,
+                                      size: 18))),
+                        if (editableLists.isNotEmpty)
+                          SizedBox(
+                              width: 36,
+                              child: IconButton(
+                                  tooltip: tr('编辑清单', 'Edit lists'),
+                                  icon: Icon(
+                                      editing
+                                          ? Icons.check
+                                          : Icons.edit_outlined,
+                                      size: 18),
+                                  onPressed: toggleEditing)),
                         SizedBox(
                             width: 40,
                             child: IconButton(
-                              tooltip: tr('新建清单', 'New list'),
-                              icon: Icon(Icons.add_circle_outline,
-                                  size: 19, color: cs.primary),
-                              onPressed: () => showListEditor(context, ctrl),
-                            )),
-                        if (editableLists.isNotEmpty)
-                          SizedBox(
-                              width: 40,
-                              child: PopupMenuButton<TaskList>(
-                                  tooltip: tr('编辑清单', 'Edit list'),
-                                  position: PopupMenuPosition.under,
-                                  icon: Icon(Icons.edit_outlined,
-                                      size: 18, color: cs.onSurfaceVariant),
-                                  onSelected: (list) => showListEditor(
-                                      context, ctrl,
-                                      editing: list),
-                                  itemBuilder: (_) => [
-                                        for (final list in editableLists)
-                                          PopupMenuItem(
-                                              value: list,
-                                              child: Row(children: [
-                                                Icon(Icons.folder_rounded,
-                                                    size: 20,
-                                                    color: list.color),
-                                                const SizedBox(width: 10),
-                                                Flexible(
-                                                    child: Text(
-                                                        list.displayName,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis))
-                                              ]))
-                                      ])),
+                                tooltip: tr('新建清单', 'New list'),
+                                icon: Icon(Icons.add_circle_outline,
+                                    size: 19, color: cs.primary),
+                                onPressed: () =>
+                                    showListEditor(context, ctrl))),
                       ])),
                 ],
               ),

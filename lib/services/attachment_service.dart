@@ -234,10 +234,6 @@ class AttachmentService {
     final srcFile = await getLocalFile(item.remoteName);
     if (!await srcFile.exists()) return false;
 
-    if (item.isImage &&
-        await WindowsClipboard.copy(srcFile.path, image: true)) {
-      return true;
-    }
     try {
       unawaited(cleanupClipboardTempFiles());
       // Copy via a temp file with the original readable file name so pasting into WeChat/Explorer keeps the original name!
@@ -249,7 +245,7 @@ class AttachmentService {
       final safeName = item.fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       final namedCopy = File(p.join(tempDir.path, safeName));
       await srcFile.copy(namedCopy.path);
-      return await WindowsClipboard.copy(namedCopy.path, image: false);
+      return await WindowsClipboard.copy(namedCopy.path, image: item.isImage);
     } on FileSystemException {
       return false;
     }

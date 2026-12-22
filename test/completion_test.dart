@@ -56,7 +56,8 @@ class _ListDb extends _MemoryDb {
 }
 
 void main() {
-  testWidgets('one header edit action opens the chosen list', (tester) async {
+  testWidgets('inline rename and selected list deletion default to Inbox',
+      (tester) async {
     SharedPreferences.setMockInitialValues({});
     final ctrl = AppController(database: _ListDb());
     addTearDown(tester.view.resetPhysicalSize);
@@ -70,24 +71,27 @@ void main() {
     expect(tester.getCenter(find.byTooltip('编辑清单')).dy,
         tester.getCenter(find.byTooltip('新建清单')).dy);
     expect(tester.getCenter(find.byTooltip('新建清单')).dx,
-        lessThan(tester.getCenter(find.byTooltip('编辑清单')).dx));
+        greaterThan(tester.getCenter(find.byTooltip('编辑清单')).dx));
     await tester.tap(find.byTooltip('编辑清单'));
     await tester.pumpAndSettle();
     expect(find.text('inbox'), findsOneWidget);
-    await tester.tap(find.text('学习').last);
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    await tester.tap(find.byType(Checkbox).last);
     await tester.pumpAndSettle();
-    expect(find.text('编辑清单'), findsOneWidget);
-    expect(
-        tester.widget<TextFormField>(find.byType(TextFormField)).initialValue,
-        '学习');
+    await tester.tap(find.byIcon(Icons.delete_outline).last);
+    await tester.pumpAndSettle();
+    expect(find.text('迁移到 inbox'), findsOneWidget);
     await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('编辑清单'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
   });
 
-  testWidgets('today is the local calendar day only', (tester) async {
+  testWidgets('today includes overdue tasks through local midnight',
+      (tester) async {
     SharedPreferences.setMockInitialValues({});
     final ctrl = AppController(database: _MemoryDb());
     addTearDown(ctrl.dispose);
@@ -105,8 +109,8 @@ void main() {
     await ctrl.createTask(title: 'undated');
     expect(ctrl.activeSmartFilter, SmartFilter.today);
     expect(ctrl.visibleTasks.map((t) => t.title),
-        unorderedEquals(['start', 'last']));
-    expect(ctrl.countForSmartFilter(SmartFilter.today), 2);
+        unorderedEquals(['past', 'start', 'last']));
+    expect(ctrl.countForSmartFilter(SmartFilter.today), 3);
     ctrl.selectSmartFilter(SmartFilter.all);
     expect(ctrl.visibleTasks.length, 5);
     await tester.pump(const Duration(seconds: 1));
@@ -153,12 +157,12 @@ void main() {
     expect(find.text('复盘'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
-    expect(find.byTooltip('排序'), findsOneWidget);
-    expect(tester.getCenter(find.byTooltip('搜索任务')).dx,
-        lessThan(tester.getCenter(find.byTooltip('排序')).dx));
-    expect(tester.getCenter(find.byTooltip('排序')).dx,
-        lessThan(tester.getCenter(find.byTooltip('批量编辑')).dx));
-    await tester.tap(find.byTooltip('排序'));
+    expect(find.byType(FloatingActionButton), findsNothing);
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    await tester.tap(find.text('排序'));
     await tester.pumpAndSettle();
     expect(find.text('智能排序'), findsOneWidget);
     expect(find.text('按分类'), findsNothing);

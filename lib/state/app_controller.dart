@@ -252,7 +252,8 @@ class AppController extends ChangeNotifier {
         case SmartFilter.today:
           items = items.where((t) {
             if (_finished(t) || t.isTrashed || t.dueDate == null) return false;
-            return DateUtils.isSameDay(t.dueDate!.toLocal(), now);
+            return t.dueDate!
+                .isBefore(DateTime(now.year, now.month, now.day + 1));
           });
           break;
         case SmartFilter.next7Days:
@@ -478,16 +479,19 @@ class AppController extends ChangeNotifier {
     _scheduleAutoSync();
   }
 
-  Future<void> deleteList(String listId) async {
+  Future<void> deleteList(String listId,
+      {String destination = TaskList.inboxId, bool trash = false}) async {
     if (listId == TaskList.inboxId) return;
     final target = getListById(listId);
     if (target == null) return;
     final now = DateTime.now().toUtc();
 
-    // Move tasks in this list back to Inbox
+    if (destination == listId || !lists.any((l) => l.id == destination)) return;
     for (final t in _tasks.where((t) => t.listId == listId)) {
-      await _db
-          .upsertTask(t.copyWith(listId: TaskList.inboxId, updatedAt: now));
+      await _db.upsertTask(t.copyWith(
+          listId: destination,
+          isTrashed: trash || t.isTrashed,
+          updatedAt: now));
     }
     await _db.upsertList(target.copyWith(isDeleted: true, updatedAt: now));
     if (_activeListId == listId) {
