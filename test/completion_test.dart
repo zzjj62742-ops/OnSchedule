@@ -95,6 +95,27 @@ class _ListDb extends _MemoryDb {
 }
 
 void main() {
+  test('completed history survives trash cleanup without double counting',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'completedArchive': <String>['a', 'b']
+    });
+    final db = _ListDb();
+    final now = DateTime.now();
+    db.tasks['a'] = TaskItem(
+        id: 'a',
+        title: 'done',
+        listId: 'inbox',
+        createdAt: now,
+        updatedAt: now,
+        isCompleted: true);
+    final ctrl = AppController(database: db);
+    await ctrl.initialize();
+    expect(ctrl.completedCount, 2);
+    await ctrl.toggleTaskCompleted(ctrl.allTasks.single);
+    expect(ctrl.completedCount, 1);
+    ctrl.dispose();
+  });
   testWidgets('workday expands on phone, adds twice and opens commands',
       (tester) async {
     for (final suffix in ['', '_event']) {
@@ -124,6 +145,15 @@ void main() {
     await tester.tap(find.text('无日期'));
     await tester.pumpAndSettle();
     expect(find.text('未排期'), findsOneWidget);
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '手机记录');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(ctrl.allTasks.first.title, '手机记录');
+    tester.view.physicalSize = const Size(1220, 850);
+    await tester.pumpAndSettle();
     final field = find.byType(TextField).first;
     await tester.enterText(field, '明天9点 会议 !1 #工作');
     await tester.pumpAndSettle();
@@ -232,33 +262,20 @@ void main() {
     updates.notifyListeners();
     await tester.pumpAndSettle();
     expect(find.text('新版本 9.0.0'), findsNothing);
-    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.byTooltip('云同步'), findsOneWidget);
-    expect(find.byTooltip('编辑清单'), findsOneWidget);
-    final edit = tester.getCenter(find.byTooltip('编辑清单'));
-    final add = tester.getCenter(find.text('添加新清单'));
-    final inbox = find.widgetWithText(ListTile, 'inbox');
-    expect(edit.dy, lessThan(add.dy));
-    expect(add.dy, lessThan(tester.getCenter(inbox).dy));
-    final count = tester.widget<ListTile>(inbox).trailing!;
-    expect(edit.dx, closeTo(tester.getCenter(find.byWidget(count)).dx, 0.5));
-    await tester.tap(find.text('添加新清单'));
+    expect(find.text('默认清单'), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('新建清单')).dx,
+        tester.getCenter(find.byTooltip('设置').last).dx);
+    await tester.tap(find.byTooltip('新建清单'));
     await tester.pumpAndSettle();
-    expect(find.text('新建清单'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('编辑清单'));
+    await tester.longPress(find.text('学习'));
     await tester.pumpAndSettle();
-    expect(find.text('inbox'), findsOneWidget);
-    expect(find.byType(TextFormField), findsNWidgets(2));
-    await tester.tap(find.byType(Checkbox).last);
+    expect(find.text('重命名'), findsOneWidget);
+    await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.delete_outline).last);
-    await tester.pumpAndSettle();
-    expect(find.text('迁移到 inbox'), findsOneWidget);
     await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('编辑清单'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -305,7 +322,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctrl.currentSectionTitle, 'Today');
     await ctrl.createTask(title: 'Weekly review', dueDate: DateTime.now());
-    await tester.tap(find.text('Calendar'));
+    await tester.tap(find.byTooltip('Calendar'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Week'));
     await tester.pumpAndSettle();
@@ -340,11 +357,11 @@ void main() {
     expect(find.text('复盘'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
-    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
-    expect(find.text('设置'), findsNothing);
-    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('搜索'), findsNothing);
     expect(find.text('编辑'), findsOneWidget);
     await tester.tap(find.text('排序'));
     await tester.pumpAndSettle();
@@ -368,7 +385,7 @@ void main() {
     expect(find.byTooltip('更多操作'), findsOneWidget);
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
-    for (final label in ['搜索', '编辑', '排序', '设置']) {
+    for (final label in ['编辑', '排序']) {
       expect(find.text(label), findsOneWidget);
     }
     await tester.tap(find.text('排序'));
@@ -377,9 +394,9 @@ void main() {
     await tester.tap(find.text('截止时间'));
     await tester.pumpAndSettle();
     expect(find.text('智能清单'), findsNothing);
-    expect(find.text('今日任务'), findsOneWidget);
-    expect(find.text('视图'), findsOneWidget);
-    await tester.tap(find.text('视图'));
+    expect(find.text('今天'), findsOneWidget);
+    expect(find.byTooltip('视图'), findsOneWidget);
+    await tester.tap(find.byTooltip('视图'));
     await tester.pumpAndSettle();
     expect(ctrl.currentSectionTitle, '视图');
     expect(ctrl.activeSmartFilter, SmartFilter.calendar);
@@ -391,7 +408,9 @@ void main() {
     await tester.tap(find.text('月历视图'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('下个月'), findsOneWidget);
-    expect(find.text('我的清单'), findsOneWidget);
+    await tester.tap(find.byTooltip('任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('收集箱'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
   });

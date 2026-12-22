@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:intl/intl.dart';
+
 import 'package:onschedule/language.dart';
 import 'dart:io';
 import '../services/update_service.dart';
@@ -357,7 +357,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _triggerSync() async {
     if (!widget.controller.webDavConfig.isConfigured) {
-      await _openSyncSettings();
+      await openSyncSettings(context, widget.controller,
+          page: PrefPage.account);
       return;
     }
     final res =
@@ -388,20 +389,125 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  bool _settings = false;
+  String? _lastList;
+  SmartFilter _lastFilter = SmartFilter.today;
+  void _navigate(int index) {
+    final c = widget.controller;
+    if (index == 3 && MediaQuery.sizeOf(context).width >= 900) {
+      _openSyncSettings();
+      return;
+    }
+    if (c.activeSmartFilter != SmartFilter.calendar &&
+        c.activeSmartFilter != SmartFilter.focus) {
+      _lastList = c.activeListId;
+      _lastFilter = c.activeSmartFilter ?? SmartFilter.today;
+    }
+    setState(() {
+      _settings = index == 3;
+      _showSearch = false;
+      _searchCtrl.clear();
+      _batchSelectedIds.clear();
+      _isMultiSelectMode = false;
+    });
+    c.setSearchQuery('');
+    if (index == 3) return;
+    if (index == 0 && _lastList != null && c.getListById(_lastList) != null) {
+      c.selectList(_lastList!);
+      return;
+    }
+    if (index == 2) _clock.suggest(c.selectedTask);
+    c.selectSmartFilter(
+        [_lastFilter, SmartFilter.calendar, SmartFilter.focus][index]);
+  }
+
+  Widget _navigation(bool wide) {
+    final f = widget.controller.activeSmartFilter;
+    final tab = _settings
+        ? 3
+        : f == SmartFilter.focus
+            ? 2
+            : f == SmartFilter.calendar
+                ? 1
+                : 0;
+    final labels = [
+      tr('任务', 'Tasks'),
+      tr('视图', 'Calendar'),
+      tr('番茄钟', 'Focus'),
+      tr('设置', 'Settings')
+    ];
+    final icons = [
+      Icons.check_box_outlined,
+      Icons.calendar_month_outlined,
+      Icons.hourglass_bottom_rounded,
+      Icons.settings_outlined
+    ];
+    final cs = Theme.of(context).colorScheme;
+    if (wide) {
+      return Material(
+          color: cs.surfaceContainerHigh,
+          child: SizedBox(
+              width: 56,
+              child: Column(children: [
+                const SizedBox(height: 18),
+                for (var i = 0;
+                    i < (tab == 0 && !_sidebarCollapsed ? 3 : 4);
+                    i++) ...[
+                  if (i == 3) const Spacer(),
+                  IconButton(
+                      tooltip: labels[i],
+                      style: IconButton.styleFrom(
+                          backgroundColor:
+                              i == tab ? cs.primary : Colors.transparent,
+                          foregroundColor:
+                              i == tab ? cs.onPrimary : cs.onSurfaceVariant,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12))),
+                      onPressed: () => _navigate(i),
+                      icon: Icon(icons[i], size: 22)),
+                  const SizedBox(height: 14)
+                ]
+              ])));
+    }
+    return NavigationBar(
+        height: 64,
+        elevation: 0,
+        backgroundColor: cs.surface,
+        indicatorColor: cs.primary.withAlpha(27),
+        selectedIndex: tab,
+        onDestinationSelected: _navigate,
+        destinations: [
+          for (var i = 0; i < 4; i++)
+            NavigationDestination(
+                icon: Icon(icons[i], color: i == tab ? cs.primary : cs.outline),
+                label: labels[i])
+        ]);
+  }
+
   Widget _buildSidebar({bool inDrawer = false}) => HomeSidebar(
-        ctrl: widget.controller,
-        clock: _clock,
-        inDrawer: inDrawer,
-        onSettings: _openSyncSettings,
-        onNavigate: () {
-          if (_isMultiSelectMode) _toggleMultiSelectMode();
-        },
-        onCollapse: () => setState(() => _sidebarCollapsed = true),
-        clearSearch: () {
+      ctrl: widget.controller,
+      inDrawer: inDrawer,
+      onSettings: () => _navigate(3),
+      onAccount: () =>
+          openSyncSettings(context, widget.controller, page: PrefPage.account),
+      onSearch: () {
+        if ([SmartFilter.calendar, SmartFilter.focus]
+            .contains(widget.controller.activeSmartFilter)) {
+          widget.controller.selectSmartFilter(SmartFilter.all);
+        }
+        setState(() => _showSearch = true);
+      },
+      onNavigate: () {
+        setState(() {
+          _settings = false;
           _showSearch = false;
           _searchCtrl.clear();
-        },
-      );
+          _isMultiSelectMode = false;
+          _batchSelectedIds.clear();
+        });
+        widget.controller.setSearchQuery('');
+      },
+      onCollapse: () => setState(() => _sidebarCollapsed = true));
 
   Future<void> _chooseTaskSort() async {
     final ctrl = widget.controller;
@@ -452,82 +558,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return ListenableBuilder(
         listenable: ctrl.syncChanges,
         builder: (_, child) {
-          final last = ctrl.webDavConfig.lastSyncAt?.toLocal();
+          final failed = ctrl.lastSyncFailed ||
+              !ctrl.webDavConfig.isConfigured ||
+              ctrl.webDavConfig.lastSyncAt == null;
           return Row(mainAxisSize: MainAxisSize.min, children: [
-            Tooltip(
-                message: ctrl.lastSyncFailed
-                    ? (ctrl.waitingForNetwork
-                        ? tr('等待联网，点击重试', 'Offline. Retry')
-                        : tr('同步失败，点击重试', 'Sync failed. Retry'))
+            IconButton(
+                tooltip: ctrl.lastSyncFailed
+                    ? tr('同步失败，点击重试', 'Sync failed. Retry')
                     : tr('云同步', 'Sync'),
-                child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: ctrl.isSyncing ? null : _triggerSync,
-                    child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 12),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(
-                              ctrl.lastSyncFailed
-                                  ? Icons.sync_problem
-                                  : Icons.sync,
-                              size: 16),
-                          const SizedBox(width: 4),
-                          Text(
-                              ctrl.isSyncing
-                                  ? tr('同步中', 'Syncing')
-                                  : last == null
-                                      ? tr('未同步', 'Never synced')
-                                      : DateFormat(DateUtils.isSameDay(
-                                                  last, DateTime.now())
-                                              ? 'HH:mm'
-                                              : 'M/d HH:mm')
-                                          .format(last),
-                              style: const TextStyle(fontSize: 11)),
-                        ])))),
-            PopupMenuButton<String>(
-                icon: Platform.isAndroid
-                    ? const UpdateBadge(child: Icon(Icons.more_horiz_rounded))
-                    : const Icon(Icons.more_horiz_rounded),
-                position: PopupMenuPosition.under,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                tooltip: tr('更多操作', 'More actions'),
-                onSelected: (action) async {
-                  if (action == 'sort') {
-                    await _chooseTaskSort();
-                    return;
-                  }
-                  if (action == 'search') {
-                    setState(() => _showSearch = !_showSearch);
-                  }
-                  if (action == 'edit') {
-                    _toggleMultiSelectMode();
-                  }
-                  if (action == 'clear') {
-                    if (!mounted ||
-                        !await confirmRemoval(
-                            context, tr('全部已完成任务', 'All completed tasks'),
-                            permanent: false)) {
+                onPressed: ctrl.isSyncing ? null : _triggerSync,
+                icon: Icon(
+                    ctrl.isSyncing
+                        ? Icons.cloud_sync
+                        : failed
+                            ? Icons.cloud_queue
+                            : Icons.cloud_done_rounded,
+                    color: ctrl.isSyncing
+                        ? const Color(0xff4772fa)
+                        : failed
+                            ? const Color(0xffeab72d)
+                            : const Color(0xff72cd9c),
+                    size: 23)),
+            if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                ctrl.searchQuery.isNotEmpty)
+              PopupMenuButton<String>(
+                  icon: Platform.isAndroid
+                      ? const UpdateBadge(child: Icon(Icons.more_horiz_rounded))
+                      : const Icon(Icons.more_horiz_rounded),
+                  position: PopupMenuPosition.under,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  tooltip: tr('更多操作', 'More actions'),
+                  onSelected: (action) async {
+                    if (action == 'sort') {
+                      await _chooseTaskSort();
                       return;
                     }
-                    final n = await ctrl.clearCompletedTasks();
-                    if (mounted && n > 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text(tr('已将 $n 条已完成任务移入垃圾桶',
-                                'Moved $n completed tasks to Trash'))),
-                      );
-                    }
-                    return;
-                  }
-                },
-                itemBuilder: (_) => [
-                      PopupMenuItem(
-                          value: 'search',
-                          child: menuLabel(Icons.search, tr('搜索', 'Search'))),
-                      if (ctrl.activeSmartFilter != SmartFilter.calendar ||
-                          ctrl.searchQuery.trim().isNotEmpty) ...[
+                    if (action == 'edit') _toggleMultiSelectMode();
+                  },
+                  itemBuilder: (_) => [
+                        PopupMenuItem(
+                            value: 'sort',
+                            child: menuLabel(Icons.sort, tr('排序', 'Sort'))),
                         PopupMenuItem(
                             value: 'edit',
                             child: menuLabel(
@@ -535,17 +607,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 _isMultiSelectMode
                                     ? tr('完成编辑', 'Done')
                                     : tr('编辑', 'Edit'))),
-                        PopupMenuItem(
-                            value: 'sort',
-                            child: menuLabel(Icons.sort, tr('排序', 'Sort'))),
-                      ],
-                      if (ctrl.activeSmartFilter == SmartFilter.completed &&
-                          ctrl.paneTasks.isNotEmpty)
-                        PopupMenuItem(
-                            value: 'clear',
-                            child: menuLabel(Icons.delete_sweep_outlined,
-                                tr('一键清空', 'Clear all'))),
-                    ]),
+                      ]),
           ]);
         });
   }
@@ -774,62 +836,74 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ],
               ),
             ),
-
-          // Quick inline add bar (or Trash notice bar)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-            child: Row(
-              children: [
-                if (inTrash) ...[
-                  Expanded(
-                    child: Text(
-                      tr('垃圾桶中的任务在这里删除后才会彻底清除',
-                          'Deleting tasks here is permanent'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurface.withAlpha(150),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (tasks.isNotEmpty)
-                    TextButton.icon(
-                      onPressed: () async {
-                        final trash =
-                            ctrl.allTasks.where((t) => t.isTrashed).toList();
-                        if (!await confirmRemoval(
-                            context,
-                            tr('垃圾桶中的 ${trash.length} 条任务和附件将无法恢复。',
-                                'Permanently remove ${trash.length} tasks and their files?'))) {
-                          return;
-                        }
-                        await ctrl.deleteTasksBatch(trash);
-                        final n = trash.length;
-                        if (mounted && n > 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content: Text(tr('已彻底清空垃圾桶（$n 条任务）',
-                                    'Emptied Trash ($n tasks)'))),
-                          );
-                        }
-                      },
-                      icon: const Icon(
-                        Icons.delete_forever,
-                        size: 18,
-                        color: Colors.redAccent,
-                      ),
-                      label: Text(
-                        tr('清空垃圾桶', 'Empty Trash'),
-                        style: TextStyle(color: Colors.redAccent),
+          if (ctrl.activeSmartFilter == SmartFilter.completed &&
+              tasks.isNotEmpty)
+            Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                    onPressed: () async {
+                      if (await confirmRemoval(
+                          context, tr('全部已完成任务', 'All completed tasks'),
+                          permanent: false)) {
+                        await ctrl.clearCompletedTasks();
+                      }
+                    },
+                    child: Text(tr('一键清空', 'Clear all')))),
+          if (isWide || inTrash)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: Row(
+                children: [
+                  if (inTrash) ...[
+                    Expanded(
+                      child: Text(
+                        tr('垃圾桶中的任务在这里删除后才会彻底清除',
+                            'Deleting tasks here is permanent'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurface.withAlpha(150),
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                ] else ...[
-                  Expanded(child: FastEntry(ctrl: ctrl, input: _quickAddCtrl)),
+                    if (tasks.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: () async {
+                          final trash =
+                              ctrl.allTasks.where((t) => t.isTrashed).toList();
+                          if (!await confirmRemoval(
+                              context,
+                              tr('垃圾桶中的 ${trash.length} 条任务和附件将无法恢复。',
+                                  'Permanently remove ${trash.length} tasks and their files?'))) {
+                            return;
+                          }
+                          await ctrl.deleteTasksBatch(trash);
+                          final n = trash.length;
+                          if (mounted && n > 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(tr('已彻底清空垃圾桶（$n 条任务）',
+                                      'Emptied Trash ($n tasks)'))),
+                            );
+                          }
+                        },
+                        icon: const Icon(
+                          Icons.delete_forever,
+                          size: 18,
+                          color: Colors.redAccent,
+                        ),
+                        label: Text(
+                          tr('清空垃圾桶', 'Empty Trash'),
+                          style: TextStyle(color: Colors.redAccent),
+                        ),
+                      ),
+                  ] else ...[
+                    Expanded(
+                        child: FastEntry(ctrl: ctrl, input: _quickAddCtrl)),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-
           Expanded(
             child: tasks.isEmpty
                 ? Center(
@@ -843,7 +917,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          tr('这里还没有任务', 'No tasks yet'),
+                          !isWide &&
+                                  !inTrash &&
+                                  ctrl.activeSmartFilter !=
+                                      SmartFilter.completed &&
+                                  !_showSearch
+                              ? tr("没有任务，点击 ＋ 添加", "No tasks. Tap + to add")
+                              : tr("没有任务", "No tasks"),
                           style: TextStyle(color: cs.onSurface.withAlpha(140)),
                         ),
                       ],
@@ -874,7 +954,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: widget.controller,
+      animation: Listenable.merge([widget.controller, _clock]),
       builder: (context, _) {
         final ctrl = widget.controller;
         if (ctrl.loadError != null) {
@@ -893,7 +973,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
 
         final width = MediaQuery.of(context).size.width;
-        final isWide = width >= 900;
+        final isWide = width >= 900 && !Platform.isAndroid;
         final selectedTask = ctrl.selectedTask;
         final isDesktop =
             Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -906,7 +986,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             expandSidebar: _sidebarCollapsed
                 ? () => setState(() => _sidebarCollapsed = false)
                 : null);
+        final immersive = focus && _clock.started && !_settings;
+        final fab = !isWide &&
+            !_settings &&
+            !_isMultiSelectMode &&
+            !_showSearch &&
+            !const [
+              SmartFilter.focus,
+              SmartFilter.trash,
+              SmartFilter.completed,
+              SmartFilter.calendar
+            ].contains(ctrl.activeSmartFilter);
         final base = Scaffold(
+          bottomNavigationBar: isWide || immersive ? null : _navigation(false),
+          floatingActionButton: fab
+              ? FloatingActionButton(
+                  shape: const CircleBorder(),
+                  backgroundColor: const Color(0xff4772fa),
+                  foregroundColor: Colors.white,
+                  tooltip: tr('添加任务', 'Add task'),
+                  onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      useSafeArea: true,
+                      isScrollControlled: true,
+                      builder: (_) =>
+                          AddTaskDialog(controller: ctrl, sheet: true)),
+                  child: const Icon(Icons.add, size: 32))
+              : null,
           drawer: isWide ? null : Drawer(child: _buildSidebar(inDrawer: true)),
           appBar: isWide
               ? null
@@ -919,8 +1025,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               icon: const UpdateBadge(child: Icon(Icons.menu)),
                               onPressed: () => Scaffold.of(ctx).openDrawer()))
                       : null,
-                  title: Text(ctrl.currentSectionTitle),
-                  actions: focus
+                  title: Text(_settings
+                      ? tr("设置", "Settings")
+                      : ctrl.currentSectionTitle),
+                  actions: focus || _settings
                       ? null
                       : [
                           _taskActions(),
@@ -929,7 +1037,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           body: _withMobileNotice(isWide
               ? Row(
                   children: [
-                    if (!_sidebarCollapsed) ...[
+                    _navigation(true),
+                    if (!_sidebarCollapsed &&
+                        !focus &&
+                        ctrl.activeSmartFilter != SmartFilter.calendar) ...[
                       _buildSidebar(),
                       const VerticalDivider(width: 1),
                     ],
@@ -945,32 +1056,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         flex: 5,
                         child: _buildTaskListPane(isWide: true),
                       ),
-                      Expanded(
-                        flex: 5,
-                        child: selectedTask != null
-                            ? TaskDetailPanel(
-                                controller: ctrl,
-                                task: selectedTask,
-                              )
-                            : Center(
-                                child: Text(
-                                  tr('点击左侧任务查看详情、子任务与图片/文件附件',
-                                      'Select a task to see its details, subtasks and files'),
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface
-                                        .withAlpha(130),
-                                  ),
-                                ),
-                              ),
-                      ),
+                      if (selectedTask != null) ...[
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                            width: (width * .32).clamp(310.0, 480.0),
+                            child: TaskDetailPanel(
+                                controller: ctrl, task: selectedTask))
+                      ],
                     ],
                   ],
                 )
-              : focus
-                  ? page
-                  : _buildTaskListPane(isWide: false)),
+              : _settings
+                  ? SettingsHub(ctrl)
+                  : focus
+                      ? page
+                      : _buildTaskListPane(isWide: false)),
         );
 
         final scaffold = Stack(children: [

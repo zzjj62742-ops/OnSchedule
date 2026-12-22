@@ -12,7 +12,8 @@ void main() {
   group('RepeatRule', () {
     test('daily advances by 1 day', () {
       final base = DateTime(2026, 5, 1, 9, 30);
-      expect(RepeatRule.daily.nextOccurrence(base), DateTime(2026, 5, 2, 9, 30));
+      expect(
+          RepeatRule.daily.nextOccurrence(base), DateTime(2026, 5, 2, 9, 30));
     });
 
     test('weekdays skips Saturday and Sunday', () {

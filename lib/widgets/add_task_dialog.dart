@@ -1,3 +1,5 @@
+import 'schedule_sheet.dart';
+import '../models/workday.dart';
 import 'priority_color.dart';
 import 'package:onschedule/language.dart';
 import '../services/windows_clipboard.dart';
@@ -35,7 +37,9 @@ class _PendingAttachment {
 class AddTaskDialog extends StatefulWidget {
   final AppController controller;
 
-  const AddTaskDialog({super.key, required this.controller});
+  final bool sheet;
+  const AddTaskDialog(
+      {this.sheet = false, super.key, required this.controller});
 
   @override
   State<AddTaskDialog> createState() => _AddTaskDialogState();
@@ -46,6 +50,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   final _notesCtrl = TextEditingController();
   late String _listId;
   TaskPriority _priority = TaskPriority.none;
+  bool _priorityPicked = false, _listPicked = false;
   bool _manualDue = false;
   DateTime? _dueDate;
   DateTime? _reminderAt;
@@ -60,7 +65,8 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   void initState() {
     super.initState();
     _listId = widget.controller.activeListId ?? TaskList.inboxId;
-    if (widget.controller.activeSmartFilter == SmartFilter.today) {
+    if (widget.sheet ||
+        widget.controller.activeSmartFilter == SmartFilter.today) {
       final now = DateTime.now();
       _dueDate = dateOnlyDue(now);
     }
@@ -91,15 +97,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
       lastDate: DateTime(2100),
     );
     if (date == null || !mounted) return;
-    final defaultTime = existing != null
-        ? TimeOfDay.fromDateTime(existing)
-        : (forReminder
-            ? const TimeOfDay(hour: 8, minute: 0)
-            : const TimeOfDay(hour: 18, minute: 0));
-    final time = await showTimePicker(
-      context: context,
-      initialTime: defaultTime,
-    );
+    final time = await timeWheel(context, existing, alarm: forReminder);
     if (time == null || !mounted) return;
     final combined = DateTime(
       date.year,
@@ -121,9 +119,9 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   Future<void> _pickFiles() async {
     final result = await FilePicker.platform.pickFiles(
       allowMultiple: true,
-      type: FileType.any,
+      type: widget.sheet ? FileType.image : FileType.any,
     );
-    if (result == null || result.files.isEmpty) return;
+    if (!mounted || result == null || result.files.isEmpty) return;
 
     setState(() {
       for (final f in result.files) {
@@ -172,12 +170,18 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     if (title.isEmpty || _isSubmitting) return;
     setState(() => _isSubmitting = true);
 
-    final parsed = parseTask(title, DateTime.now());
+    final parsed = readEntry(title, DateTime.now(), widget.controller.lists);
+    if (parsed.title.isEmpty) {
+      setState(() => _isSubmitting = false);
+      return;
+    }
     final task = await widget.controller.createTask(
       title: parsed.title,
-      listId: _listId,
+      listId: _listPicked ? _listId : parsed.list?.id ?? _listId,
       notes: _notesCtrl.text.trim(),
-      priority: _priority,
+      priority: _priorityPicked || parsed.priority == TaskPriority.none
+          ? _priority
+          : parsed.priority,
       dueDate: _manualDue ? _dueDate : parsed.due ?? _dueDate,
       reminderAt: _reminderAt ?? (_manualDue ? null : parsed.reminder),
       repeatRule: _repeatRule,
@@ -193,8 +197,149 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  Widget sheet(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final d = readEntry(
+        _titleCtrl.text, DateTime.now(), widget.controller.lists,
+        today: true);
+    final due = _manualDue ? _dueDate : d.due;
+    final selected = widget.controller.getListById(_listId);
+    return Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
+            child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                          controller: _titleCtrl,
+                          autofocus: true,
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                              hintText: tr('准备做什么？', 'What needs doing?'),
+                              border: InputBorder.none),
+                          style: Theme.of(context).textTheme.titleMedium),
+                      TextField(
+                          controller: _notesCtrl,
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: InputDecoration(
+                              hintText: tr('描述', 'Description'),
+                              border: InputBorder.none)),
+                      if (_pendingAttachments.isNotEmpty)
+                        Wrap(spacing: 6, children: [
+                          for (final a in _pendingAttachments)
+                            Stack(children: [
+                              ClipRRect(
+                                  borderRadius: BorderRadius.circular(9),
+                                  child: Image.file(File(a.path),
+                                      width: 68,
+                                      height: 68,
+                                      cacheWidth: 180,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          const Icon(Icons.broken_image))),
+                              Positioned(
+                                  right: 0,
+                                  child: InkWell(
+                                      onTap: () => setState(
+                                          () => _pendingAttachments.remove(a)),
+                                      child: const CircleAvatar(
+                                          radius: 11,
+                                          child: Icon(Icons.close, size: 16))))
+                            ])
+                        ]),
+                      if (due != null)
+                        Text(
+                            DateFormat(isDateOnlyDue(due) ? 'M/d' : 'M/d HH:mm')
+                                .format(due),
+                            style: TextStyle(fontSize: 12, color: cs.primary)),
+                      Row(children: [
+                        IconButton(
+                            tooltip: tr('日期', 'Date'),
+                            onPressed: () async {
+                              final r = await scheduleSheet(
+                                  context,
+                                  due,
+                                  _manualDue ? _reminderAt : d.reminder,
+                                  _repeatRule);
+                              if (r != null && mounted) {
+                                setState(() {
+                                  _manualDue = true;
+                                  _dueDate = r.due;
+                                  _reminderAt = r.alarm;
+                                  _repeatRule = r.repeat;
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.calendar_today_outlined,
+                                size: 21)),
+                        PopupMenuButton<TaskPriority>(
+                            tooltip: tr('优先级', 'Priority'),
+                            icon: Icon(Icons.outlined_flag,
+                                color:
+                                    (_priorityPicked ? _priority : d.priority)
+                                        .color),
+                            onSelected: (v) => setState(() {
+                                  _priority = v;
+                                  _priorityPicked = true;
+                                }),
+                            itemBuilder: (_) => [
+                                  for (final p in TaskPriority.values.reversed)
+                                    PopupMenuItem(
+                                        value: p,
+                                        child: Row(children: [
+                                          Icon(Icons.outlined_flag,
+                                              color: p.color),
+                                          const SizedBox(width: 10),
+                                          Text(p == TaskPriority.none
+                                              ? p.label
+                                              : tr('${p.label}优先级',
+                                                  '${p.label} priority'))
+                                        ]))
+                                ]),
+                        PopupMenuButton<String>(
+                            tooltip: tr('清单', 'List'),
+                            icon: Icon(Icons.list_alt_outlined,
+                                color: (_listPicked
+                                        ? selected
+                                        : d.list ?? selected)
+                                    ?.tint(context)),
+                            onSelected: (v) => setState(() {
+                                  _listId = v;
+                                  _listPicked = true;
+                                }),
+                            itemBuilder: (_) => [
+                                  for (final l in widget.controller.lists)
+                                    CheckedPopupMenuItem(
+                                        value: l.id,
+                                        checked: l.id ==
+                                            (_listPicked
+                                                ? _listId
+                                                : d.list?.id ?? _listId),
+                                        child: Text(l.displayName))
+                                ]),
+                        IconButton(
+                            tooltip: tr('图片', 'Images'),
+                            onPressed: _pickFiles,
+                            icon: const Icon(Icons.image_outlined)),
+                        const Spacer(),
+                        IconButton.filled(
+                            onPressed: _isSubmitting || d.title.isEmpty
+                                ? null
+                                : _submit,
+                            icon: const Icon(Icons.send_rounded))
+                      ])
+                    ]))));
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.sheet) return sheet(context);
     final parsed = parseTask(_titleCtrl.text, DateTime.now());
     final lists = widget.controller.lists;
     final fmt = DateFormat(tr('M月d日 HH:mm', 'MMM d HH:mm'));
@@ -403,9 +548,9 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                       child: Row(
                         children: [
                           Icon(
-                            Icons.folder_rounded,
+                            Icons.circle,
                             size: 16,
-                            color: l.color,
+                            color: l.tint(context),
                           ),
                           const SizedBox(width: 8),
                           Text(l.displayName),

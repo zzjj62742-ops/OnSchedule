@@ -108,7 +108,7 @@ class _FastEntryState extends State<FastEntry> {
             chip('time', DateFormat('HH:mm').format(due), Icons.schedule),
           if (d.priority != TaskPriority.none)
             chip('priority', d.priority.label, Icons.flag_outlined),
-          if (d.list != null) chip('list', d.list!.name, Icons.tag),
+          if (d.list != null) chip('list', d.list!.displayName, Icons.tag),
         ])
     ]);
   }

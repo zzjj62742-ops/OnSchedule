@@ -1,3 +1,4 @@
+import 'schedule_sheet.dart';
 import '../models/planning.dart';
 import 'priority_color.dart';
 import 'task_context_menu.dart';
@@ -138,43 +139,32 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
 
   Future<void> _pickDateTime({required bool forReminder}) async {
     final id = widget.task.id;
-    final current = forReminder ? widget.task.reminderAt : widget.task.dueDate;
-    final localCurrent = current?.toLocal();
-    final initial = localCurrent ?? DateTime.now();
-
-    final date = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (date == null || !mounted) return;
-    final defaultTime = localCurrent != null
-        ? TimeOfDay.fromDateTime(localCurrent)
-        : (forReminder
-            ? const TimeOfDay(hour: 8, minute: 0)
-            : const TimeOfDay(hour: 18, minute: 0));
-    final time = await showTimePicker(
-      context: context,
-      initialTime: defaultTime,
-    );
-    if (time == null || !mounted || widget.task.id != id) return;
-    final combined = DateTime(
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-    );
+    final t = widget.task;
     if (forReminder) {
-      await widget.controller.updateTask(
-        widget.task.copyWith(reminderAt: combined.toUtc()),
-      );
-    } else {
-      await widget.controller.updateTask(
-        widget.task.copyWith(dueDate: combined.toUtc()),
-      );
+      final day = await showDatePicker(
+          context: context,
+          initialDate: (t.reminderAt ?? t.dueDate ?? DateTime.now()).toLocal(),
+          firstDate: DateTime(1900),
+          lastDate: DateTime(2200));
+      if (day == null || !mounted) return;
+      final time =
+          await timeWheel(context, t.reminderAt?.toLocal(), alarm: true);
+      if (time == null || !mounted || widget.task.id != id) return;
+      await widget.controller.updateTask(widget.task.copyWith(
+          reminderAt:
+              DateTime(day.year, day.month, day.day, time.hour, time.minute)
+                  .toUtc()));
+      return;
     }
+    final result =
+        await scheduleSheet(context, t.dueDate, t.reminderAt, t.repeatRule);
+    if (result == null || !mounted || widget.task.id != id) return;
+    await widget.controller.updateTask(widget.task.copyWith(
+        dueDate: result.due?.toUtc(),
+        clearDueDate: result.due == null,
+        reminderAt: result.alarm?.toUtc(),
+        clearReminderAt: result.alarm == null,
+        repeatRule: result.repeat));
   }
 
   Future<void> _addAttachments({required bool imagesOnly}) async {
@@ -431,9 +421,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.folder_rounded,
+                              Icons.circle,
                               size: 16,
-                              color: l.color,
+                              color: l.tint(context),
                             ),
                             const SizedBox(width: 6),
                             Text(l.displayName,

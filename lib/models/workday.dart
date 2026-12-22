@@ -57,7 +57,7 @@ EntryDraft readEntry(String raw, DateTime now, List<TaskList> lists,
       continue;
     }
     if (word.startsWith('#') && list == null) {
-      final matches = lists.where((l) => l.name == word.substring(1));
+      final matches = lists.where((l) => l.displayName == word.substring(1));
       if (matches.length == 1) {
         list = matches.single;
         continue;

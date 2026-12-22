@@ -189,7 +189,7 @@ class _GlassPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: const [
-            Color(0xffffdb87),
+            Color(0xffffe7a4),
             Color(0xffffb53e),
             Color(0xffe88923)
           ]).createShader(const Rect.fromLTWH(0, 20, 180, 236));
@@ -228,7 +228,7 @@ class _GlassPainter extends CustomPainter {
           const Offset(90, 128),
           Offset(90, floor - pile + 1),
           Paint()
-            ..strokeWidth = 1.25
+            ..strokeWidth = .85
             ..color = accent.withAlpha(155));
       for (int i = 0; i < 32; i++) {
         final age = (i / 32 + flow.value * 3) % 1;
@@ -244,7 +244,7 @@ class _GlassPainter extends CustomPainter {
     final shine = Paint()
       ..color = Colors.white.withAlpha(dark ? 105 : 195)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
+      ..strokeWidth = 3.4
       ..strokeCap = StrokeCap.round;
     for (int i = 0; i < 2; i++) {
       canvas.drawPath(
@@ -261,10 +261,10 @@ class _GlassPainter extends CustomPainter {
         bowl,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..color = ink.withAlpha(190));
+          ..strokeWidth = 1.9
+          ..color = ink.withAlpha(168));
     for (int i = 0; i < 2; i++) {
-      const rim = Rect.fromLTWH(4, 2, 172, 17);
+      const rim = Rect.fromLTWH(6, 5, 168, 13);
       canvas.drawRRect(
           RRect.fromRectAndRadius(rim, const Radius.circular(8)),
           Paint()
@@ -281,7 +281,7 @@ class _GlassPainter extends CustomPainter {
             ]).createShader(rim));
       canvas.drawRRect(
           RRect.fromRectAndRadius(
-              const Rect.fromLTWH(17, 17, 146, 4), const Radius.circular(2)),
+              const Rect.fromLTWH(17, 17, 146, 2.5), const Radius.circular(2)),
           Paint()..color = accent);
       canvas.drawLine(
           const Offset(14, 6),

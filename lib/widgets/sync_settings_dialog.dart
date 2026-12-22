@@ -1,3 +1,5 @@
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'support_link.dart';
 import 'package:onschedule/language.dart';
 import '../services/backup.dart';
@@ -15,18 +17,135 @@ import '../state/app_controller.dart';
 import 'update_panel.dart';
 import '../services/reminder_service.dart';
 
-Future<void> openSyncSettings(
-    BuildContext context, AppController controller) async {
-  final platform = Theme.of(context).platform;
-  final mobile =
-      platform == TargetPlatform.android || platform == TargetPlatform.iOS;
-  final settings =
-      SyncSettingsDialog(controller: controller, fullScreen: mobile);
+enum PrefPage {
+  account,
+  look,
+  language,
+  date,
+  alerts,
+  desktop,
+  data,
+  update,
+  about
+}
+
+String prefLabel(PrefPage p) => [
+      tr('账号管理', 'Account'),
+      tr('外观', 'Appearance'),
+      tr('语言', 'Language'),
+      tr('日期与时间', 'Date & time'),
+      tr('声音、提醒与通知', 'Sound & alerts'),
+      tr('更多设置', 'More settings'),
+      tr('数据管理', 'Data management'),
+      tr('检查更新', 'Updates'),
+      tr('关于', 'About')
+    ][p.index];
+
+Future<void> openSyncSettings(BuildContext context, AppController controller,
+    {PrefPage? page}) async {
+  final mobile = Theme.of(context).platform == TargetPlatform.android ||
+      MediaQuery.sizeOf(context).width < 700;
+  final body = page == null
+      ? SettingsHub(controller)
+      : SyncSettingsDialog(
+          controller: controller, fullScreen: mobile, page: page);
   if (mobile) {
-    await Navigator.of(context)
-        .push<void>(MaterialPageRoute(builder: (_) => settings));
+    await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => page == null
+                ? Scaffold(
+                    appBar: AppBar(title: Text(tr('设置', 'Settings'))),
+                    body: body)
+                : body));
+  } else if (page == null) {
+    await showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+            child: SizedBox(
+                width: 520,
+                height: 720,
+                child: Column(children: [
+                  ListTile(
+                      title: Text(tr('设置', 'Settings'),
+                          style: Theme.of(ctx).textTheme.titleLarge),
+                      trailing:
+                          CloseButton(onPressed: () => Navigator.pop(ctx))),
+                  Expanded(child: body)
+                ]))));
   } else {
-    await showDialog<void>(context: context, builder: (_) => settings);
+    await showDialog<void>(context: context, builder: (_) => body);
+  }
+}
+
+class ProfileIcon extends StatelessWidget {
+  final AppController ctrl;
+  final double radius;
+  const ProfileIcon(this.ctrl, {super.key, this.radius = 18});
+  @override
+  Widget build(BuildContext context) => CircleAvatar(
+      radius: radius,
+      foregroundImage:
+          ctrl.avatar == null ? null : FileImage(File(ctrl.avatar!)),
+      onForegroundImageError: ctrl.avatar == null ? null : (_, __) {},
+      child: Icon(Icons.person_rounded, size: radius * 1.25));
+}
+
+class SettingsHub extends StatelessWidget {
+  final AppController ctrl;
+  const SettingsHub(this.ctrl, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget card(List<Widget> children) => Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        decoration: BoxDecoration(
+            color: cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(19)),
+        child: Column(children: children));
+    Widget row(IconData icon, String label, VoidCallback tap, [Color? color]) =>
+        ListTile(
+            leading: Icon(icon, color: color ?? cs.primary),
+            title: Text(label),
+            trailing: Icon(Icons.chevron_right, size: 19, color: cs.outline),
+            onTap: tap);
+    Widget link(PrefPage p, IconData icon) =>
+        row(icon, prefLabel(p), () => openSyncSettings(context, ctrl, page: p));
+    return ListenableBuilder(
+        listenable: ctrl,
+        builder: (ctx, _) => ColoredBox(
+            color: cs.surfaceContainerLow,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              ListTile(
+                  contentPadding: const EdgeInsets.only(bottom: 18),
+                  leading: ProfileIcon(ctrl, radius: 28),
+                  title: Text(ctrl.nickname,
+                      style: Theme.of(context).textTheme.titleLarge),
+                  subtitle: Text(tr('累计完成 ${ctrl.completedCount} 项任务',
+                      '${ctrl.completedCount} tasks completed')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      openSyncSettings(context, ctrl, page: PrefPage.account)),
+              card([
+                link(PrefPage.look, Icons.palette_outlined),
+                link(PrefPage.language, Icons.translate),
+                link(PrefPage.date, Icons.schedule),
+                link(PrefPage.alerts, Icons.notifications_none),
+                if (Platform.isWindows) link(PrefPage.desktop, Icons.tune)
+              ]),
+              card([link(PrefPage.data, Icons.inventory_2_outlined)]),
+              card([
+                row(Icons.favorite_rounded, tr('支持我们', 'Support us'),
+                    () => openSupportPage(context), Colors.redAccent),
+                row(
+                    Icons.help_outline,
+                    tr('帮助与反馈', 'Help & feedback'),
+                    () => launchUrl(Uri.parse(
+                        'https://github.com/zzjj62742-ops/OnSchedule/issues'))),
+                link(PrefPage.update, Icons.system_update_alt),
+                link(PrefPage.about, Icons.info_outline)
+              ])
+            ])));
   }
 }
 
@@ -34,8 +153,12 @@ class SyncSettingsDialog extends StatefulWidget {
   final AppController controller;
 
   final bool fullScreen;
+  final PrefPage page;
   const SyncSettingsDialog(
-      {super.key, required this.controller, this.fullScreen = false});
+      {super.key,
+      required this.controller,
+      this.fullScreen = false,
+      this.page = PrefPage.account});
 
   @override
   State<SyncSettingsDialog> createState() => _SyncSettingsDialogState();
@@ -54,7 +177,18 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   bool _obscurePassword = true;
   bool _saving = false;
   String? _statusText;
-  bool _syncFeedback = false;
+  late String name;
+  String? image;
+  Future<void> pickAvatar() async {
+    final selected = await FilePicker.platform.pickFiles(type: FileType.image);
+    final path = selected?.files.single.path;
+    if (path == null) return;
+    final dir = await getApplicationSupportDirectory();
+    final file = await File(path)
+        .copy('${dir.path}/avatar-${DateTime.now().microsecondsSinceEpoch}');
+    if (mounted) setState(() => image = file.path);
+  }
+
   String? _alarmMessage;
 
   bool _statusIsError = false;
@@ -62,6 +196,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   @override
   void initState() {
     super.initState();
+    name = widget.controller.nickname;
     final cfg = widget.controller.webDavConfig;
     _urlCtrl = TextEditingController(text: cfg.serverUrl);
     _folderCtrl = TextEditingController(text: cfg.remoteFolder);
@@ -103,9 +238,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
 
   Future<void> _save() async {
     final cfg = _buildConfig();
-    if (!WebDavConfig.safeEndpoint(cfg.serverUrl)) {
+    if (_changed && !WebDavConfig.safeEndpoint(cfg.serverUrl)) {
       setState(() {
-        _syncFeedback = true;
         _statusIsError = true;
         _statusText =
             tr('请使用 HTTPS 地址（本机调试除外）', 'Use HTTPS except on localhost');
@@ -114,11 +248,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     }
     setState(() {
       _saving = true;
-      _syncFeedback = true;
+
       _statusText = null;
     });
     try {
-      await widget.controller.saveWebDavConfig(cfg);
+      if (_changed) await widget.controller.saveWebDavConfig(cfg);
+      await widget.controller.profile(name.trim(), image);
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {
@@ -155,14 +290,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       }
       if (!mounted) return;
       setState(() {
-        _syncFeedback = false;
         _statusText = tr('本地备份已导出：$fileName', 'Backup exported: $fileName');
         _statusIsError = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _syncFeedback = false;
         _statusText = tr('导出失败：$e', 'Export failed: $e');
         _statusIsError = true;
       });
@@ -216,14 +349,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       final msg = await widget.controller.importBackup(backup);
       if (!mounted) return;
       setState(() {
-        _syncFeedback = false;
         _statusText = msg;
         _statusIsError = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _syncFeedback = false;
         _statusText = tr('恢复失败：$e', 'Restore failed: $e');
         _statusIsError = true;
       });
@@ -232,16 +363,13 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final lastSync = widget.controller.webDavConfig.lastSyncAt;
-    final lastSyncStr = lastSync != null
-        ? DateFormat('yyyy-MM-dd HH:mm:ss').format(lastSync.toLocal())
-        : tr('尚未同步', 'Never synced');
-
+    final p = widget.page;
     final mobile = widget.fullScreen;
     final actions = <Widget>[
-      if (_changed)
+      if (p == PrefPage.account)
         FilledButton(
-            onPressed: _saving ? null : _save, child: Text(tr('保存', 'Save')))
+            onPressed: _saving || name.trim().isEmpty ? null : _save,
+            child: Text(tr('保存设置', 'Save settings')))
     ];
     final feedback = <Widget>[
       if (_statusText != null) ...[
@@ -259,231 +387,228 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        DropdownButtonFormField<String>(
-            value: language.choice,
-            decoration: InputDecoration(
-                labelText: tr('语言 / Language', 'Language / 语言')),
-            items: [
-              DropdownMenuItem(
-                  value: 'system', child: Text(tr('跟随系统', 'System'))),
-              const DropdownMenuItem(value: 'zh', child: Text('简体中文')),
-              const DropdownMenuItem(value: 'en', child: Text('English'))
-            ],
-            onChanged: (v) {
-              if (v != null) {
-                language.select(v);
-                setState(() {});
-              }
-            }),
-        DropdownButtonFormField<ThemeMode>(
-            isExpanded: true,
-            decoration: InputDecoration(labelText: tr('外观', 'Appearance')),
-            value: widget.controller.theme.value,
-            items: [
-              DropdownMenuItem(
-                  value: ThemeMode.system, child: Text(tr('跟随系统', 'System'))),
-              DropdownMenuItem(
-                  value: ThemeMode.light, child: Text(tr('浅色', 'Light'))),
-              DropdownMenuItem(
-                  value: ThemeMode.dark, child: Text(tr('深色', 'Dark'))),
-            ],
-            onChanged: (v) {
-              if (v != null) widget.controller.setTheme(v);
-            }),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<int>(
-            isExpanded: true,
-            decoration: InputDecoration(
-                labelText: tr('截止日默认提醒', 'Due date reminder'),
-                helperText: tr('仅用于未单独设提醒的任务。早于选定时间截止，或当天错过该时段后新建的任务，会在截止时提醒。',
-                    'Only for tasks without reminders. Earlier deadlines and tasks added later use the due time.'),
-                helperMaxLines: mobile ? 8 : 4),
-            value: ReminderService.instance.defaultHour,
-            items: [
-              DropdownMenuItem(value: 6, child: Text(tr('早上 06:00', '06:00'))),
-              DropdownMenuItem(value: 7, child: Text(tr('早上 07:00', '07:00'))),
-              DropdownMenuItem(value: 8, child: Text(tr('早上 08:00', '08:00'))),
-              DropdownMenuItem(value: -1, child: Text(tr('关闭自动提醒', 'Off'))),
-            ],
-            onChanged: (v) {
-              if (v != null) widget.controller.setDueHour(v);
-            }),
-        if (mobile && Theme.of(context).platform == TargetPlatform.android)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('精确提醒', 'Exact alarms')),
-            subtitle: Text(_alarmMessage ??
-                tr('允许「闹钟和提醒」可减少延迟。未授权时仍使用普通提醒。',
-                    'Allow alarms to reduce delays. Standard reminders work without permission.')),
-            trailing: const Icon(Icons.alarm),
-            onTap: () async {
-              final ok = await ReminderService.instance
-                  .requestExact(widget.controller.allTasks);
-              if (!mounted) return;
-              setState(() {
-                _alarmMessage = ok
-                    ? tr('已启用精确提醒', 'Exact alarms enabled')
-                    : tr('精确提醒未启用，继续使用普通提醒', 'Using standard reminders');
-              });
-            },
-          ),
-        UpdatePanel(widget.controller),
-        Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => showLicensePage(
-                  context: context, applicationName: 'OnSchedule'),
-              child: Text(tr('第三方许可', 'Third-party licenses')),
-            )),
-        ListTile(
-            leading: const Icon(Icons.favorite_border),
-            title: Text(tr('支持如期清单', 'Support OnSchedule')),
-            trailing: const Icon(Icons.open_in_new),
-            onTap: () => openSupportPage(context)),
-        const Divider(),
-        if (mobile)
-          Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(tr('云同步', 'Sync'),
-                  style: Theme.of(context).textTheme.titleMedium)),
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.primary.withAlpha(20),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            tr('坚果云配置说明：登录坚果云网页版 → 右上角账号 → 账户信息 → 安全选项 → 第三方应用管理 → 添加应用密码（不要填登录密码）。',
-                'Nutstore web → Account → Security → Third-party apps. Create an app password for WebDAV.'),
-            style: TextStyle(fontSize: 12),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _urlCtrl,
-          enabled: !_saving,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: tr('WebDAV 服务器地址', 'WebDAV URL'),
-            hintText: 'https://dav.jianguoyun.com/dav/',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _folderCtrl,
-          enabled: !_saving,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: tr('同步文件夹名', 'Sync folder'),
-            hintText: WebDavConfig.defaultFolder,
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _userCtrl,
-          enabled: !_saving,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: tr('坚果云账号（邮箱）', 'Account / email'),
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _passCtrl,
-          enabled: !_saving,
-          onChanged: (_) => setState(() {}),
-          obscureText: _obscurePassword,
-          decoration: InputDecoration(
-            labelText: tr('WebDAV 应用密码', 'WebDAV app password'),
-            border: const OutlineInputBorder(),
-            isDense: true,
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-              ),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
+        if (p == PrefPage.account) ...[
+          Center(
+              child: Column(children: [
+            image == null
+                ? ProfileIcon(widget.controller, radius: 38)
+                : CircleAvatar(
+                    radius: 38, backgroundImage: FileImage(File(image!))),
+            TextButton(
+                onPressed: pickAvatar, child: Text(tr('更换头像', 'Change photo')))
+          ])),
+          TextFormField(
+              initialValue: name,
+              onChanged: (v) => setState(() => name = v),
+              decoration: InputDecoration(labelText: tr('昵称', 'Nickname'))),
+          const SizedBox(height: 16),
+          if (mobile)
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(tr('云同步', 'Sync'),
+                    style: Theme.of(context).textTheme.titleMedium)),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary.withAlpha(20),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              tr('坚果云配置说明：登录坚果云网页版 → 右上角账号 → 账户信息 → 安全选项 → 第三方应用管理 → 添加应用密码（不要填登录密码）。',
+                  'Nutstore web → Account → Security → Third-party apps. Create an app password for WebDAV.'),
+              style: TextStyle(fontSize: 12),
             ),
           ),
-        ),
-        const SizedBox(height: 6),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(tr('修改任务后自动后台同步', 'Sync after edits')),
-          subtitle: Text(tr('上次成功：$lastSyncStr', 'Last success: $lastSyncStr')),
-          value: _autoSync,
-          onChanged: _saving ? null : (v) => setState(() => _autoSync = v),
-        ),
-        if (mobile) ...[
-          if (_syncFeedback) ...feedback,
-          const SizedBox(height: 8),
-          OverflowBar(
-              alignment: MainAxisAlignment.end,
-              spacing: 10,
-              overflowSpacing: 8,
-              children: actions),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _urlCtrl,
+            enabled: !_saving,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: tr('WebDAV 服务器地址', 'WebDAV URL'),
+              hintText: 'https://dav.jianguoyun.com/dav/',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
           const SizedBox(height: 10),
+          TextField(
+            controller: _userCtrl,
+            enabled: !_saving,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: tr('账号（邮箱）', 'Account / email'),
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _passCtrl,
+            enabled: !_saving,
+            onChanged: (_) => setState(() {}),
+            obscureText: _obscurePassword,
+            decoration: InputDecoration(
+              labelText: tr('WebDAV 应用密码', 'WebDAV app password'),
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('修改任务后自动后台同步', 'Sync after edits')),
+            value: _autoSync,
+            onChanged: _saving ? null : (v) => setState(() => _autoSync = v),
+          ),
+          if (mobile) Center(child: Wrap(children: actions))
         ],
-        ListenableBuilder(
-            listenable: Listenable.merge(
-                [widget.controller, widget.controller.syncChanges]),
-            builder: (context, _) {
-              final ctrl = widget.controller;
-              final history = ctrl.history;
-              final versions = history?.versions ?? [];
-              return Column(children: [
-                ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(tr('同步记录', 'Sync history')),
-                    subtitle: Text(ctrl.isSyncing
-                        ? tr('正在同步…', 'Syncing…')
-                        : ctrl.syncStatusMessage ?? tr('最近 30 次', 'Last 30')),
-                    children: [
-                      for (final line in history?.events ?? <String>[])
-                        ListTile(dense: true, title: Text(line))
-                    ]),
-                if (versions.isNotEmpty)
-                  ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(tr('冲突版本 · ${versions.length}',
-                          'Conflicts · ${versions.length}')),
-                      children: [
-                        for (final t in versions)
-                          ListTile(
-                              title: Text(t.title),
-                              subtitle: Text(
-                                  '${DateFormat("MM-dd HH:mm").format(t.updatedAt.toLocal())}  ${t.notes}',
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis),
-                              trailing: TextButton(
-                                  onPressed: () async {
-                                    final missing =
-                                        await ctrl.restoreVersion(t);
-                                    if (mounted) {
-                                      setState(() {
-                                        _syncFeedback = false;
-                                        _statusText = missing > 0
-                                            ? tr('任务已恢复，部分附件原件缺失',
-                                                'Restored task. Some files unavailable.')
-                                            : tr('已恢复为新任务，原任务保持不变',
-                                                'Restored a separate copy');
-                                        _statusIsError = false;
-                                      });
-                                    }
-                                  },
-                                  child: Text(tr('恢复副本', 'Restore copy'))))
-                      ])
-              ]);
-            }),
-        if (!mobile && Platform.isWindows) ...[
+        if (p == PrefPage.language)
+          DropdownButtonFormField<String>(
+              value: language.choice,
+              decoration: InputDecoration(
+                  labelText: tr('语言 / Language', 'Language / 语言')),
+              items: [
+                DropdownMenuItem(
+                    value: 'system', child: Text(tr('跟随系统', 'System'))),
+                const DropdownMenuItem(value: 'zh', child: Text('简体中文')),
+                const DropdownMenuItem(value: 'en', child: Text('English'))
+              ],
+              onChanged: (v) {
+                if (v != null) {
+                  language.select(v);
+                  setState(() {});
+                }
+              }),
+        if (p == PrefPage.look)
+          DropdownButtonFormField<ThemeMode>(
+              isExpanded: true,
+              decoration: InputDecoration(labelText: tr('外观', 'Appearance')),
+              value: widget.controller.theme.value,
+              items: [
+                DropdownMenuItem(
+                    value: ThemeMode.system, child: Text(tr('跟随系统', 'System'))),
+                DropdownMenuItem(
+                    value: ThemeMode.light, child: Text(tr('浅色', 'Light'))),
+                DropdownMenuItem(
+                    value: ThemeMode.dark, child: Text(tr('深色', 'Dark'))),
+              ],
+              onChanged: (v) {
+                if (v != null) widget.controller.setTheme(v);
+              }),
+        if (p == PrefPage.date) ...[
+          DropdownButtonFormField<int>(
+              isExpanded: true,
+              decoration: InputDecoration(
+                  labelText: tr('截止日默认提醒', 'Due date reminder'),
+                  helperText: tr(
+                      '仅用于未单独设提醒的任务。早于选定时间截止，或当天错过该时段后新建的任务，会在截止时提醒。',
+                      'Only for tasks without reminders. Earlier deadlines and tasks added later use the due time.'),
+                  helperMaxLines: mobile ? 8 : 4),
+              value: ReminderService.instance.defaultHour,
+              items: [
+                DropdownMenuItem(
+                    value: 6, child: Text(tr('早上 06:00', '06:00'))),
+                DropdownMenuItem(
+                    value: 7, child: Text(tr('早上 07:00', '07:00'))),
+                DropdownMenuItem(
+                    value: 8, child: Text(tr('早上 08:00', '08:00'))),
+                DropdownMenuItem(value: -1, child: Text(tr('关闭自动提醒', 'Off'))),
+              ],
+              onChanged: (v) {
+                if (v != null) widget.controller.setDueHour(v);
+              }),
+        ],
+        if (p == PrefPage.alerts) ...[
+          SwitchListTile(
+              title: Text(tr('完成任务提示音', 'Completion sound')),
+              value: widget.controller.soundEnabled,
+              onChanged: (v) {
+                widget.controller.setSound(v);
+                setState(() {});
+              }),
+          if (mobile && Theme.of(context).platform == TargetPlatform.android)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('精确提醒', 'Exact alarms')),
+              subtitle: Text(_alarmMessage ??
+                  tr('允许「闹钟和提醒」可减少延迟。未授权时仍使用普通提醒。',
+                      'Allow alarms to reduce delays. Standard reminders work without permission.')),
+              trailing: const Icon(Icons.alarm),
+              onTap: () async {
+                final ok = await ReminderService.instance
+                    .requestExact(widget.controller.allTasks);
+                if (!mounted) return;
+                setState(() {
+                  _alarmMessage = ok
+                      ? tr('已启用精确提醒', 'Exact alarms enabled')
+                      : tr('精确提醒未启用，继续使用普通提醒', 'Using standard reminders');
+                });
+              },
+            ),
+        ],
+        if (p == PrefPage.update) UpdatePanel(widget.controller),
+        if (p == PrefPage.about) ...[
+          Text('如期清单 · OnSchedule 3.8.0'),
+          Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => showLicensePage(
+                    context: context, applicationName: 'OnSchedule'),
+                child: Text(tr('第三方许可', 'Third-party licenses')),
+              )),
+        ],
+        if (p == PrefPage.data)
+          ListenableBuilder(
+              listenable: Listenable.merge(
+                  [widget.controller, widget.controller.syncChanges]),
+              builder: (context, _) {
+                final ctrl = widget.controller;
+                final history = ctrl.history;
+                final versions = history?.versions ?? [];
+                return Column(children: [
+                  if (versions.isNotEmpty)
+                    ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(tr('冲突版本 · ${versions.length}',
+                            'Conflicts · ${versions.length}')),
+                        children: [
+                          for (final t in versions)
+                            ListTile(
+                                title: Text(t.title),
+                                subtitle: Text(
+                                    '${DateFormat("MM-dd HH:mm").format(t.updatedAt.toLocal())}  ${t.notes}',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis),
+                                trailing: TextButton(
+                                    onPressed: () async {
+                                      final missing =
+                                          await ctrl.restoreVersion(t);
+                                      if (mounted) {
+                                        setState(() {
+                                          _statusText = missing > 0
+                                              ? tr('任务已恢复，部分附件原件缺失',
+                                                  'Restored task. Some files unavailable.')
+                                              : tr('已恢复为新任务，原任务保持不变',
+                                                  'Restored a separate copy');
+                                          _statusIsError = false;
+                                        });
+                                      }
+                                    },
+                                    child: Text(tr('恢复副本', 'Restore copy'))))
+                        ])
+                ]);
+              }),
+        if (p == PrefPage.desktop && Platform.isWindows) ...[
           const Divider(),
           Padding(
             padding: EdgeInsets.only(top: 4, bottom: 2),
@@ -554,39 +679,40 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             },
           ),
         ],
-        const Divider(),
-        Padding(
-          padding: EdgeInsets.only(top: 4, bottom: 8),
-          child: Text(
-            tr('完整备份（ZIP，含附件，最大 128 MiB）',
-                'ZIP backup with files (128 MiB max)'),
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        if (p == PrefPage.data) ...[
+          Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+              tr('完整备份（ZIP，含附件，最大 128 MiB）',
+                  'ZIP backup with files (128 MiB max)'),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
           ),
-        ),
-        OverflowBar(
-          spacing: 10,
-          overflowSpacing: 8,
-          alignment: MainAxisAlignment.start,
-          overflowAlignment: OverflowBarAlignment.start,
-          children: [
-            OutlinedButton.icon(
-              onPressed: _saving ? null : _exportBackup,
-              icon: const Icon(Icons.download_outlined, size: 18),
-              label: Text(tr('导出本地备份', 'Export backup')),
-            ),
-            OutlinedButton.icon(
-              onPressed: _saving ? null : _importBackup,
-              icon: const Icon(Icons.upload_outlined, size: 18),
-              label: Text(tr('从备份恢复', 'Restore backup')),
-            ),
-          ],
-        ),
-        if (!mobile || !_syncFeedback) ...feedback,
+          OverflowBar(
+            spacing: 10,
+            overflowSpacing: 8,
+            alignment: MainAxisAlignment.start,
+            overflowAlignment: OverflowBarAlignment.start,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _exportBackup,
+                icon: const Icon(Icons.download_outlined, size: 18),
+                label: Text(tr('导出本地备份', 'Export backup')),
+              ),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _importBackup,
+                icon: const Icon(Icons.upload_outlined, size: 18),
+                label: Text(tr('从备份恢复', 'Restore backup')),
+              ),
+            ],
+          ),
+        ],
+        ...feedback,
       ],
     );
     if (mobile) {
       return Scaffold(
-        appBar: AppBar(title: Text(tr('设置与同步', 'Settings & sync'))),
+        appBar: AppBar(title: Text(prefLabel(p))),
         body: SafeArea(
             top: false,
             child: SingleChildScrollView(
@@ -602,9 +728,9 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     return AlertDialog(
       title: Row(
         children: [
-          Icon(Icons.cloud_sync_outlined),
+          Icon(Icons.tune),
           SizedBox(width: 8),
-          Expanded(child: Text(tr('设置与同步', 'Settings & sync'))),
+          Expanded(child: Text(prefLabel(p))),
         ],
       ),
       content: SizedBox(width: 460, child: SingleChildScrollView(child: form)),

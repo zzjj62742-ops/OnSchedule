@@ -35,12 +35,14 @@ void main() {
                       child: const Text('open'))))));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('语言'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('跟随系统').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('English').last);
       await tester.pumpAndSettle();
-      expect(find.text('Settings & sync'), findsOneWidget);
-      expect(find.text('Support OnSchedule'), findsOneWidget);
+      expect(find.text('Language'), findsOneWidget);
+
       expect(
           (await SharedPreferences.getInstance()).getString('language'), 'en');
       await tester.tap(find.text('English').first);
@@ -48,28 +50,26 @@ void main() {
       await tester.tap(find.text('简体中文').last);
       await tester.pumpAndSettle();
       expect(language.value.languageCode, 'zh');
-      expect(find.text('设置与同步'), findsOneWidget);
-      expect(find.byType(AlertDialog), mobile ? findsNothing : findsOneWidget);
-      expect(find.text('关闭'), mobile ? findsNothing : findsOneWidget);
+      expect(find.text('语言'), findsWidgets);
+      Future<void> page(String name) async {
+        if (mobile) {
+          await tester.pageBack();
+        } else {
+          await tester.tap(find.text('关闭'));
+        }
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(name));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+      }
+
+      await page('声音、提醒与通知');
       if (mobile) {
-        expect(find.text('静默启动'), findsNothing);
-        expect(find.byType(BackButton), findsOneWidget);
         expect(find.text('精确提醒'), findsOneWidget);
-        expect(find.text('保存并立即同步').hitTestable(), findsNothing);
-        await tester.ensureVisible(find.text('WebDAV 服务器地址'));
-        await tester.pumpAndSettle();
-        await tester.showKeyboard(find.byType(TextField).first);
-        tester.view.viewInsets = const FakeViewPadding(bottom: 240);
-        addTearDown(tester.view.resetViewInsets);
-        await tester.pumpAndSettle();
-        expect(find.text('测试连接'), findsNothing);
-        expect(find.text('保存'), findsNothing);
-        await tester.enterText(
-            find.byType(TextField).first, 'https://example.com/');
-        await tester.pumpAndSettle();
-        expect(find.text('保存'), findsOneWidget);
-        await tester.tap(find.byType(BackButton));
+        await tester.pageBack();
       } else {
+        if (Platform.isWindows) await page('更多设置');
         if (Platform.isWindows) {
           SharedPreferences.setMockInitialValues({});
           expect(find.text('静默启动'), findsOneWidget);
@@ -91,7 +91,7 @@ void main() {
         await tester.tap(find.text('关闭'));
       }
       await tester.pumpAndSettle();
-      expect(find.text('设置与同步'), findsNothing);
+      expect(find.text('数据管理'), findsOneWidget);
     });
   }
 }

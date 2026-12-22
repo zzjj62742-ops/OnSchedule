@@ -20,9 +20,16 @@ class TaskList {
 
   static const String inboxId = 'inbox';
 
-  String get displayName =>
-      id == inboxId && name == '收集箱' ? tr(name, 'Inbox') : name;
-  Color get color => Color(colorValue);
+  String get displayName => id == inboxId ? tr('默认清单', 'Default list') : name;
+  static Color neutral(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xffaeb5c4)
+          : const Color(0xff606775);
+  Color tint(BuildContext context) =>
+      id == inboxId || colorValue == 0 ? neutral(context) : Color(colorValue);
+  Color get color => colorValue == 0 || id == inboxId
+      ? const Color(0xff808794)
+      : Color(colorValue);
 
   TaskList copyWith({
     String? id,
@@ -80,7 +87,7 @@ class TaskList {
     return TaskList(
       id: json['id'] as String,
       name: json['name'] as String,
-      colorValue: json['colorValue'] as int? ?? 0xFF4772FA,
+      colorValue: json['colorValue'] as int? ?? 0,
       sortOrder: json['sortOrder'] as int? ?? 0,
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
         json['updatedAt'] as int,

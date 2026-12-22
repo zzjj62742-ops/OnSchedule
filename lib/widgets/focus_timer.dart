@@ -1,3 +1,4 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -103,6 +104,33 @@ class FocusClock extends ChangeNotifier {
     }
   }
 
+  AudioPlayer? _music;
+  bool music = false;
+  Future<void> sound() async {
+    try {
+      if (music && running) {
+        final player = _music ??= AudioPlayer();
+        await player.setReleaseMode(ReleaseMode.loop);
+        if (music && running) {
+          await player.play(AssetSource('focus.wav'), volume: .48);
+        }
+      } else {
+        await _music?.stop();
+      }
+    } catch (_) {
+      if (!_disposed) {
+        music = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void toggleMusic() {
+    music = !music;
+    notifyListeners();
+    unawaited(sound());
+  }
+
   void toggle() {
     if (deadline == null) {
       final now = DateTime.now();
@@ -123,6 +151,7 @@ class FocusClock extends ChangeNotifier {
       deadline = null;
       if (left == duration) left -= const Duration(milliseconds: 1);
     }
+    unawaited(sound());
     unawaited(ReminderService.instance.scheduleFocus(
         deadline, tr('$title · 专注结束', '$title · Session complete')));
     notifyListeners();
@@ -134,6 +163,7 @@ class FocusClock extends ChangeNotifier {
     deadline = null;
     _turn?.cancel();
     turning = false;
+    unawaited(sound());
     left = duration;
     notifyListeners();
   }
@@ -141,6 +171,7 @@ class FocusClock extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_music?.dispose());
     _turn?.cancel();
     _timer?.cancel();
     super.dispose();
@@ -207,7 +238,7 @@ class FocusPage extends StatelessWidget {
               return AlertDialog(
                   title: Text(tr('设置时长', 'Duration')),
                   content: SizedBox(
-                      width: 260,
+                      width: 420,
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         const SizedBox(height: 8),
                         Row(children: [
@@ -236,7 +267,7 @@ class FocusPage extends StatelessWidget {
     seconds.dispose();
   }
 
-  Widget controls(BuildContext context, bool compact) {
+  Widget controls(BuildContext context, bool compact, Widget glass) {
     final cs = Theme.of(context).colorScheme;
     final active = clock.started;
     final tasks = controller.widgetTasks;
@@ -297,6 +328,8 @@ class FocusPage extends StatelessWidget {
                                     Icon(Icons.keyboard_arrow_down_rounded,
                                         size: 22, color: cs.onSurfaceVariant)
                                   ]))))),
+          glass,
+          const SizedBox(height: 10),
           if (active)
             time
           else
@@ -320,35 +353,64 @@ class FocusPage extends StatelessWidget {
           SizedBox(height: compact ? 8 : 16),
           SizedBox(
               key: const ValueKey('focusActions'),
-              width: 216,
-              height: 52,
-              child: FilledButton(
-                  onPressed: clock.turning
-                      ? null
-                      : active
-                          ? clock.toggle
-                          : () {
-                              if (task == null && clock.taskId != null) {
-                                clock.choose(null);
-                              }
-                              clock.begin();
-                            },
-                  child: Text(
-                      clock.turning
-                          ? tr('准备', 'Ready')
-                          : clock.running
-                              ? tr('暂停', 'Pause')
-                              : active
-                                  ? tr('继续', 'Resume')
-                                  : 'Start',
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.w600)))),
-          SizedBox(
-              height: 48,
+              width: 240,
+              height: 60,
               child: active
-                  ? TextButton(
-                      onPressed: clock.reset, child: Text(tr('重置', 'Reset')))
-                  : null)
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                          IconButton.outlined(
+                              tooltip: tr('音乐', 'Music'),
+                              onPressed: clock.toggleMusic,
+                              icon: Icon(clock.music
+                                  ? Icons.music_note
+                                  : Icons.music_off_outlined)),
+                          IconButton.filled(
+                              tooltip: clock.running
+                                  ? tr('暂停', 'Pause')
+                                  : tr('继续', 'Resume'),
+                              onPressed: clock.turning ? null : clock.toggle,
+                              iconSize: 36,
+                              padding: const EdgeInsets.all(12),
+                              icon: Icon(clock.running
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded)),
+                          IconButton.outlined(
+                              tooltip: tr('重置', 'Reset'),
+                              icon: const Icon(Icons.restart_alt_rounded),
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                    context: context,
+                                    builder: (ctx) => AlertDialog(
+                                            title: Text(tr('重置本次专注？',
+                                                'Reset this session?')),
+                                            actions: [
+                                              TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.pop(ctx),
+                                                  child:
+                                                      Text(tr('取消', 'Cancel'))),
+                                              FilledButton(
+                                                  onPressed: () =>
+                                                      Navigator.pop(ctx, true),
+                                                  child:
+                                                      Text(tr('重置', 'Reset')))
+                                            ]));
+                                if (ok == true && context.mounted) {
+                                  clock.reset();
+                                }
+                              })
+                        ])
+                  : FilledButton(
+                      onPressed: () {
+                        if (task == null && clock.taskId != null) {
+                          clock.choose(null);
+                        }
+                        clock.begin();
+                      },
+                      child: Text(tr('开始', 'Start'),
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w600)))),
         ]));
   }
 
@@ -397,15 +459,7 @@ class FocusPage extends StatelessWidget {
                                           started: clock.started,
                                           flowing: clock.running,
                                           turns: clock.turns));
-                                  return Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        glass,
-                                        SizedBox(height: compact ? 0 : 4),
-                                        TooltipVisibility(
-                                            visible: false,
-                                            child: controls(context, compact))
-                                      ]);
+                                  return controls(context, compact, glass);
                                 })))));
           }))
         ]));

@@ -424,6 +424,7 @@ class SyncService {
 
       for (final t in mergedTasks) {
         if (t.isDeleted && t.updatedAt.isBefore(tombstoneCutoff)) {
+          if (t.isCompleted) retired.add('c:${t.id}');
           retired.add('t:${t.id}');
         }
       }
@@ -512,6 +513,13 @@ class SyncService {
       } else {
         await db.verifySnapshot(expected);
       }
+      final previous = prefs.getStringList('completedArchive') ?? <String>[];
+      final archive = {
+        ...previous,
+        for (final key in retired)
+          if (key.startsWith('c:')) key.substring(2)
+      };
+      await prefs.setStringList('completedArchive', archive.toList());
       await history.checkpoint(prunedTasks);
       if (missing > 0) {
         return SyncResult(
@@ -571,7 +579,10 @@ class SyncService {
             : tr('同步成功$extra', 'Synced$extra'),
         uploadedAttachments: uploaded,
         downloadedAttachments: downloaded,
-        dataChanged: localChanged || uploaded > 0 || downloaded > 0,
+        dataChanged: localChanged ||
+            archive.length != previous.length ||
+            uploaded > 0 ||
+            downloaded > 0,
         syncedAt: now,
       );
     } catch (e) {

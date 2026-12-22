@@ -38,7 +38,7 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
                   () => ctrl.selectSmartFilter(v));
             }
             for (final l in ctrl.lists) {
-              add(l.name, Icons.tag, () => ctrl.selectList(l.id));
+              add(l.displayName, Icons.tag, () => ctrl.selectList(l.id));
             }
             for (final t
                 in ctrl.allTasks.where((t) => !t.isTrashed && !t.isDeleted)) {

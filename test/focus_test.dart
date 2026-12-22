@@ -45,14 +45,13 @@ void main() {
           ? '暂停'
           : clock.started
               ? '继续'
-              : 'Start';
-      expect(tester.getCenter(find.text(label)).dx,
-          tester.getCenter(find.text(clock.label)).dx);
+              : '开始';
       expect(
-          find.descendant(
-              of: find.byKey(const ValueKey('focusActions')),
-              matching: find.byType(Icon)),
-          findsNothing);
+          tester
+              .getCenter(
+                  clock.started ? find.byTooltip(label) : find.text(label))
+              .dx,
+          bounds.center.dx);
       return bounds;
     }
 
@@ -85,7 +84,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
     expect(clock.label, '00:12');
-    await tester.tap(find.text('Start'));
+    await tester.tap(find.text('开始'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 390));
     expect(clock.turning, true);
@@ -94,7 +93,7 @@ void main() {
     expect(clock.running, true);
     expect(clock.turns, 1);
     expect(actionBounds(), idle);
-    await tester.tap(find.text('暂停'));
+    await tester.tap(find.byTooltip('暂停'));
     await tester.pumpAndSettle();
     expect(actionBounds(), idle);
     final left = clock.left;
@@ -103,11 +102,14 @@ void main() {
     tester.view.physicalSize = const Size(920, 500);
     await tester.pumpAndSettle();
     final desktop = actionBounds();
-    await tester.tap(find.text('继续'));
+    await tester.tap(find.byTooltip('继续'));
     await tester.pump();
     expect(clock.turns, 1);
     expect(clock.running, true);
     expect(actionBounds(), desktop);
+    await tester.tap(find.byTooltip('重置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.text('重置'));
     await tester.pumpAndSettle();
     expect(clock.label, '00:12');

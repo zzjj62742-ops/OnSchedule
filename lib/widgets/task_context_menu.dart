@@ -211,7 +211,7 @@ Future<void> showTaskContextMenu(
               value: l.id,
               child: Row(
                 children: [
-                  Icon(Icons.folder_rounded, size: 17, color: l.color),
+                  Icon(Icons.circle, size: 17, color: l.tint(context)),
                   const SizedBox(width: 10),
                   Expanded(child: Text(l.displayName)),
                   if (task.listId == l.id)

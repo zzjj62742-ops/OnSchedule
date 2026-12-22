@@ -124,7 +124,8 @@ class TaskTile extends StatelessWidget {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(Icons.circle,
-                                              size: 7, color: list!.color),
+                                              size: 7,
+                                              color: list!.tint(context)),
                                           const SizedBox(width: 5),
                                           Flexible(
                                               child: Text(list!.displayName,

@@ -196,9 +196,9 @@ class AppController extends ChangeNotifier {
     if (_activeSmartFilter != null) {
       switch (_activeSmartFilter!) {
         case SmartFilter.all:
-          return tr('全部任务', 'All tasks');
+          return tr('收集箱', 'Inbox');
         case SmartFilter.today:
-          return tr('今日任务', 'Today');
+          return tr('今天', 'Today');
         case SmartFilter.next7Days:
           return tr('最近7天', 'Next 7 days');
         case SmartFilter.focus:
@@ -208,7 +208,7 @@ class AppController extends ChangeNotifier {
         case SmartFilter.completed:
           return tr('已完成', 'Completed');
         case SmartFilter.trash:
-          return tr('垃圾桶', 'Trash');
+          return tr('回收站', 'Trash');
       }
     }
     final list = getListById(_activeListId);
@@ -408,6 +408,27 @@ class AppController extends ChangeNotifier {
     return result;
   }
 
+  bool get soundEnabled => _prefs?.getBool('taskSound') ?? true;
+  void setSound(bool value) {
+    _prefs?.setBool('taskSound', value);
+    notifyListeners();
+  }
+
+  String get nickname =>
+      _prefs?.getString('profileName') ?? tr('如期清单', 'OnSchedule');
+  String? get avatar => _prefs?.getString('profileAvatar');
+  Future<void> profile(String name, String? image) async {
+    await _prefs?.setString('profileName', name);
+    if (image != null) await _prefs?.setString('profileAvatar', image);
+    notifyListeners();
+  }
+
+  Set<String> _past = {};
+  int get completedCount =>
+      {..._past, ..._tasks.where((t) => t.isCompleted).map((t) => t.id)}
+          .difference(
+              _tasks.where((t) => !t.isCompleted).map((t) => t.id).toSet())
+          .length;
   String? loadError, syncWarning;
   Future<void> initialize() async {
     language.removeListener(_refreshWidget);
@@ -503,7 +524,15 @@ class AppController extends ChangeNotifier {
 
   Future<void> _reloadFromDb({bool rescheduleReminders = false}) async {
     _lists = await _db.getAllLists();
-    _tasks = await _db.getAllTasks();
+    final rows = await _db.getAllTasks(includeDeleted: true);
+    _tasks = rows.where((t) => !t.isDeleted).toList();
+    _past = {
+      ...?_prefs?.getStringList('completedArchive'),
+      for (final t in rows)
+        if (t.isDeleted && t.isCompleted) t.id
+    };
+    _past.removeAll(rows.where((t) => !t.isCompleted).map((t) => t.id));
+    await _prefs?.setStringList('completedArchive', _past.toList());
     unawaited(_refreshWidget());
     _subtasks = await _db.getAllSubtasks();
     _attachments = await _db.getAllAttachments();
@@ -756,7 +785,7 @@ class AppController extends ChangeNotifier {
           notifyListeners();
         });
         notifyListeners();
-        onCompleted?.call();
+        if (soundEnabled) onCompleted?.call();
       }
       final now = DateTime.now();
       final tomorrow = DateTime(now.year, now.month, now.day + 1);
@@ -773,7 +802,7 @@ class AppController extends ChangeNotifier {
         final finish = today && !_tasks.any(dueToday) && !_celebrated;
         if (finish) {
           _celebrated = true;
-          onFinish?.call();
+          if (soundEnabled) onFinish?.call();
         }
         completionNotice?.call(finish, () => _undo(task, next));
       }
