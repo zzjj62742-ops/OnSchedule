@@ -1,5 +1,18 @@
 # 更新日志 (Changelog)
 
+## [v3.6.0]
+
+- 今日任务保留未完成的逾期任务，并用浅红色标注。
+- 周历按时间排列任务，电脑端七天分栏，手机端按天纵向浏览。
+- 清单支持直接重命名和多选删除。删除时可迁移任务，默认移到收集箱，也可将任务移入垃圾桶。
+- 手机端整合顶部菜单，显示同步时间，精简添加任务入口并调整新建任务表单顺序。
+- Windows 图片复制同时提供位图和文件格式，支持从任务详情拖出图片到桌面。
+
+- Today highlights overdue tasks. Week view orders tasks by time in seven desktop columns or a vertical mobile agenda.
+- Rename lists inline and delete multiple lists. Move their tasks to Inbox by default, another list or Trash.
+- Mobile now shows sync time alongside a single menu and simplifies task creation.
+- Windows supports copying images as both bitmaps and files and dragging them from task details to the desktop.
+
 ## [v3.5.0]
 
 - 新增简体中文、English 和跟随系统。打开「设置与同步 → 语言」切换，偏好仅保存在本机。
