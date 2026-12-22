@@ -2,18 +2,11 @@ import 'planning.dart';
 import 'task_item.dart';
 import 'task_list.dart';
 
-enum DayGroup { late, today, week, undated, done }
+enum DayGroup { late, today, week, undated }
 
 DayGroup? dayGroup(TaskItem task, DateTime now) {
-  if (task.isDeleted || task.isTrashed) return null;
-  final start = DateTime(now.year, now.month, now.day);
+  if (task.isDeleted || task.isTrashed || task.isCompleted) return null;
   final tomorrow = DateTime(now.year, now.month, now.day + 1);
-  if (task.isCompleted) {
-    final at = task.completedAt?.toLocal();
-    return at != null && !at.isBefore(start) && at.isBefore(tomorrow)
-        ? DayGroup.done
-        : null;
-  }
   final date = task.dueDate?.toLocal();
   if (date == null) return DayGroup.undated;
   if (date.isBefore(now)) return DayGroup.late;

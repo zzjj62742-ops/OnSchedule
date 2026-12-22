@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,50 @@ import 'package:onschedule/services/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('manual check defers without downloading even with automatic enabled',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = UpdateService.instance;
+    service.current = '3.7.1';
+    service.automatic = true;
+    final name = Platform.isWindows
+        ? 'OnSchedule-Windows-x64-v4.0.0.zip'
+        : 'OnSchedule-Android-v4.0.0.apk';
+    final requests = <Uri>[];
+    var asked = false;
+    await http.runWithClient(
+        () => service.check((asset) async {
+              asked = true;
+              expect(asset.version, '4.0.0');
+              return false;
+            }),
+        () => MockClient((request) async {
+              requests.add(request.url);
+              return http.Response(
+                  jsonEncode({
+                    'tag_name': 'v4.0.0',
+                    'assets': [
+                      {
+                        'name': name,
+                        'browser_download_url':
+                            'https://github.com/zzjj62742-ops/OnSchedule/releases/download/v4.0.0/$name',
+                        'digest': 'sha256:${sha256.convert([1])}',
+                        'size': 1
+                      }
+                    ]
+                  }),
+                  200);
+            }));
+    expect(asked, isTrue);
+    expect(requests.single.path, endsWith('latest.json'));
+    expect(service.ready, isNull);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getString('deferredDownloadVersion'),
+        '4.0.0');
+    service.current = '';
+    service.automatic = false;
+  });
   test('current manifest skips release API', () async {
     final client = MockClient((req) async {
       expect(req.url.path, endsWith('/latest/download/latest.json'));

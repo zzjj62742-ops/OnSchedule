@@ -199,7 +199,7 @@ class UpdateAsset {
 class UpdateService extends ChangeNotifier {
   static final instance = UpdateService._();
   UpdateService._();
-  bool automatic = true, busy = false;
+  bool automatic = false, busy = false;
   String current = '', message = tr('检查更新', 'Check for updates');
   UpdateAsset? ready;
   String? _available;
@@ -211,7 +211,7 @@ class UpdateService extends ChangeNotifier {
   Future<void> start() async {
     if (!Platform.isWindows && !Platform.isAndroid) return;
     _prefs = await SharedPreferences.getInstance();
-    automatic = _prefs.getBool('autoUpdate') ?? true;
+    automatic = _prefs.getBool('autoUpdate') ?? false;
     final spec = await rootBundle.loadString('pubspec.yaml');
     current = RegExp(r'^version:\s*(\d+\.\d+\.\d+)', multiLine: true)
         .firstMatch(spec)![1]!;
@@ -265,7 +265,7 @@ class UpdateService extends ChangeNotifier {
         ready == null &&
         (_checked == null ||
             DateTime.now().difference(_checked!).inHours >= 6)) {
-      unawaited(check());
+      unawaited(_check(background: true));
     }
   }
 
@@ -281,7 +281,12 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> check() async {
+  Future<void> check(Future<bool> Function(UpdateAsset) confirm) =>
+      _check(background: false, confirm: confirm);
+
+  Future<void> _check(
+      {required bool background,
+      Future<bool> Function(UpdateAsset)? confirm}) async {
     if (busy || current.isEmpty) return;
     busy = true;
     _checked = DateTime.now();
@@ -295,6 +300,25 @@ class UpdateService extends ChangeNotifier {
         _status(tr('已是最新版本', 'Up to date'));
         return;
       }
+      _status(
+          tr('发现新版 ${asset.version}', 'Version ${asset.version} available'));
+      const deferredKey = 'deferredDownloadVersion';
+      if (background) {
+        if (!automatic || _prefs.getString(deferredKey) == asset.version) {
+          return;
+        }
+      } else {
+        final accepted = await confirm!(asset);
+        final prefs = await SharedPreferences.getInstance();
+        if (!accepted) {
+          await prefs.setString(deferredKey, asset.version);
+          _status(tr('已暂缓更新至 ${asset.version}，可随时重新检查',
+              'Update deferred. Check again anytime.'));
+          return;
+        }
+        await prefs.remove(deferredKey);
+      }
+      _status(tr('正在准备下载…', 'Preparing download…'));
       final base = await getTemporaryDirectory();
       final dir = await Directory(
               p.join(base.path, 'OnSchedule-updates', asset.version))

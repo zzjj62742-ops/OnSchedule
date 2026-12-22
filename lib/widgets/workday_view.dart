@@ -15,7 +15,7 @@ class WorkdayView extends StatefulWidget {
 }
 
 class _WorkdayViewState extends State<WorkdayView> {
-  final closed = {DayGroup.done, DayGroup.week, DayGroup.undated};
+  final closed = {DayGroup.week, DayGroup.undated};
   bool saving = false;
   Future<void> move(List<TaskItem> rows, bool pick) async {
     if (saving) return;
@@ -73,7 +73,6 @@ class _WorkdayViewState extends State<WorkdayView> {
       tr('今天', 'Today'),
       tr('未来 7 天', 'Next 7 days'),
       tr('无日期', 'No date'),
-      tr('已完成', 'Completed')
     ];
     final items = <Object>[];
     for (final g in DayGroup.values) {

@@ -83,7 +83,7 @@ class _FastEntryState extends State<FastEntry> {
               isDense: true,
               filled: true,
               fillColor: cs.surfaceContainerHighest.withAlpha(80),
-              hintText: tr('添加任务，试试「明天9点 开会 !1」', 'Add a task  ·  !1  #list'),
+              hintText: tr('添加任务', 'Add a task'),
               hintStyle: Theme.of(context)
                   .textTheme
                   .bodyMedium

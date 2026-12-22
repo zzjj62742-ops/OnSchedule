@@ -23,7 +23,7 @@ void main() {
     expect(dayGroup(task(null), now), DayGroup.undated);
     expect(
         dayGroup(task(null).copyWith(isCompleted: true, completedAt: now), now),
-        DayGroup.done);
+        isNull);
     expect(dayGroup(task(null).copyWith(isTrashed: true), now), isNull);
   });
   test('move to today avoids immediate overdue and future dates keep alarms',

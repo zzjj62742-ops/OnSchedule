@@ -5,6 +5,43 @@ import 'package:flutter/material.dart';
 import '../services/update_service.dart';
 import '../state/app_controller.dart';
 
+Future<bool> confirmDownload(BuildContext context, UpdateAsset asset) async {
+  if (!context.mounted) return false;
+  return await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(tr(
+              '发现新版 ${asset.version}', 'Version ${asset.version} available')),
+          content: SingleChildScrollView(
+              child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${(asset.size / 1048576).toStringAsFixed(1)} MB'),
+              if (asset.notes.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(asset.notes),
+              ],
+              const SizedBox(height: 12),
+              Text(
+                  tr('下载后需确认安装。选择暂不更新后，此版本不会在后台下载。',
+                      'Installation requires confirmation. Later skips background downloads for this version.'),
+                  style: Theme.of(ctx).textTheme.bodySmall),
+            ],
+          )),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('暂不更新', 'Later'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tr('立即下载', 'Download now'))),
+          ],
+        ),
+      ) ??
+      false;
+}
+
 Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
   final updates = UpdateService.instance;
   final asset = updates.ready;
@@ -120,7 +157,7 @@ class UpdatePanel extends StatelessWidget {
               SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(tr('自动下载更新', 'Auto-download updates')),
-                  subtitle: Text(tr('使用当前网络下载，安装前确认',
+                  subtitle: Text(tr('开启后在后台下载新版，安装前仍需确认。手动检查时先询问。',
                       'Use current network. Ask before installing.')),
                   value: updates.automatic,
                   onChanged:
@@ -164,7 +201,8 @@ class UpdatePanel extends StatelessWidget {
                           onPressed: updates.busy || updates.current.isEmpty
                               ? null
                               : updates.ready == null
-                                  ? updates.check
+                                  ? () => updates.check((asset) =>
+                                      confirmDownload(context, asset))
                                   : () => confirmUpdate(context, controller),
                           child: Text(updates.ready == null
                               ? tr('检查更新', 'Check for updates')

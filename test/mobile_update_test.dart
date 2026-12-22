@@ -7,6 +7,19 @@ import 'package:onschedule/widgets/mobile_update_notice.dart';
 import 'package:onschedule/widgets/update_panel.dart';
 
 void main() {
+  testWidgets('download prompt waits for explicit choice', (tester) async {
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: Text('start'))));
+    for (final accept in [false, true]) {
+      final result = confirmDownload(tester.element(find.text('start')),
+          UpdateAsset('4.0.0', '', Uri(), 1048576, notes: '新版说明'));
+      await tester.pumpAndSettle();
+      expect(find.text('新版说明'), findsOneWidget);
+      await tester.tap(find.text(accept ? '立即下载' : '暂不更新'));
+      await tester.pumpAndSettle();
+      expect(await result, accept);
+    }
+  });
   testWidgets(
       'ready update stays visible until dismissed, badge and settings persist',
       (tester) async {
