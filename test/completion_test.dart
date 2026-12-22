@@ -97,10 +97,18 @@ void main() {
     expect(find.byIcon(Icons.settings_outlined), findsNothing);
     expect(find.byTooltip('云同步'), findsOneWidget);
     expect(find.byTooltip('编辑清单'), findsOneWidget);
-    expect(tester.getCenter(find.byTooltip('编辑清单')).dy,
-        tester.getCenter(find.byTooltip('新建清单')).dy);
-    expect(tester.getCenter(find.byTooltip('新建清单')).dx,
-        greaterThan(tester.getCenter(find.byTooltip('编辑清单')).dx));
+    final edit = tester.getCenter(find.byTooltip('编辑清单'));
+    final add = tester.getCenter(find.text('添加新清单'));
+    final inbox = find.widgetWithText(ListTile, 'inbox');
+    expect(edit.dy, lessThan(add.dy));
+    expect(add.dy, lessThan(tester.getCenter(inbox).dy));
+    final count = tester.widget<ListTile>(inbox).trailing!;
+    expect(edit.dx, closeTo(tester.getCenter(find.byWidget(count)).dx, 0.5));
+    await tester.tap(find.text('添加新清单'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建清单'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('编辑清单'));
     await tester.pumpAndSettle();
     expect(find.text('inbox'), findsOneWidget);

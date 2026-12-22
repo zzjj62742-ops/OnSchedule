@@ -145,7 +145,7 @@ class _HomeSidebarState extends State<HomeSidebar> {
           child: Column(children: [
             if (title != null) ...[
               Padding(
-                padding: const EdgeInsets.only(left: 10, right: 2),
+                padding: const EdgeInsets.only(left: 10, right: 7),
                 child: SizedBox(
                     height: 38,
                     child: Row(children: [
@@ -392,6 +392,23 @@ class _HomeSidebarState extends State<HomeSidebar> {
                   section(
                       tr('我的清单', 'My lists'),
                       [
+                        if (!editing)
+                          ListTile(
+                            dense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 13),
+                            minLeadingWidth: 20,
+                            horizontalTitleGap: 10,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                            leading: Icon(Icons.add_rounded,
+                                size: 20, color: cs.primary),
+                            title: Text(tr('添加新清单', 'Add new list'),
+                                style: TextStyle(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w500)),
+                            onTap: () => showListEditor(context, ctrl),
+                          ),
                         ...ctrl.lists
                             .where((l) => l.id == TaskList.inboxId)
                             .map(
@@ -538,15 +555,6 @@ class _HomeSidebarState extends State<HomeSidebar> {
                                           : Icons.edit_outlined,
                                       size: 18),
                                   onPressed: toggleEditing)),
-                        if (!editing)
-                          SizedBox(
-                              width: 40,
-                              child: IconButton(
-                                  tooltip: tr('新建清单', 'New list'),
-                                  icon: Icon(Icons.add_circle_outline,
-                                      size: 19, color: cs.primary),
-                                  onPressed: () =>
-                                      showListEditor(context, ctrl))),
                       ])),
                 ],
               ),
