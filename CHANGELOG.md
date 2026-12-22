@@ -1,5 +1,14 @@
 # 更新日志 (Changelog)
 
+## [v3.6.3]
+
+- 「添加新清单」移到「我的清单」标题下方，右上角的编辑按钮与任务数量对齐。
+- 侧栏底部新增「支持我们」。点击右上角的同步时间可手动同步，设置在「⋯」菜单中。
+- Android 从 v3.6.0 或更早版本升级时会独立安装，请先备份或同步，确认新应用数据完整后再卸载旧版。
+- Add new list now appears above Inbox. The edit button aligns with task counts.
+- Open Support us at the bottom of the sidebar. Tap the sync time to sync manually or open Settings from the ⋯ menu.
+- Android installs separately from v3.6.0 and earlier. Back up or sync first and verify your data before uninstalling the old app.
+
 ## [v3.6.2]
 
 - **Android 用户请先备份或同步。** 从 v3.6.0 及更早版本升级时，新应用会独立安装。请在新应用中恢复备份或同步，核对任务和附件后再卸载旧应用。
