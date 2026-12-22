@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:tickflow/services/update_service.dart';
+import 'package:onschedule/services/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

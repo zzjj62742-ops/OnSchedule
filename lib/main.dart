@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -8,11 +8,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'screens/home_screen.dart';
 import 'services/update_service.dart';
+import 'services/storage_paths.dart';
 import 'services/desktop_service.dart';
 import 'state/app_controller.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) await migrateWindowsSettings();
   final silent = Platform.isWindows &&
       await DesktopService.instance.shouldStartHidden(args);
   final isPrimary =
@@ -20,6 +22,7 @@ Future<void> main(List<String> args) async {
   if (!isPrimary) {
     exit(0);
   }
+  await migrateLocalData();
   await language.init();
   await DesktopService.instance.initWindow(silent: silent);
   runApp(const OnScheduleApp());

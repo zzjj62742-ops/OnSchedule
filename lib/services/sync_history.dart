@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';

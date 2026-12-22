@@ -1,14 +1,14 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tickflow/models/attachment_item.dart';
-import 'package:tickflow/models/subtask_item.dart';
-import 'package:tickflow/models/task_item.dart';
-import 'package:tickflow/models/task_list.dart';
-import 'package:tickflow/services/database_service.dart';
-import 'package:tickflow/state/app_controller.dart';
-import 'package:tickflow/widgets/task_tile.dart';
-import 'package:tickflow/screens/home_screen.dart';
+import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/subtask_item.dart';
+import 'package:onschedule/models/task_item.dart';
+import 'package:onschedule/models/task_list.dart';
+import 'package:onschedule/services/database_service.dart';
+import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/widgets/task_tile.dart';
+import 'package:onschedule/screens/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _MemoryDb extends Fake implements DatabaseService {

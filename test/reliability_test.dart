@@ -3,12 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tickflow/services/backup.dart';
-import 'package:tickflow/services/sync_history.dart';
-import 'package:tickflow/services/settings_service.dart';
-import 'package:tickflow/models/task_item.dart';
-import 'package:tickflow/models/attachment_item.dart';
-import 'package:tickflow/widgets/focus_timer.dart';
+import 'package:onschedule/services/backup.dart';
+import 'package:onschedule/services/sync_history.dart';
+import 'package:onschedule/services/settings_service.dart';
+import 'package:onschedule/models/task_item.dart';
+import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/widgets/focus_timer.dart';
 
 void main() {
   final now = DateTime.utc(2026, 1, 30);

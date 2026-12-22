@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';

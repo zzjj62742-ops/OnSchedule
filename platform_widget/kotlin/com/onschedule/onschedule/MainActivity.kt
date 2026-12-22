@@ -1,4 +1,4 @@
-package com.tickflow.tickflow
+package com.onschedule.onschedule
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager

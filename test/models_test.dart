@@ -3,10 +3,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:tickflow/models/attachment_item.dart';
-import 'package:tickflow/models/task_item.dart';
-import 'package:tickflow/services/sync_service.dart';
-import 'package:tickflow/services/webdav_client.dart';
+import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/task_item.dart';
+import 'package:onschedule/services/sync_service.dart';
+import 'package:onschedule/services/webdav_client.dart';
 
 void main() {
   group('RepeatRule', () {

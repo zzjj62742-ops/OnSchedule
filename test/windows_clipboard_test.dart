@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tickflow/services/windows_clipboard.dart';
+import 'package:onschedule/services/windows_clipboard.dart';
 import 'package:win32/win32.dart';
 
 void main() {

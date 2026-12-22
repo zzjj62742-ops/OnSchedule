@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';

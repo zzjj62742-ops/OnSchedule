@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tickflow/models/planning.dart';
-import 'package:tickflow/widgets/task_motion.dart';
+import 'package:onschedule/models/planning.dart';
+import 'package:onschedule/widgets/task_motion.dart';
 
 void main() {
   final now = DateTime(2026, 12, 31, 10);

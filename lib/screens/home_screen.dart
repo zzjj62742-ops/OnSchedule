@@ -1,5 +1,5 @@
 import 'package:intl/intl.dart';
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:io';
 import '../services/update_service.dart';
 import '../widgets/update_panel.dart';

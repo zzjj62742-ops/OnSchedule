@@ -1,10 +1,10 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tickflow/state/app_controller.dart';
-import 'package:tickflow/widgets/sync_settings_dialog.dart';
+import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/widgets/sync_settings_dialog.dart';
 
 void main() {
   for (final mobile in [true, false]) {

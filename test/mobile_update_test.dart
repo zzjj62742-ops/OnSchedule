@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tickflow/state/app_controller.dart';
-import 'package:tickflow/services/update_service.dart';
-import 'package:tickflow/widgets/mobile_update_notice.dart';
-import 'package:tickflow/widgets/update_panel.dart';
+import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/services/update_service.dart';
+import 'package:onschedule/widgets/mobile_update_notice.dart';
+import 'package:onschedule/widgets/update_panel.dart';
 
 void main() {
   testWidgets(

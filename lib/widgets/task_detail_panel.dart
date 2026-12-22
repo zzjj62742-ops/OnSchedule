@@ -1,5 +1,5 @@
 import '../services/file_drag.dart';
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'dart:io';
 

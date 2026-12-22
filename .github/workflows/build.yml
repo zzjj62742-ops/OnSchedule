@@ -32,7 +32,7 @@ jobs:
 
       - name: Generate Android scaffold
         run: |
-          flutter create --platforms=android --org com.tickflow --project-name tickflow .
+          flutter create --platforms=android --org com.onschedule --project-name onschedule .
           rm -f test/widget_test.dart
 
       - name: Configure Android permissions, icons & desugaring
@@ -105,7 +105,7 @@ jobs:
                   f"{receivers}\n    </application>",
                   1,
               )
-          manifest = manifest.replace('android:label="tickflow"', 'android:label="@string/onschedule_name"')
+          manifest = manifest.replace('android:label="onschedule"', 'android:label="@string/onschedule_name"')
           assert 'android:label="@string/onschedule_name"' in manifest
           for folder, label in [("values", "OnSchedule"), ("values-zh", "如期清单")]:
               target = manifest_path.parent / "res" / folder / "brand.xml"
@@ -140,7 +140,7 @@ jobs:
           ks_alias = os.environ.get("ANDROID_KEY_ALIAS", "").lstrip("\ufeff").strip()
           key_pwd = os.environ.get("ANDROID_KEY_PASSWORD", "").lstrip("\ufeff").strip()
           if ks_b64 and ks_pwd and ks_alias and key_pwd:
-              p12_path = Path("android/app/tickflow-release.p12")
+              p12_path = Path("android/app/onschedule-release.p12")
               p12_path.write_bytes(base64.b64decode(ks_b64))
               kt = subprocess.run(
                   [
@@ -165,6 +165,10 @@ jobs:
               ]
               assert aliases, f"No alias found in keystore. keytool output:\n{kt.stdout}"
               effective_alias = ks_alias if ks_alias in aliases else aliases[0]
+              import hashlib
+              cert = subprocess.check_output(["keytool", "-exportcert", "-alias", effective_alias,
+                                              "-keystore", str(p12_path), "-storepass", ks_pwd])
+              (Path(os.environ["RUNNER_TEMP"]) / "onschedule-cert").write_text(hashlib.sha256(cert).hexdigest())
               subprocess.run(
                   [
                       "keytool",
@@ -183,7 +187,7 @@ jobs:
               signing_block = (
                   '    signingConfigs {\n'
                   '        release {\n'
-                  '            storeFile file("tickflow-release.p12")\n'
+                  '            storeFile file("onschedule-release.p12")\n'
                   '            storeType "PKCS12"\n'
                   f'            storePassword "{ks_pwd}"\n'
                   f"            keyAlias '{effective_alias}'\n"
@@ -231,7 +235,10 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             CERT_INFO=$(keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk)
             echo "$CERT_INFO"
-            echo "$CERT_INFO" | grep -q "CN=TickFlow"
+            # Compare the signing certificate to the configured release key.
+            expected=$(cat "$RUNNER_TEMP/onschedule-cert")
+            actual=$(echo "$CERT_INFO" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+            test "$actual" = "$expected"
             if echo "$CERT_INFO" | grep -q "CN=Android Debug"; then
               echo "ERROR: APK was signed with Android Debug key!"
               exit 1
@@ -261,20 +268,20 @@ jobs:
       - name: Generate Windows scaffold
         shell: pwsh
         run: |
-          flutter create --platforms=windows --org com.tickflow --project-name tickflow .
+          flutter create --platforms=windows --org com.onschedule --project-name onschedule .
           Remove-Item -Force -ErrorAction SilentlyContinue test\widget_test.dart
           Copy-Item -Force assets\app_icon.ico windows\runner\resources\app_icon.ico
 
-          # Keep ProductName and CompanyName stable for path_provider settings.
+          # Windows settings migrate before the first preferences read.
           $rc = 'windows/runner/Runner.rc'
-          (Get-Content $rc -Raw).Replace('"FileDescription", "tickflow"', '"FileDescription", "OnSchedule"').Replace('"tickflow.exe"', '"OnSchedule.exe"') | Set-Content $rc -Encoding utf8
+          (Get-Content $rc -Raw).Replace('"onschedule"', '"OnSchedule"').Replace('"onschedule.exe"', '"OnSchedule.exe"') | Set-Content $rc -Encoding utf8
           # Dart decides when to show the window, including silent login launches.
           $window = 'windows/runner/flutter_window.cpp'
           $source = Get-Content $window -Raw
           if (!$source.Contains('this->Show();')) { throw 'Review Flutter runner window startup' }
           $source.Replace('this->Show();', '// Visibility is controlled by DesktopService.') | Set-Content $window -Encoding utf8
           $main = 'windows/runner/main.cpp'
-          (Get-Content $main -Raw).Replace('L"tickflow"', 'L"OnSchedule"') | Set-Content $main -Encoding utf8
+          (Get-Content $main -Raw).Replace('L"onschedule"', 'L"OnSchedule"') | Set-Content $main -Encoding utf8
 
       - name: Ensure C++ ATL for flutter_secure_storage
         shell: pwsh
@@ -305,7 +312,9 @@ jobs:
       - name: Package Windows ZIP
         shell: pwsh
         run: |
-          Rename-Item -LiteralPath "build/windows/x64/runner/Release/tickflow.exe" -NewName "OnSchedule.exe"
+          $release = 'build/windows/x64/runner/Release'
+          Rename-Item -LiteralPath "$release/onschedule.exe" -NewName "runner.tmp.exe"
+          Rename-Item -LiteralPath "$release/runner.tmp.exe" -NewName "OnSchedule.exe"
           # Older updaters reject root files other than the executable and DLLs.
           $manifest = 'build/windows/x64/runner/Release/native_assets.yaml'
           if (Test-Path -LiteralPath $manifest) {
@@ -315,7 +324,9 @@ jobs:
             }
             Remove-Item -LiteralPath $manifest
           }
-          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "OnSchedule-Windows-x64.zip" -Force
+          # Explicit inputs match the legacy Windows updater. Never ship .lib or .exp.
+          $files = @("$release/OnSchedule.exe", "$release/data", "$release/*.dll")
+          Compress-Archive -Path $files -DestinationPath "OnSchedule-Windows-x64.zip" -Force
 
       - name: Upload Windows ZIP
         uses: actions/upload-artifact@v4

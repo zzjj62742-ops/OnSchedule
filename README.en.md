@@ -7,6 +7,8 @@
   <p>Work offline, keep files with tasks, and sync through your own WebDAV storage.</p>
 </div>
 
+Android builds with `com.onschedule.onschedule` install separately from the old app. Back up or sync first, then restore and verify your tasks before uninstalling the old app.
+
 ## Get started
 
 [Download the latest release](https://github.com/zzjj62742-ops/OnSchedule/releases/latest) · [Set up sync](#set-up-sync) · [Changelog in Chinese](CHANGELOG.md)
@@ -70,7 +72,7 @@ Attach images or files with **+**. On Windows, drag files into a task or paste a
 
 1. Create an app password with your WebDAV provider. For [Nutstore](https://www.jianguoyun.com/), go to **账户信息 → 安全选项 → 第三方应用管理 → 添加应用** and enter OnSchedule.
 2. Open **Settings & sync (设置与同步)** using the sidebar gear. Enter the WebDAV URL, account and app password. Nutstore uses `https://dav.jianguoyun.com/dav/` and your account email.
-3. Use the same folder on both devices. New setups default to `OnSchedule`. Older installations may still use `TickFlow`.
+3. Use the same folder on both devices. New setups default to `OnSchedule`. Keep the existing remote folder on upgraded devices.
 4. Test the connection (测试连接), then save and sync (保存并立即同步). Add a task on Windows, press Ctrl+R and sync on Android to check that it appears.
 
 Tasks live in local SQLite storage. Attachments sync through WebDAV and are cached locally. If both devices edit a task offline, the newer edit takes precedence. Settings shows the last 30 sync results and up to 50 local conflict versions. Restore a copy (恢复副本) creates a separate task without subtasks or attachments.
@@ -89,7 +91,7 @@ Enable automatic downloads (自动下载更新) to check at launch and every six
 Use Flutter 3.27.x and Dart. The app uses Material 3, SQLite, shared_preferences, window_manager, tray_manager and flutter_local_notifications.
 
 ```bash
-flutter create --platforms=windows,android --org com.tickflow --project-name tickflow .
+flutter create --platforms=windows,android --org com.onschedule --project-name onschedule .
 flutter pub get
 flutter devices
 ```

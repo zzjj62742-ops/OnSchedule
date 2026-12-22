@@ -5,16 +5,16 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:tickflow/models/attachment_item.dart';
-import 'package:tickflow/models/subtask_item.dart';
-import 'package:tickflow/models/task_item.dart';
-import 'package:tickflow/services/attachment_service.dart';
-import 'package:tickflow/services/database_service.dart';
-import 'package:tickflow/services/desktop_service.dart';
-import 'package:tickflow/services/settings_service.dart';
-import 'package:tickflow/services/storage_paths.dart';
-import 'package:tickflow/services/sync_service.dart';
-import 'package:tickflow/services/webdav_client.dart';
+import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/subtask_item.dart';
+import 'package:onschedule/models/task_item.dart';
+import 'package:onschedule/services/attachment_service.dart';
+import 'package:onschedule/services/database_service.dart';
+import 'package:onschedule/services/desktop_service.dart';
+import 'package:onschedule/services/settings_service.dart';
+import 'package:onschedule/services/storage_paths.dart';
+import 'package:onschedule/services/sync_service.dart';
+import 'package:onschedule/services/webdav_client.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

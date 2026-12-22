@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 // Glass contour adapted from Playpool Studios' hourglass_widget (MIT).
 // See assets/licenses/hourglass_widget.txt for the upstream revision and license.
 import 'dart:math' as math;

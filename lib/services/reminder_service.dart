@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
@@ -146,7 +146,7 @@ class ReminderService {
     if (Platform.isAndroid) {
       final scheduledDate = tz.TZDateTime.from(localTime, tz.local);
       final androidDetails = AndroidNotificationDetails(
-        'tickflow_reminders',
+        'onschedule_reminders',
         tr('任务提醒', 'Task reminder'),
         channelDescription: tr('如期清单的任务到期提醒通知', 'OnSchedule due reminders'),
         importance: Importance.max,

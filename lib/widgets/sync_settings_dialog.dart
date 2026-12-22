@@ -1,5 +1,5 @@
 import 'package:url_launcher/url_launcher.dart';
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import '../services/backup.dart';
 import '../services/attachment_service.dart';
 import 'dart:io';

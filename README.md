@@ -21,7 +21,7 @@
 
 [下载最新正式版](https://github.com/zzjj62742-ops/OnSchedule/releases/latest) · [配置双端同步](#配置坚果云-webdav-双端同步) · [更新日志](CHANGELOG.md)
 
-Windows x64 下载 ZIP，完整解压后运行 **OnSchedule.exe**。Android 下载 APK 并按系统提示安装。两端都能离线使用，需要同步时再连接自己的 WebDAV。
+Windows x64 下载 ZIP，完整解压后运行 **OnSchedule.exe**。Android 下载 APK 并按系统提示安装。新包使用 `com.onschedule.onschedule`，与旧包独立安装。请先在旧应用备份任务或完成同步，再在新应用恢复或同步，核对数据后再卸载旧包。两端都能离线使用，需要同步时再连接自己的 WebDAV。
 
 启动后默认进入「今日任务」。在「今日任务」和「全部任务」中设置截止日期时，时间默认是 **18:00**。打开侧栏的「视图」，可切换月历和周历，点击「今天」回到当天。周历在电脑上按七天分栏，在手机上按天纵向排列。
 
@@ -128,7 +128,7 @@ Windows x64 下载 ZIP，完整解压后运行 **OnSchedule.exe**。Android 下�
 2. 点击 **添加应用**（名称填 `OnSchedule`），生成一串**应用密码**（注意：不是坚果云登录密码）。
 3. 打开如期清单（Windows / Android），点击左下角 **齿轮设置图标**，填写：
    - **WebDAV 服务器地址**：`https://dav.jianguoyun.com/dav/`（默认已填）
-   - **同步文件夹名**：新配置默认使用 `OnSchedule`，留空也会使用此名称。升级会保留已保存的目录。若另一台设备仍使用 `TickFlow`，请确认两端指向同一份云端数据。
+   - **同步文件夹名**：新配置默认使用 `OnSchedule`，留空也会使用此名称。升级会保留已保存的目录。请确认两端指向同一份云端数据。
    - **坚果云账号**：你的坚果云登录邮箱
    - **WebDAV 应用密码**：刚才生成的第三方应用密码
 4. 点击 **测试连接 → 保存并立即同步**，即可开启双端自动同步。
@@ -139,13 +139,13 @@ Windows x64 下载 ZIP，完整解压后运行 **OnSchedule.exe**。Android 下�
 
 1. 前往仓库右侧 **[Releases](../../releases)** 页面，直接下载最新版本的安装包（推荐，永久保存）：
    - **`OnSchedule-Windows-x64-*.zip`**：解压后直接运行 `OnSchedule.exe`。
-   - **`OnSchedule-Android-*.apk`**：传至安卓手机直接安装（已配置固定签名，新版可直接覆盖升级）。
+   - **`OnSchedule-Android-*.apk`**：传至安卓手机直接安装（已配置固定签名，相同安装 ID 的版本可覆盖升级）。
 2. 也可在仓库顶部的 **Actions** 页面查看最新一次绿色构建记录，在底部的 **Artifacts** 中下载临时构建产物。
 
 如需本地开发运行（需 Flutter `3.27.x`）：
 
 ```bash
-flutter create --platforms=windows,android --org com.tickflow --project-name tickflow .
+flutter create --platforms=windows,android --org com.onschedule --project-name onschedule .
 flutter pub get
 flutter run -d windows   # 运行 Windows 桌面端
 flutter run -d android   # 运行 Android 端

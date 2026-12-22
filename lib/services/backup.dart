@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';

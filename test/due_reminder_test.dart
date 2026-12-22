@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tickflow/models/task_item.dart';
-import 'package:tickflow/services/reminder_service.dart';
+import 'package:onschedule/models/task_item.dart';
+import 'package:onschedule/services/reminder_service.dart';
 
 void main() {
   final reminders = ReminderService.instance;

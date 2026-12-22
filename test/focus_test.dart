@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tickflow/state/app_controller.dart';
-import 'package:tickflow/widgets/focus_timer.dart';
-import 'package:tickflow/widgets/focus_glass.dart';
+import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/widgets/focus_timer.dart';
+import 'package:onschedule/widgets/focus_glass.dart';
 
 void main() {
   test('duration persists and invalid values have no effect', () async {

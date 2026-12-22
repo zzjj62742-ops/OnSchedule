@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'storage_paths.dart';
 import 'dart:io';
 import 'dart:math';
@@ -19,7 +19,7 @@ class DesktopService with WindowListener, TrayListener {
   static const _kMinimizeToTray = 'desktop_minimize_to_tray';
   static const _runRegKey =
       r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
-  static const _runValueName = 'TickFlow';
+  static const _runValueName = 'OnSchedule';
 
   static const _trayArgument = '--auto-start';
 
@@ -63,13 +63,13 @@ class DesktopService with WindowListener, TrayListener {
         16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
-  /// Ensures only one TickFlow instance runs on Windows using an OS-level
+  /// Ensures only one OnSchedule instance runs on Windows using an OS-level
   /// exclusive lock file + ephemeral loopback wake-up port.
   Future<bool> ensureSingleInstance({required bool wakeExisting}) async {
     if (!Platform.isWindows) return true;
 
     final appDir = await getApplicationDocumentsDirectory();
-    final lockDir = Directory(p.join(appDir.path, dataDirectoryName));
+    final lockDir = instanceDirectory(appDir);
     if (!await lockDir.exists()) {
       await lockDir.create(recursive: true);
     }
@@ -242,7 +242,7 @@ class DesktopService with WindowListener, TrayListener {
     try {
       if (enabled) {
         final exePath = Platform.resolvedExecutable;
-        await Process.run('reg', [
+        final result = await Process.run('reg', [
           'add',
           _runRegKey,
           '/v',
@@ -253,6 +253,7 @@ class DesktopService with WindowListener, TrayListener {
           startupCommand(exePath),
           '/f',
         ]);
+        if (result.exitCode != 0) return;
       } else {
         await Process.run('reg', [
           'delete',
@@ -262,6 +263,7 @@ class DesktopService with WindowListener, TrayListener {
           '/f',
         ]);
       }
+      await Process.run('reg', ['delete', _runRegKey, '/v', legacyBrand, '/f']);
     } catch (_) {
       // Ignore registry access failures
     }

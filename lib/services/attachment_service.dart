@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import 'windows_clipboard.dart';
 import 'storage_paths.dart';
 import 'dart:async';
@@ -210,7 +210,7 @@ class AttachmentService {
   }) async {
     try {
       final tempDir =
-          Directory(p.join(Directory.systemTemp.path, 'tickflow_clip_files'));
+          Directory(p.join(Directory.systemTemp.path, 'onschedule_clip_files'));
       if (!await tempDir.exists()) return;
       final cutoff = DateTime.now().subtract(maxAge);
       await for (final entity in tempDir.list()) {
@@ -238,7 +238,7 @@ class AttachmentService {
       unawaited(cleanupClipboardTempFiles());
       // Copy via a temp file with the original readable file name so pasting into WeChat/Explorer keeps the original name!
       final tempDir =
-          Directory(p.join(Directory.systemTemp.path, 'tickflow_clip_files'));
+          Directory(p.join(Directory.systemTemp.path, 'onschedule_clip_files'));
       if (!await tempDir.exists()) {
         await tempDir.create(recursive: true);
       }

@@ -1,4 +1,4 @@
-import 'package:tickflow/language.dart';
+import 'package:onschedule/language.dart';
 import '../services/windows_clipboard.dart';
 import 'dart:async';
 import 'dart:io';
@@ -143,7 +143,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
 
     final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
     final tempPath =
-        p.join(Directory.systemTemp.path, 'tickflow_clip_$stamp.png');
+        p.join(Directory.systemTemp.path, 'onschedule_clip_$stamp.png');
     final saved = await WindowsClipboard.pastePng(tempPath);
     if (!mounted) {
       if (saved) await File(tempPath).delete();
