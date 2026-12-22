@@ -1,6 +1,4 @@
 import 'package:onschedule/language.dart';
-// Glass contour adapted from Playpool Studios' hourglass_widget (MIT).
-// See assets/licenses/hourglass_widget.txt for the upstream revision and license.
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
@@ -84,33 +82,34 @@ class _GlassPainter extends CustomPainter {
       this.reduce, this.sample)
       : super(repaint: reduce ? null : Listenable.merge([flip, flow]));
 
-  // The original two circular chambers, mirrored around a narrower throat.
-  static Path contour(Size size) {
-    final hourglassCurve = size.height * .5;
-    final hourglassInset = size.width / 10;
-    final outline = Path();
-    outline.moveTo(hourglassInset, 11);
-    outline.lineTo(size.width - hourglassInset, 11);
-    outline.arcToPoint(Offset(size.width * .57, size.height * .45),
-        radius: Radius.circular(hourglassCurve), clockwise: true);
-    outline.arcToPoint(Offset(size.width * .57, size.height * .55),
-        radius: const Radius.circular(16), clockwise: false);
-    outline.arcToPoint(Offset(size.width - hourglassInset, size.height - 11),
-        radius: Radius.circular(hourglassCurve), clockwise: true);
-    outline.lineTo(hourglassInset, size.height - 11);
-    outline.arcToPoint(Offset(size.width * .43, size.height * .55),
-        radius: Radius.circular(hourglassCurve), clockwise: true);
-    outline.arcToPoint(Offset(size.width * .43, size.height * .45),
-        radius: const Radius.circular(16), clockwise: false);
-    outline.arcToPoint(Offset(hourglassInset, 11),
-        radius: Radius.circular(hourglassCurve), clockwise: true);
-    return outline..close();
+  static final bowl = Path()
+    ..moveTo(16, 18)
+    ..lineTo(164, 18)
+    ..cubicTo(172, 100, 99, 100, 99, 130)
+    ..cubicTo(99, 160, 172, 160, 164, 242)
+    ..lineTo(16, 242)
+    ..cubicTo(8, 160, 81, 160, 81, 130)
+    ..cubicTo(81, 100, 8, 100, 16, 18)
+    ..close();
+
+  static Path star(double x, double y, double r, {int points = 4}) {
+    final path = Path();
+    for (int i = 0; i < points * 2; i++) {
+      final a = math.pi * i / points;
+      final d = i.isEven ? r : r * (points == 4 ? 0.32 : .52);
+      final p = Offset(x + math.sin(a) * d, y - math.cos(a) * d);
+      if (i == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    return path..close();
   }
 
-  static final bowl = contour(const Size(180, 260));
   static final _random = math.Random(7);
   static final grains = List.generate(
-      920,
+      260,
       (_) => Offset(
           10 + _random.nextDouble() * 160, 10 + _random.nextDouble() * 240));
   @override
@@ -120,87 +119,77 @@ class _GlassPainter extends CustomPainter {
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(scale);
-    final ink = dark ? const Color(0xffa7baff) : const Color(0xff5369ad);
-    const accent = Color(0xfff2a335);
-    final glow = Paint()
-      ..shader = RadialGradient(
-              colors: [ink.withAlpha(dark ? 32 : 26), ink.withAlpha(0)])
-          .createShader(const Rect.fromLTWH(-180, -180, 360, 360));
-    canvas.drawCircle(Offset.zero, 180, glow);
-    final ring = Paint()
+    const ink = Color(0xff38366d);
+    const accent = Color(0xffffb240);
+    const gold = Color(0xffffdc72);
+    const sky = Color(0xff94baff);
+    Paint fill(Color c) => Paint()..color = c;
+    Paint line(Color c, double width) => fill(c)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = ink.withAlpha(36);
-    canvas.drawCircle(Offset.zero, 156, ring);
-    canvas.drawArc(
-        const Rect.fromLTWH(-156, -156, 312, 312),
-        -math.pi / 2,
-        2 * math.pi * elapsed,
-        false,
-        ring
-          ..color = ink.withAlpha(155)
-          ..strokeWidth = 2.6
-          ..strokeCap = StrokeCap.round);
-    for (final pt in [
-      const Offset(-132, -83),
-      const Offset(138, 73),
-      const Offset(124, -99),
-      const Offset(-144, 54)
+      ..strokeWidth = width
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(Offset.zero, 156,
+        fill(dark ? const Color(0xff282949) : const Color(0xffebefff)));
+    canvas.drawCircle(Offset.zero, 164, line(sky.withAlpha(84), 1.4));
+    if (elapsed > 0) {
+      canvas.drawArc(const Rect.fromLTWH(-164, -164, 328, 328), -math.pi / 2,
+          2 * math.pi * elapsed, false, line(const Color(0xff8283eb), 3));
+    }
+    for (final (x, y, r, c) in const [
+      (-121.0, -64.0, 13.0, accent),
+      (123.0, 57.0, 12.0, accent),
+      (111.0, -90.0, 8.0, sky),
+      (-106.0, 94.0, 8.0, sky),
+      (-97.0, -46.0, 5.0, sky),
+      (101.0, 39.0, 5.0, sky),
+      (136.0, -32.0, 5.0, gold),
+      (-134.0, 32.0, 5.0, gold)
     ]) {
-      final r = pt.dx.abs() > 135 ? 3.0 : 5.5;
-      final star = Path()..moveTo(pt.dx, pt.dy - r * 1.45);
-      for (int i = 1; i < 8; i++) {
-        final angle = math.pi * i / 4;
-        final rad = i.isEven ? r : r * .32;
-        star.lineTo(pt.dx + math.sin(angle) * rad,
-            pt.dy - math.cos(angle) * rad * 1.45);
-      }
-      canvas.drawPath(star..close(),
-          Paint()..color = (pt.dx.abs() > 135 ? ink : accent).withAlpha(200));
+      canvas.drawPath(star(x, y, r), fill(c));
     }
     canvas.drawOval(
-        const Rect.fromLTWH(-89, 131, 178, 10),
-        Paint()
-          ..color = ink.withAlpha(60)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+        const Rect.fromLTWH(-85, 128, 170, 12), fill(sky.withAlpha(72)));
     final turn = reduce
         ? (started ? 1.0 : 0.0)
         : Curves.easeInOutCubic.transform(flip.value);
     canvas.rotate((turn - 1) * math.pi);
     canvas.translate(-90, -130);
-    final glass = Paint()
-      ..shader = LinearGradient(colors: [
-        ink.withAlpha(88),
-        Colors.white.withAlpha(dark ? 38 : 200),
-        Colors.white.withAlpha(dark ? 13 : 88),
-        ink.withAlpha(66)
-      ], stops: const [
-        0,
-        .18,
-        .68,
-        1
-      ]).createShader(const Rect.fromLTWH(14, 0, 152, 260));
-    canvas.drawPath(bowl, glass);
+    canvas.drawPath(
+        bowl, fill(dark ? const Color(0xff505680) : const Color(0xffadd7ff)));
     canvas.save();
     canvas.clipPath(bowl);
+    canvas.drawPath(
+        Path()
+          ..moveTo(25, 20)
+          ..cubicTo(20, 100, 88, 97, 88, 130)
+          ..cubicTo(88, 163, 20, 160, 25, 240)
+          ..lineTo(145, 240)
+          ..cubicTo(159, 162, 94, 164, 94, 130)
+          ..cubicTo(94, 96, 159, 98, 145, 20)
+          ..close(),
+        fill(dark ? const Color(0xff656e9c) : const Color(0xffe1f6ff)));
+    for (int i = 0; i < 2; i++) {
+      canvas.drawPath(
+          Path()
+            ..moveTo(0, 16)
+            ..lineTo(180, 16)
+            ..lineTo(180, 40)
+            ..quadraticBezierTo(88, 28, 0, 40)
+            ..close(),
+          fill(const Color(0x445f70dd)));
+      canvas.translate(180, 260);
+      canvas.rotate(math.pi);
+    }
     final amount = elapsed.clamp(0.0, 1.0);
-    final sand = Paint()
-      ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [
-            Color(0xffffe7a4),
-            Color(0xffffb53e),
-            Color(0xffe88923)
-          ]).createShader(const Rect.fromLTWH(0, 20, 180, 236));
     final surface = 130 - 103 * math.sqrt(1 - amount);
-    final floor = 249 - 77 * (1 - math.sqrt(1 - amount));
-    final pile = math.min(26.0, math.sqrt(amount) * 85);
+    final floor = 236 - 74 * (1 - math.sqrt(1 - amount));
+    final pile = math.min(26.0, math.sqrt(amount) * 61);
     final top = Path()
       ..moveTo(0, surface)
-      ..quadraticBezierTo(90, surface + 7, 180, surface)
-      ..lineTo(180, 132)
-      ..lineTo(0, 132)
+      ..quadraticBezierTo(90, surface + 7 * (1 - amount), 180, surface)
+      ..lineTo(180, 130)
+      ..lineTo(0, 130)
       ..close();
     final bottom = Path()
       ..moveTo(0, floor)
@@ -209,19 +198,37 @@ class _GlassPainter extends CustomPainter {
       ..lineTo(180, 260)
       ..lineTo(0, 260)
       ..close();
-    if (amount < 1) canvas.drawPath(top, sand);
-    if (amount > 0) canvas.drawPath(bottom, sand);
     final dust = Paint();
-    for (final p in grains) {
-      if ((p.dy > surface + 4 && p.dy < 130) ||
-          p.dy > floor - pile * (1 - (p.dx - 90).abs() / 75)) {
+    void drawSand(Path path) {
+      canvas.drawPath(path, fill(const Color(0xffffb348)));
+      canvas.save();
+      canvas.clipPath(path);
+      canvas.drawPath(path, line(const Color(0xffffe68b), 19));
+      canvas.drawPath(bowl, line(const Color(0x9bf47942), 29));
+      for (final p in grains) {
         canvas.drawCircle(
             p,
-            .75,
+            p.dx.floor() % 3 == 0 ? 1.45 : .85,
             dust
-              ..color = p.dx.floor().isEven ? Colors.white38 : Colors.black12);
+              ..color = p.dx.floor().isEven
+                  ? const Color(0xffef8840)
+                  : const Color(0xffffec99));
       }
+      for (final p in const [
+        Offset(63, 65),
+        Offset(106, 86),
+        Offset(122, 51),
+        Offset(117, 195),
+        Offset(74, 174),
+        Offset(58, 209)
+      ]) {
+        canvas.drawPath(star(p.dx, p.dy, 5), fill(Colors.white));
+      }
+      canvas.restore();
     }
+
+    if (amount < 1) drawSand(top);
+    if (amount > 0) drawSand(bottom);
     if (started && turn > .985 && amount < 1) {
       final length = floor - pile - 129;
       canvas.drawLine(
@@ -241,55 +248,44 @@ class _GlassPainter extends CustomPainter {
                   i.isEven ? accent : Color.lerp(accent, Colors.white, .45)!);
       }
     }
-    final shine = Paint()
-      ..color = Colors.white.withAlpha(dark ? 105 : 195)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.4
-      ..strokeCap = StrokeCap.round;
     for (int i = 0; i < 2; i++) {
       canvas.drawPath(
           Path()
-            ..moveTo(31, 32)
-            ..quadraticBezierTo(31, 60, 46, 80),
-          shine);
-      canvas.drawCircle(const Offset(53, 89), 2, Paint()..color = shine.color);
+            ..moveTo(33, 45)
+            ..quadraticBezierTo(35, 67, 52, 80),
+          line(Colors.white.withAlpha(220), 7));
+      canvas.drawCircle(const Offset(61, 87), 3, fill(Colors.white));
+      canvas.drawPath(star(125, 66, 8), fill(Colors.white));
       canvas.translate(180, 260);
       canvas.rotate(math.pi);
     }
     canvas.restore();
-    canvas.drawPath(
-        bowl,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.9
-          ..color = ink.withAlpha(168));
+    canvas.drawPath(bowl, line(ink, 3.5));
     for (int i = 0; i < 2; i++) {
-      const rim = Rect.fromLTWH(6, 5, 168, 13);
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(rim, const Radius.circular(8)),
-          Paint()
-            ..shader = const LinearGradient(colors: [
-              Color(0xff303e76),
-              Color(0xff728bce),
-              Color(0xff415595),
-              Color(0xff283567)
-            ], stops: [
-              0,
-              .26,
-              .64,
-              1
-            ]).createShader(rim));
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              const Rect.fromLTWH(17, 17, 146, 2.5), const Radius.circular(2)),
-          Paint()..color = accent);
-      canvas.drawLine(
-          const Offset(14, 6),
-          const Offset(161, 6),
-          Paint()
-            ..color = Colors.white30
-            ..strokeWidth = 1.6
-            ..strokeCap = StrokeCap.round);
+      void bar(double x, double y, double width, double height, Color c,
+          double stroke) {
+        final rect = RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y, width, height), Radius.circular(height / 2));
+        canvas.drawRRect(rect, fill(c));
+        if (stroke > 0) {
+          canvas.drawRRect(rect, line(ink, stroke));
+        }
+      }
+
+      bar(11, 14, 158, 12, gold, 3);
+      bar(1, 1, 178, 20, const Color(0xff5b59ac), 3.5);
+      bar(3, 3, 174, 11, const Color(0xff929bfa), 0);
+      canvas.drawLine(const Offset(14, 7), const Offset(46, 7),
+          line(const Color(0xffe3e6ff), 3));
+      for (final x in [65.0, 115.0]) {
+        canvas.drawPath(star(x, 11, 5), fill(Colors.white));
+      }
+      canvas.drawCircle(const Offset(90, 12), 15, fill(gold));
+      canvas.drawCircle(const Offset(90, 12), 15, line(ink, 3));
+      canvas.drawPath(
+          star(90, 12, 10, points: 5), fill(const Color(0xfff59038)));
+      canvas.drawPath(
+          star(90, 12, 7, points: 5), fill(const Color(0xfffffae2)));
       canvas.translate(180, 260);
       canvas.rotate(math.pi);
     }

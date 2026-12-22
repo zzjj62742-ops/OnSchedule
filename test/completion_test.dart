@@ -75,9 +75,11 @@ class _MemoryDb extends Fake implements DatabaseService {
 }
 
 class _ListDb extends _MemoryDb {
+  TaskList? saved;
   final deleted = <String>{};
   @override
   Future<void> upsertList(TaskList list) async {
+    saved = list;
     if (list.isDeleted) deleted.add(list.id);
   }
 
@@ -241,7 +243,8 @@ void main() {
   testWidgets('inline rename and selected list deletion default to Inbox',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final ctrl = AppController(database: _ListDb());
+    final db = _ListDb();
+    final ctrl = AppController(database: db);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.devicePixelRatio = 1;
@@ -266,8 +269,34 @@ void main() {
     expect(find.text('默认清单'), findsOneWidget);
     expect(tester.getCenter(find.byTooltip('新建清单')).dx,
         tester.getCenter(find.byTooltip('设置').last).dx);
+    await tester.longPress(find.text('学习'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('修改颜色'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byTooltip('默认颜色'), findsOneWidget);
+    await tester.tapAt(const Offset(25, 25));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('默认颜色'), findsNothing);
+
+    await tester.longPress(find.text('学习'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('修改颜色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('颜色 2'));
+    await tester.pumpAndSettle();
+    expect(db.saved?.colorValue, 0xfff58b36);
+    expect(db.saved?.name, '学习');
+
     await tester.tap(find.byTooltip('新建清单'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '新清单');
+    await tester.tap(find.byTooltip('选择颜色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('颜色 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('新清单'), findsOneWidget);
+    expect(find.byTooltip('颜色 2'), findsNothing);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     await tester.longPress(find.text('学习'));

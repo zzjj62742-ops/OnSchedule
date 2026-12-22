@@ -282,14 +282,14 @@ class FocusPage extends StatelessWidget {
         fit: BoxFit.scaleDown,
         child: Text(clock.label,
             style: TextStyle(
-                fontSize: compact ? 48 : 62,
+                fontSize: compact ? 36 : 46,
                 height: 1.15,
                 letterSpacing: -1,
                 fontWeight: FontWeight.w600,
                 color: cs.onSurface,
                 fontFeatures: const [FontFeature.tabularFigures()])));
     return SizedBox(
-        width: 260,
+        width: double.infinity,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(
               height: 48,
@@ -323,11 +323,12 @@ class FocusPage extends StatelessWidget {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                                fontSize: 16,
+                                                fontSize: 14,
                                                 color: cs.onSurfaceVariant))),
                                     Icon(Icons.keyboard_arrow_down_rounded,
-                                        size: 22, color: cs.onSurfaceVariant)
+                                        size: 18, color: cs.onSurfaceVariant)
                                   ]))))),
+          const SizedBox(height: 12),
           glass,
           const SizedBox(height: 10),
           if (active)
@@ -353,8 +354,8 @@ class FocusPage extends StatelessWidget {
           SizedBox(height: compact ? 8 : 16),
           SizedBox(
               key: const ValueKey('focusActions'),
-              width: 240,
-              height: 60,
+              width: 196,
+              height: 50,
               child: active
                   ? Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -370,8 +371,8 @@ class FocusPage extends StatelessWidget {
                                   ? tr('暂停', 'Pause')
                                   : tr('继续', 'Resume'),
                               onPressed: clock.turning ? null : clock.toggle,
-                              iconSize: 36,
-                              padding: const EdgeInsets.all(12),
+                              iconSize: 28,
+                              padding: const EdgeInsets.all(10),
                               icon: Icon(clock.running
                                   ? Icons.pause_rounded
                                   : Icons.play_arrow_rounded)),
@@ -410,7 +411,7 @@ class FocusPage extends StatelessWidget {
                       },
                       child: Text(tr('开始', 'Start'),
                           style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w600)))),
+                              fontSize: 16, fontWeight: FontWeight.w600)))),
         ]));
   }
 
@@ -439,8 +440,8 @@ class FocusPage extends StatelessWidget {
             final compact = box.maxHeight < 570;
             final size = math.min(
                 box.maxWidth - 36,
-                (box.maxHeight - (compact ? 232.0 : 260.0))
-                    .clamp(132.0, 400.0));
+                (box.maxHeight - (compact ? 190.0 : 228.0))
+                    .clamp(132.0, 490.0));
             return SingleChildScrollView(
                 child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: box.maxHeight),
