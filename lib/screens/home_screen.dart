@@ -367,8 +367,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _showSearch = false;
           _searchCtrl.clear();
         },
-        onSettings: _openSyncSettings,
-        onSync: _triggerSync,
       );
 
   Future<void> _chooseTaskSort() async {
@@ -408,21 +406,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         builder: (_, child) {
           final last = ctrl.webDavConfig.lastSyncAt?.toLocal();
           return Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(ctrl.lastSyncFailed ? Icons.sync_problem : Icons.sync,
-                size: 16),
-            const SizedBox(width: 4),
-            Text(
-                ctrl.isSyncing
-                    ? tr('同步中', 'Syncing')
-                    : last == null
-                        ? tr('未同步', 'Never synced')
-                        : DateFormat(DateUtils.isSameDay(last, DateTime.now())
-                                ? 'HH:mm'
-                                : 'M/d HH:mm')
-                            .format(last),
-                style: const TextStyle(fontSize: 11)),
+            Tooltip(
+                message: ctrl.lastSyncFailed
+                    ? (ctrl.waitingForNetwork
+                        ? tr('等待联网，点击重试', 'Offline. Retry')
+                        : tr('同步失败，点击重试', 'Sync failed. Retry'))
+                    : tr('云同步', 'Sync'),
+                child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: ctrl.isSyncing ? null : _triggerSync,
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 12),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(
+                              ctrl.lastSyncFailed
+                                  ? Icons.sync_problem
+                                  : Icons.sync,
+                              size: 16),
+                          const SizedBox(width: 4),
+                          Text(
+                              ctrl.isSyncing
+                                  ? tr('同步中', 'Syncing')
+                                  : last == null
+                                      ? tr('未同步', 'Never synced')
+                                      : DateFormat(DateUtils.isSameDay(
+                                                  last, DateTime.now())
+                                              ? 'HH:mm'
+                                              : 'M/d HH:mm')
+                                          .format(last),
+                              style: const TextStyle(fontSize: 11)),
+                        ])))),
             PopupMenuButton<String>(
-                icon: const Icon(Icons.more_horiz_rounded),
+                icon: Platform.isAndroid
+                    ? const UpdateBadge(child: Icon(Icons.more_horiz_rounded))
+                    : const Icon(Icons.more_horiz_rounded),
                 position: PopupMenuPosition.under,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14)),

@@ -71,7 +71,7 @@ Attach images or files with **+**. On Windows, drag files into a task or paste a
 ## Set up sync
 
 1. Create an app password with your WebDAV provider. For [Nutstore](https://www.jianguoyun.com/), go to **账户信息 → 安全选项 → 第三方应用管理 → 添加应用** and enter OnSchedule.
-2. Open **Settings & sync (设置与同步)** using the sidebar gear. Enter the WebDAV URL, account and app password. Nutstore uses `https://dav.jianguoyun.com/dav/` and your account email.
+2. Open **Settings & sync (设置与同步)** via **⋯ → Settings** in the top right. Enter the WebDAV URL, account and app password. Nutstore uses `https://dav.jianguoyun.com/dav/` and your account email.
 3. Use the same folder on both devices. New setups default to `OnSchedule`. Keep the existing remote folder on upgraded devices.
 4. Test the connection (测试连接), then save and sync (保存并立即同步). Add a task on Windows, press Ctrl+R and sync on Android to check that it appears.
 

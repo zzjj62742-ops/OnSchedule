@@ -1,9 +1,7 @@
 import 'package:onschedule/language.dart';
-import 'dart:io';
-import 'mobile_update_notice.dart';
+import 'support_link.dart';
 import 'package:flutter/material.dart';
 import '../state/app_controller.dart';
-import 'package:intl/intl.dart';
 import '../models/task_list.dart';
 import 'focus_timer.dart';
 import 'list_editor.dart';
@@ -12,7 +10,7 @@ class HomeSidebar extends StatefulWidget {
   final AppController ctrl;
   final FocusClock clock;
   final bool inDrawer;
-  final VoidCallback onNavigate, onCollapse, clearSearch, onSettings, onSync;
+  final VoidCallback onNavigate, onCollapse, clearSearch;
   const HomeSidebar(
       {super.key,
       required this.ctrl,
@@ -20,9 +18,7 @@ class HomeSidebar extends StatefulWidget {
       required this.inDrawer,
       required this.onNavigate,
       required this.onCollapse,
-      required this.clearSearch,
-      required this.onSettings,
-      required this.onSync});
+      required this.clearSearch});
 
   @override
   State<HomeSidebar> createState() => _HomeSidebarState();
@@ -57,8 +53,6 @@ class _HomeSidebarState extends State<HomeSidebar> {
   VoidCallback get onNavigate => widget.onNavigate;
   VoidCallback get onCollapse => widget.onCollapse;
   VoidCallback get clearSearch => widget.clearSearch;
-  VoidCallback get onSettings => widget.onSettings;
-  VoidCallback get onSync => widget.onSync;
 
   Future<void> removeSelected() async {
     final targets =
@@ -127,20 +121,6 @@ class _HomeSidebarState extends State<HomeSidebar> {
         editing = false;
       });
     }
-  }
-
-  String _formatLastSyncTime(DateTime? lastSyncAt) {
-    if (lastSyncAt == null) return tr('尚未同步', 'Never synced');
-    final local = lastSyncAt.toLocal();
-    final now = DateTime.now();
-    if (local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day) {
-      return tr('上次同步 ${DateFormat('HH:mm').format(local)}',
-          'Synced ${DateFormat('HH:mm').format(local)}');
-    }
-    return tr('上次同步 ${DateFormat('M/d HH:mm').format(local)}',
-        'Synced ${DateFormat('M/d HH:mm').format(local)}');
   }
 
   @override
@@ -572,74 +552,21 @@ class _HomeSidebarState extends State<HomeSidebar> {
               ),
             ),
             Divider(height: 1, color: cs.outlineVariant),
-            ListenableBuilder(
-                listenable: ctrl.syncChanges,
-                builder: (context, _) => Material(
-                    color: cs.surface,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.only(left: 16, right: 6),
-                      leading: ctrl.isSyncing
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              ctrl.webDavConfig.isConfigured
-                                  ? Icons.cloud_done_outlined
-                                  : Icons.cloud_off_outlined,
-                              size: 18,
-                              color: ctrl.webDavConfig.isConfigured
-                                  ? Colors.green
-                                  : cs.outline,
-                            ),
-                      title: Text(
-                        ctrl.webDavConfig.isConfigured
-                            ? tr('云同步', 'Sync')
-                            : tr('配置云同步', 'Set up sync'),
-                        style: const TextStyle(fontSize: 13),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: ctrl.webDavConfig.isConfigured
-                          ? Text(
-                              ctrl.isSyncing
-                                  ? tr('正在同步…', 'Syncing…')
-                                  : (ctrl.lastSyncFailed
-                                      ? (ctrl.waitingForNetwork
-                                          ? tr('等待联网，点击重试', 'Offline. Retry')
-                                          : tr('同步失败，点击重试',
-                                              'Sync failed. Retry'))
-                                      : _formatLastSyncTime(
-                                          ctrl.webDavConfig.lastSyncAt,
-                                        )),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: ctrl.lastSyncFailed
-                                    ? Colors.redAccent
-                                    : cs.onSurface.withAlpha(130),
-                              ),
-                            )
-                          : null,
-                      trailing: IconButton(
-                        tooltip: tr('设置与同步', 'Settings & sync'),
-                        icon: Platform.isAndroid
-                            ? const UpdateBadge(
-                                child: Icon(Icons.settings_outlined, size: 19))
-                            : const Icon(Icons.settings_outlined, size: 19),
-                        onPressed: () {
-                          closeIfDrawer();
-                          onSettings();
-                        },
-                      ),
-                      onTap: () {
-                        closeIfDrawer();
-                        onSync();
-                      },
-                    ))),
+            Material(
+                color: cs.surface,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                  horizontalTitleGap: 12,
+                  minLeadingWidth: 20,
+                  leading: const Icon(Icons.favorite_border_rounded,
+                      size: 20, color: Color(0xffe45973)),
+                  title: Text(tr('支持我们', 'Support us'),
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w500)),
+                  trailing: Icon(Icons.north_east_rounded,
+                      size: 17, color: cs.onSurfaceVariant),
+                  onTap: () => openSupportPage(context),
+                )),
           ],
         ),
       ),

@@ -1,4 +1,4 @@
-import 'package:url_launcher/url_launcher.dart';
+import 'support_link.dart';
 import 'package:onschedule/language.dart';
 import '../services/backup.dart';
 import '../services/attachment_service.dart';
@@ -379,22 +379,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             leading: const Icon(Icons.favorite_border),
             title: Text(tr('支持如期清单', 'Support OnSchedule')),
             trailing: const Icon(Icons.open_in_new),
-            onTap: () async {
-              final uri = Uri.https('zzjj62742-ops.github.io', '/OnSchedule/', {
-                'lang': language.value.languageCode
-              }).replace(fragment: 'support');
-              try {
-                if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-                  return;
-                }
-              } catch (_) {}
-              if (context.mounted) {
-                showDialog<void>(
-                    context: context,
-                    builder: (_) =>
-                        AlertDialog(content: SelectableText(uri.toString())));
-              }
-            }),
+            onTap: () => openSupportPage(context)),
         const Divider(),
         if (mobile)
           Padding(

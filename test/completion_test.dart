@@ -93,6 +93,9 @@ void main() {
     await tester.runAsync(ctrl.initialize);
     await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
     await tester.pumpAndSettle();
+    expect(find.text('支持我们'), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsNothing);
+    expect(find.byTooltip('云同步'), findsOneWidget);
     expect(find.byTooltip('编辑清单'), findsOneWidget);
     expect(tester.getCenter(find.byTooltip('编辑清单')).dy,
         tester.getCenter(find.byTooltip('新建清单')).dy);
