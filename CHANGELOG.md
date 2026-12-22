@@ -1,5 +1,17 @@
 # 更新日志 (Changelog)
 
+## [v3.6.2]
+
+- **Android 用户请先备份或同步。** 从 v3.6.0 及更早版本升级时，新应用会独立安装。请在新应用中恢复备份或同步，核对任务和附件后再卸载旧应用。
+- Windows 修复了旧版自动更新时提示安装包不兼容的问题。首次迁移到 OnSchedule 数据目录时会保留原文件。
+- 桌面和手机共用右上角「⋯」菜单，旁边显示同步时间。
+- 清单编辑保留文件夹颜色，勾选后显示删除数量，可选择迁移任务或移入垃圾桶。
+- 周历突出今天，用清单颜色标记任务，保留电脑七栏和手机纵向布局。
+
+- **Android users on v3.6.0 or earlier should back up or sync first.** The new app installs separately. Restore or sync and verify tasks and attachments before uninstalling the old app.
+- Windows updates now use a compatible ZIP and retain original files during migration.
+- Desktop and mobile share a compact actions menu. List editing shows the selection count, and the weekly calendar highlights today and uses list colors.
+
 ## [v3.6.1]
 
 - 统一使用 OnSchedule 名称。Windows 首次启动会复制旧版任务、附件和设置，并保留原文件。
