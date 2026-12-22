@@ -3,7 +3,7 @@ import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import '../models/attachment_item.dart';
 
@@ -39,35 +39,52 @@ class Backup {
 
   static const limit = 128 * 1024 * 1024;
   static Future<Uint8List> pack(String json, FileLookup lookup) async {
-    final archive = Archive();
-    var total = 0;
-    void add(String path, List<int> bytes) {
-      total += bytes.length;
-      if (total > limit) {
-        throw FormatException(tr('备份内容超过 128 MiB', 'Backup exceeds 128 MiB'));
-      }
-      archive.addFile(ArchiveFile(path, bytes.length, bytes));
-    }
+    final staging = await Directory.systemTemp.createTemp('onschedule-backup-');
+    try {
+      final output = File('${staging.path}/backup.zip');
+      final archive = ZipFileEncoder()..create(output.path);
+      try {
+        var total = 0;
+        void add(String path, List<int> bytes) {
+          total += bytes.length;
+          if (total > limit) {
+            throw FormatException(
+                tr('备份内容超过 128 MiB', 'Backup exceeds 128 MiB'));
+          }
+          archive.addArchiveFile(ArchiveFile(path, bytes.length, bytes));
+        }
 
-    add('data.json', utf8.encode(json));
-    final hashes = <String, String>{};
-    for (final item in attachments(jsonDecode(json))) {
-      final name = item.remoteName;
-      final file = await lookup(name);
-      if (!await file.exists() || await file.length() != item.fileSize) {
-        throw FormatException(tr('附件缺失或大小不符，请先同步：${item.fileName}',
-            'Missing or incomplete file. Sync first: ${item.fileName}'));
+        add('data.json', utf8.encode(json));
+        final hashes = <String, String>{};
+        for (final item in attachments(jsonDecode(json))) {
+          final name = item.remoteName;
+          final file = await lookup(name);
+          if (!await file.exists() || await file.length() != item.fileSize) {
+            throw FormatException(tr('附件缺失或大小不符，请先同步：${item.fileName}',
+                'Missing or incomplete file. Sync first: ${item.fileName}'));
+          }
+          if (total + item.fileSize > limit) {
+            throw FormatException(
+                tr('备份内容超过 128 MiB', 'Backup exceeds 128 MiB'));
+          }
+          total += item.fileSize;
+          final modified = await file.lastModified();
+          hashes[name] = (await sha256.bind(file.openRead()).first).toString();
+          await archive.addFile(file, 'attachments/$name');
+          if (modified != await file.lastModified() ||
+              await file.length() != item.fileSize) {
+            throw StateError(tr('附件已更改，请重新导出', 'File changed. Retry backup.'));
+          }
+        }
+        add('manifest.json',
+            utf8.encode(jsonEncode({'version': 1, 'sha256': hashes})));
+      } finally {
+        await archive.close();
       }
-      if (total + item.fileSize > limit) {
-        throw FormatException(tr('备份内容超过 128 MiB', 'Backup exceeds 128 MiB'));
-      }
-      final bytes = await file.readAsBytes();
-      hashes[name] = sha256.convert(bytes).toString();
-      add('attachments/$name', bytes);
+      return await output.readAsBytes();
+    } finally {
+      await staging.delete(recursive: true);
     }
-    add('manifest.json',
-        utf8.encode(jsonEncode({'version': 1, 'sha256': hashes})));
-    return Uint8List.fromList(ZipEncoder().encode(archive)!);
   }
 
   static Backup read(Uint8List bytes, {required bool zipped}) {

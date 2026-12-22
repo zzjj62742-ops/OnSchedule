@@ -212,7 +212,17 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
 
   Future<void> _removeAttachment(AttachmentItem att) async {
     if (await confirmRemoval(context, att.fileName) && mounted) {
-      await widget.controller.deleteAttachment(att);
+      final messenger = ScaffoldMessenger.of(context);
+      await widget.controller.deleteAttachment(att, offerUndo: () async {
+        if (!messenger.mounted) return false;
+        final result = await messenger
+            .showSnackBar(SnackBar(
+              content: Text(tr('已删除附件', 'Attachment removed')),
+              action: SnackBarAction(label: tr('撤销', 'Undo'), onPressed: () {}),
+            ))
+            .closed;
+        return result == SnackBarClosedReason.action;
+      });
     }
   }
 

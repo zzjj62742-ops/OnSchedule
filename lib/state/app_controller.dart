@@ -408,7 +408,11 @@ class AppController extends ChangeNotifier {
     }
     try {
       _webDavConfig = await SettingsService.instance.loadWebDavConfig();
-      if (_webDavConfig.isConfigured &&
+      if (_webDavConfig.username.trim().isNotEmpty &&
+          _webDavConfig.password.isEmpty) {
+        syncWarning =
+            tr('同步密码不可用，请在设置中重新填写', 'Missing sync password. Check Settings.');
+      } else if (_webDavConfig.isConfigured &&
           !WebDavConfig.safeEndpoint(_webDavConfig.serverUrl)) {
         syncWarning =
             tr('同步暂停，请在设置中改用 HTTPS', 'Sync paused. Use HTTPS in Settings.');
@@ -1034,11 +1038,24 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
-  Future<void> deleteAttachment(AttachmentItem att) async {
+  Future<void> deleteAttachment(AttachmentItem att,
+      {required Future<bool> Function() offerUndo}) async {
     await _db.upsertAttachment(
       att.copyWith(isDeleted: true, updatedAt: DateTime.now().toUtc()),
     );
-    await AttachmentService.instance.deleteLocalFile(att.remoteName);
+    _attachments = await _db.getAllAttachments();
+    notifyListeners();
+    _scheduleAutoSync();
+    final undo = await offerUndo();
+    final all = await _db.getAllAttachments(includeDeleted: true);
+    if (!all.any((row) => row.id == att.id && row.isDeleted)) return;
+    if (!undo) {
+      await AttachmentService.instance.deleteLocalFile(att.remoteName);
+      return;
+    }
+    if (!_tasks.any((task) => task.id == att.taskId && !task.isDeleted)) return;
+    await _db.upsertAttachment(
+        att.copyWith(isDeleted: false, updatedAt: DateTime.now().toUtc()));
     _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();

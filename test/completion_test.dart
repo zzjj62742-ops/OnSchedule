@@ -1,3 +1,4 @@
+import 'package:onschedule/widgets/task_detail_panel.dart';
 import 'package:onschedule/services/update_service.dart';
 import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
@@ -39,6 +40,13 @@ class _MemoryDb extends Fake implements DatabaseService {
     for (final file in attachments) {
       await upsertAttachment(file);
     }
+  }
+
+  @override
+  Future<TaskItem?> patchText(String id, String? title, String? notes) async {
+    final task = tasks[id]!;
+    return tasks[id] =
+        task.copyWith(title: title ?? task.title, notes: notes ?? task.notes);
   }
 
   final tasks = <String, TaskItem>{};
@@ -85,6 +93,37 @@ class _ListDb extends _MemoryDb {
 }
 
 void main() {
+  testWidgets('quick switch, exit and disposal preserve edits by task',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = _ListDb();
+    final ctrl = AppController(database: db);
+    addTearDown(ctrl.dispose);
+    await tester.runAsync(ctrl.initialize);
+    final a = await ctrl.createTask(title: 'A');
+    final b = await ctrl.createTask(title: 'B');
+    Future<void> show(TaskItem task) => tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: TaskDetailPanel(controller: ctrl, task: task))));
+    final fields = find.byType(TextField);
+    await show(a);
+    await tester.enterText(fields.at(2), 'draft A');
+    await tester.enterText(fields.at(1), 'notes A');
+    await show(b);
+    await tester.pump();
+    expect(find.text('draft A'), findsNothing);
+    expect(db.tasks[a.id]!.notes, 'notes A');
+    await tester.enterText(fields.at(1), 'notes B');
+    expect(await ctrl.flushEdits(), isTrue);
+    expect(db.tasks[b.id]!.notes, 'notes B');
+    await show(db.tasks[a.id]!);
+    expect(find.text('draft A'), findsOneWidget);
+    await tester.enterText(fields.first, 'renamed A');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    expect(db.tasks[a.id]!.title, 'renamed A');
+    expect(db.tasks[b.id]!.title, 'B');
+    expect(ctrl.editFlushers, isEmpty);
+  });
   testWidgets(
       'list removal migrates or trashes tasks without permanent deletion',
       (tester) async {
