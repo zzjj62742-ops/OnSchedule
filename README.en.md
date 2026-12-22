@@ -22,12 +22,12 @@ Choose System, 简体中文 or English under Settings & sync → Language. Chine
 
 ## Plan your day
 
-- **Today (今日任务)** opens at startup and shows unfinished tasks due today in local time. New tasks here default to today at **18:00**.
+- **Today (今日任务)** opens at startup and shows unfinished tasks due today in local time and overdue tasks. New tasks here default to today at **18:00**.
 - **All tasks (全部任务)** includes overdue, future and undated tasks. You can leave the date blank. When you pick a due date, the time defaults to **18:00**.
 - **View (视图)** switches between month (月历视图) and week (周历视图). Use the arrows to browse and **今天** to return to today.
 - **Quick entry** recognizes Chinese dates. In All tasks, enter `明天下午3点开组会` to create a task called `开组会` with a deadline and reminder for tomorrow at 15:00.
 
-Pin tasks, organize them in colored lists, add subtasks or set daily, weekday, weekly, monthly or yearly repeats. Smart sorting puts pinned items first, then prioritizes overdue tasks, today's tasks and high-priority work. You can also sort by due time or priority. Deleted records are cleaned up after 30 days.
+Pin tasks, organize them in colored lists, add subtasks or set daily, weekday, weekly, monthly or yearly repeats. Smart sorting puts pinned items first, then prioritizes overdue tasks, today's tasks and high-priority work. You can also sort by due time or priority. Trash stays until manually emptied. Sync removes deletion markers older than 30 days after permanent deletion.
 
 <details><summary>Dark mode, calendar and phone layouts</summary>
 

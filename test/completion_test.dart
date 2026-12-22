@@ -43,19 +43,45 @@ class _MemoryDb extends Fake implements DatabaseService {
 }
 
 class _ListDb extends _MemoryDb {
+  final deleted = <String>{};
+  @override
+  Future<void> upsertList(TaskList list) async {
+    if (list.isDeleted) deleted.add(list.id);
+  }
+
   @override
   Future<List<TaskList>> getAllLists({bool includeDeleted = false}) async => [
         for (final name in ['inbox', '工作', '学习'])
-          TaskList(
-              id: name,
-              name: name,
-              colorValue: 0xff4772fa,
-              sortOrder: 0,
-              updatedAt: DateTime.now())
+          if (!deleted.contains(name))
+            TaskList(
+                id: name,
+                name: name,
+                colorValue: 0xff4772fa,
+                sortOrder: 0,
+                updatedAt: DateTime.now())
       ];
 }
 
 void main() {
+  testWidgets(
+      'list removal migrates or trashes tasks without permanent deletion',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = _ListDb();
+    final ctrl = AppController(database: db);
+    addTearDown(ctrl.dispose);
+    await tester.runAsync(ctrl.initialize);
+    final task = await ctrl.createTask(title: 'draft', listId: '工作');
+    await ctrl.deleteList('工作', destination: '学习');
+    expect(db.tasks[task.id]!.listId, '学习');
+    expect(db.tasks[task.id]!.isTrashed, isFalse);
+    await ctrl.deleteList('学习', trash: true);
+    expect(db.tasks[task.id]!.isTrashed, isTrue);
+    expect(db.tasks[task.id]!.isDeleted, isFalse);
+    expect(db.tasks[task.id]!.listId, TaskList.inboxId);
+    expect(ctrl.lists.single.id, TaskList.inboxId);
+    await tester.pump(const Duration(seconds: 1));
+  });
   testWidgets('inline rename and selected list deletion default to Inbox',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
