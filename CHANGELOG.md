@@ -1,5 +1,13 @@
 # 更新日志 (Changelog)
 
+## [v3.6.1]
+
+- 统一使用 OnSchedule 名称。Windows 首次启动会复制旧版任务、附件和设置，并保留原文件。
+- 修复 Windows 更新包多出编译文件导致旧版无法自动安装的问题。
+- Android 使用独立安装 ID，需先在旧应用中备份或同步，再在新应用恢复。确认数据完整后再卸载旧应用。
+- Windows migrates existing data on first launch and excludes build files from updates.
+- Android installs separately. Back up or sync in the old app before restoring in OnSchedule.
+
 ## [v3.6.0]
 
 - 今日任务保留未完成的逾期任务，并用浅红色标注。
