@@ -10,7 +10,7 @@ import 'package:intl/intl.dart';
 
 import '../services/desktop_service.dart';
 import '../services/settings_service.dart';
-import '../services/webdav_client.dart';
+
 import '../state/app_controller.dart';
 import 'update_panel.dart';
 import '../services/reminder_service.dart';
@@ -52,7 +52,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   bool _savingStartup = false;
   late bool _minimizeToTray;
   bool _obscurePassword = true;
-  bool _testing = false;
+  bool _saving = false;
   String? _statusText;
   bool _syncFeedback = false;
   String? _alarmMessage;
@@ -92,79 +92,34 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     );
   }
 
-  Future<void> _testConnection() async {
-    _syncFeedback = true;
-    final cfg = _buildConfig();
-    if (!cfg.isConfigured) {
-      setState(() {
-        _statusText = tr(
-            '请先填完服务器地址、账号和应用密码', 'Enter server URL, account and app password');
-        _statusIsError = true;
-      });
-      return;
-    }
-    setState(() {
-      _testing = true;
-      _statusText = tr('正在测试连接…', 'Testing…');
-      _statusIsError = false;
-    });
-
-    final client = WebDavClient(
-      baseUrl: cfg.serverUrl,
-      username: cfg.username,
-      password: cfg.password,
-    );
-    try {
-      await client.testConnection();
-      if (!mounted) return;
-      setState(() {
-        _statusText = tr('连接成功！可以直接保存并同步。', 'Connected. Save to sync.');
-        _statusIsError = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _statusText = '$e';
-        _statusIsError = true;
-      });
-    } finally {
-      client.close();
-      if (mounted) setState(() => _testing = false);
-    }
+  bool get _changed {
+    final a = _buildConfig(), b = widget.controller.webDavConfig;
+    return a.serverUrl != b.serverUrl ||
+        a.remoteFolder != b.remoteFolder ||
+        a.username != b.username ||
+        a.password != b.password ||
+        a.autoSync != b.autoSync;
   }
 
-  Future<void> _saveAndSync() async {
+  Future<void> _save() async {
     final cfg = _buildConfig();
-    _syncFeedback = true;
-    _folderCtrl.text = cfg.remoteFolder;
     setState(() {
-      _testing = true;
-      _statusText = tr('正在保存…', 'Saving…');
-      _statusIsError = false;
+      _saving = true;
+      _syncFeedback = true;
+      _statusText = null;
     });
     try {
       await widget.controller.saveWebDavConfig(cfg);
-      if (!mounted) return;
-      if (!cfg.isConfigured) {
-        Navigator.of(context).pop();
-        return;
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _statusText = tr('保存失败，请重试', 'Save failed. Try again.');
+          _statusIsError = true;
+        });
       }
-      setState(
-          () => _statusText = tr('正在同步任务与附件…', 'Syncing tasks and files…'));
-      final res = await widget.controller.syncNow();
-      if (!mounted) return;
-      setState(() {
-        _statusText = res.message;
-        _statusIsError = !res.success;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _statusText = tr('保存或同步失败，$e', 'Save or sync failed: $e');
-        _statusIsError = true;
-      });
     } finally {
-      if (mounted) setState(() => _testing = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -271,24 +226,9 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
 
     final mobile = widget.fullScreen;
     final actions = <Widget>[
-      OutlinedButton(
-        onPressed: _testing ? null : _testConnection,
-        child: Text(tr('测试连接', 'Test')),
-      ),
-      FilledButton.icon(
-        onPressed: _testing ? null : _saveAndSync,
-        icon: _testing
-            ? const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : const Icon(Icons.sync, size: 18),
-        label: Text(tr('保存并立即同步', 'Save & sync')),
-      ),
+      if (_changed)
+        FilledButton(
+            onPressed: _saving ? null : _save, child: Text(tr('保存', 'Save')))
     ];
     final feedback = <Widget>[
       if (_statusText != null) ...[
@@ -401,6 +341,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         const SizedBox(height: 12),
         TextField(
           controller: _urlCtrl,
+          enabled: !_saving,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: tr('WebDAV 服务器地址', 'WebDAV URL'),
             hintText: 'https://dav.jianguoyun.com/dav/',
@@ -411,6 +353,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         const SizedBox(height: 10),
         TextField(
           controller: _folderCtrl,
+          enabled: !_saving,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: tr('同步文件夹名', 'Sync folder'),
             hintText: WebDavConfig.defaultFolder,
@@ -421,6 +365,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         const SizedBox(height: 10),
         TextField(
           controller: _userCtrl,
+          enabled: !_saving,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: tr('坚果云账号（邮箱）', 'Account / email'),
             border: OutlineInputBorder(),
@@ -430,6 +376,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         const SizedBox(height: 10),
         TextField(
           controller: _passCtrl,
+          enabled: !_saving,
+          onChanged: (_) => setState(() {}),
           obscureText: _obscurePassword,
           decoration: InputDecoration(
             labelText: tr('WebDAV 应用密码', 'WebDAV app password'),
@@ -452,7 +400,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
           title: Text(tr('修改任务后自动后台同步', 'Sync after edits')),
           subtitle: Text(tr('上次成功：$lastSyncStr', 'Last success: $lastSyncStr')),
           value: _autoSync,
-          onChanged: (v) => setState(() => _autoSync = v),
+          onChanged: _saving ? null : (v) => setState(() => _autoSync = v),
         ),
         if (mobile) ...[
           if (_syncFeedback) ...feedback,
@@ -598,12 +546,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
           overflowAlignment: OverflowBarAlignment.start,
           children: [
             OutlinedButton.icon(
-              onPressed: _testing ? null : _exportBackup,
+              onPressed: _saving ? null : _exportBackup,
               icon: const Icon(Icons.download_outlined, size: 18),
               label: Text(tr('导出本地备份', 'Export backup')),
             ),
             OutlinedButton.icon(
-              onPressed: _testing ? null : _importBackup,
+              onPressed: _saving ? null : _importBackup,
               icon: const Icon(Icons.upload_outlined, size: 18),
               label: Text(tr('从备份恢复', 'Restore backup')),
             ),
@@ -638,7 +586,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       content: SizedBox(width: 460, child: SingleChildScrollView(child: form)),
       actions: [
         TextButton(
-            onPressed: _testing ? null : () => Navigator.of(context).pop(),
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
             child: Text(tr('关闭', 'Close'))),
         ...actions,
       ],

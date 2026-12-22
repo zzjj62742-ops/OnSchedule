@@ -871,8 +871,8 @@ class AppController extends ChangeNotifier {
   // ---------- Sync ----------
 
   Future<void> saveWebDavConfig(WebDavConfig config) async {
-    _webDavConfig = config;
     await SettingsService.instance.saveWebDavConfig(config);
+    _webDavConfig = config;
     notifyListeners();
   }
 

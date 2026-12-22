@@ -1,5 +1,5 @@
 import 'package:onschedule/language.dart';
-import 'support_link.dart';
+import '../services/update_service.dart';
 import 'package:flutter/material.dart';
 import '../state/app_controller.dart';
 import '../models/task_list.dart';
@@ -10,7 +10,7 @@ class HomeSidebar extends StatefulWidget {
   final AppController ctrl;
   final FocusClock clock;
   final bool inDrawer;
-  final VoidCallback onNavigate, onCollapse, clearSearch;
+  final VoidCallback onNavigate, onCollapse, clearSearch, onSettings;
   const HomeSidebar(
       {super.key,
       required this.ctrl,
@@ -18,6 +18,7 @@ class HomeSidebar extends StatefulWidget {
       required this.inDrawer,
       required this.onNavigate,
       required this.onCollapse,
+      required this.onSettings,
       required this.clearSearch});
 
   @override
@@ -560,21 +561,40 @@ class _HomeSidebarState extends State<HomeSidebar> {
               ),
             ),
             Divider(height: 1, color: cs.outlineVariant),
-            Material(
-                color: cs.surface,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-                  horizontalTitleGap: 12,
-                  minLeadingWidth: 20,
-                  leading: const Icon(Icons.favorite_border_rounded,
-                      size: 20, color: Color(0xffe45973)),
-                  title: Text(tr('支持我们', 'Support us'),
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w500)),
-                  trailing: Icon(Icons.north_east_rounded,
-                      size: 17, color: cs.onSurfaceVariant),
-                  onTap: () => openSupportPage(context),
-                )),
+            ListenableBuilder(
+                listenable: UpdateService.instance,
+                builder: (_, child) {
+                  final version = UpdateService.instance.availableVersion;
+                  return Material(
+                      color: cs.surface,
+                      child: ListTile(
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 18),
+                        horizontalTitleGap: 12,
+                        minLeadingWidth: 20,
+                        leading: Icon(Icons.settings_outlined,
+                            size: 20, color: cs.onSurfaceVariant),
+                        title: Text(tr('设置', 'Settings'),
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w500)),
+                        trailing: version == null
+                            ? null
+                            : Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                    color: cs.primaryContainer,
+                                    borderRadius: BorderRadius.circular(16)),
+                                child: Text('${tr('新版本', 'New')} $version',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: cs.onPrimaryContainer))),
+                        onTap: () {
+                          closeIfDrawer();
+                          widget.onSettings();
+                        },
+                      ));
+                }),
           ],
         ),
       ),

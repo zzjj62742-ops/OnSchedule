@@ -77,6 +77,65 @@ class UpdateAsset {
         notes: formatUpdateNotes(release['body']));
   }
 
+  // GitHub's public API quota may be shared across many users.
+  static Future<UpdateAsset?> latest(http.Client client, String current,
+      {required bool windows}) async {
+    const timeout = Duration(seconds: 20);
+    final res = await client.get(
+        Uri.https('api.github.com', '/repos/$repo/releases/latest'),
+        headers: {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'OnSchedule/$current'
+        }).timeout(timeout);
+    if (res.statusCode == 200) {
+      return select(jsonDecode(utf8.decode(res.bodyBytes)), current,
+          windows: windows);
+    }
+    if (res.statusCode != 429 && res.statusCode != 403) {
+      throw HttpException('HTTP ${res.statusCode}');
+    }
+    final request =
+        http.Request('GET', Uri.https('github.com', '/$repo/releases/latest'))
+          ..followRedirects = false;
+    final redirect = await client.send(request).timeout(timeout);
+    await redirect.stream.drain<void>().timeout(timeout);
+    final location = redirect.headers['location'] ?? '';
+    final tag = location.split('/').last;
+    if (![301, 302, 307, 308].contains(redirect.statusCode) ||
+        location != 'https://github.com/$repo/releases/tag/$tag' ||
+        !RegExp(r'^v[0-9]+[.][0-9]+[.][0-9]+$').hasMatch(tag)) {
+      throw HttpException('HTTP ${res.statusCode}');
+    }
+    if (!newer(tag.substring(1), current)) return null;
+    final name = windows
+        ? 'OnSchedule-Windows-x64-$tag.zip'
+        : 'OnSchedule-Android-$tag.apk';
+    final path = '/$repo/releases/download/$tag/$name';
+    final page = await client
+        .get(Uri.https('github.com', '/$repo/releases/expanded_assets/$tag'))
+        .timeout(timeout);
+    if (page.statusCode != 200) throw HttpException('HTTP ${page.statusCode}');
+    final row = page.body
+        .split('</li>')
+        .singleWhere((s) => s.contains('href="$path"'), orElse: () => '');
+    final digest = RegExp(r'>(sha256:[a-f0-9]{64})<').firstMatch(row)?.group(1);
+    if (digest == null) throw const FormatException('Missing digest');
+    final uri = Uri.https('github.com', path);
+    final head = await client.head(uri).timeout(timeout);
+    if (head.statusCode != 200) throw HttpException('HTTP ${head.statusCode}');
+    return select({
+      'tag_name': tag,
+      'assets': [
+        {
+          'name': name,
+          'browser_download_url': uri.toString(),
+          'digest': digest,
+          'size': int.tryParse(head.headers['content-length'] ?? '') ?? 0
+        }
+      ]
+    }, current, windows: windows);
+  }
+
   Future<bool> valid(File file) async =>
       await file.exists() &&
       await file.length() == size &&
@@ -116,6 +175,8 @@ class UpdateService extends ChangeNotifier {
   bool automatic = true, busy = false;
   String current = '', message = tr('检查更新', 'Check for updates');
   UpdateAsset? ready;
+  String? _available;
+  String? get availableVersion => ready?.version ?? _available;
   File? _file;
   Timer? _timer;
   DateTime? _checked;
@@ -200,17 +261,9 @@ class UpdateService extends ChangeNotifier {
     _status(tr('正在检查更新…', 'Checking for updates…'));
     final client = http.Client();
     try {
-      final res = await client.get(
-          Uri.https(
-              'api.github.com', '/repos/${UpdateAsset.repo}/releases/latest'),
-          headers: {
-            'Accept': 'application/vnd.github+json',
-            'User-Agent': 'OnSchedule/$current'
-          }).timeout(const Duration(seconds: 20));
-      if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
-      final asset = UpdateAsset.select(
-          jsonDecode(utf8.decode(res.bodyBytes)), current,
+      final asset = await UpdateAsset.latest(client, current,
           windows: Platform.isWindows);
+      _available = asset?.version;
       if (asset == null) {
         _status(tr('已是最新版本', 'Up to date'));
         return;
@@ -236,9 +289,17 @@ class UpdateService extends ChangeNotifier {
           '新版 ${asset.version} 已下载并校验', 'Version ${asset.version} verified'));
     } catch (e) {
       debugPrint('Update: $e');
-      _status(e is FormatException
-          ? tr('安装包校验失败，请重试', 'Verification failed. Try again.')
-          : tr('未能获取更新，请检查网络后重试', 'Download failed. Check your connection.'));
+      _status(e is HttpException && ['HTTP 403', 'HTTP 429'].contains(e.message)
+          ? tr('GitHub 暂时限制访问，请稍后重试',
+              'GitHub temporarily limited access. Try again later.')
+          : e is HttpException
+              ? '${tr('更新请求失败', 'Update request failed')} (${e.message})'
+              : e is TimeoutException
+                  ? tr('更新请求超时，请重试', 'Update timed out. Try again.')
+                  : e is FormatException
+                      ? tr('安装包校验失败，请重试', 'Verification failed. Try again.')
+                      : tr('未能获取更新，请检查网络后重试',
+                          'Download failed. Check your connection.'));
     } finally {
       client.close();
       busy = false;

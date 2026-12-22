@@ -62,11 +62,12 @@ void main() {
         tester.view.viewInsets = const FakeViewPadding(bottom: 240);
         addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('测试连接'));
+        expect(find.text('测试连接'), findsNothing);
+        expect(find.text('保存'), findsNothing);
+        await tester.enterText(
+            find.byType(TextField).first, 'https://example.com/');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('测试连接'));
-        await tester.pumpAndSettle();
-        expect(find.text('请先填完服务器地址、账号和应用密码'), findsOneWidget);
+        expect(find.text('保存'), findsOneWidget);
         await tester.tap(find.byType(BackButton));
       } else {
         if (Platform.isWindows) {

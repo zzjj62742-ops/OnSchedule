@@ -8,6 +8,32 @@ import 'package:onschedule/services/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+      'API rate limit uses official release assets and requires the correct digest',
+      () async {
+    const root = '/zzjj62742-ops/OnSchedule/releases';
+    final digest = sha256.convert([1, 2, 3]).toString();
+    var omit = false;
+    final client = MockClient((req) async {
+      if (req.url.host == 'api.github.com') return http.Response('', 403);
+      if (req.url.path == '$root/latest') {
+        return http.Response('', 302,
+            headers: {'location': 'https://github.com$root/tag/v4.0.0'});
+      }
+      if (req.method == 'HEAD') {
+        return http.Response('', 200, headers: {'content-length': '3'});
+      }
+      return http.Response(
+          '<li><span>sha256:$digest</span></li><li><a href="$root/download/v4.0.0/OnSchedule-Windows-x64-v4.0.0.zip"></a>${omit ? '' : '<span>sha256:$digest</span>'}</li>',
+          200);
+    });
+    expect(await UpdateAsset.latest(client, '4.0.0', windows: true), isNull);
+    expect((await UpdateAsset.latest(client, '3.6.3', windows: true))!.hash,
+        digest);
+    omit = true;
+    await expectLater(UpdateAsset.latest(client, '3.6.3', windows: true),
+        throwsFormatException);
+  });
   test('clean installed packages only after successful installation', () async {
     final base = await Directory.systemTemp.createTemp('ons-cache-');
     addTearDown(() => base.delete(recursive: true));

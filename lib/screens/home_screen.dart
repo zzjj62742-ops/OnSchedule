@@ -359,6 +359,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ctrl: widget.controller,
         clock: _clock,
         inDrawer: inDrawer,
+        onSettings: _openSyncSettings,
         onNavigate: () {
           if (_isMultiSelectMode) _toggleMultiSelectMode();
         },
@@ -489,10 +490,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             value: 'sort',
                             child: menuLabel(Icons.sort, tr('排序', 'Sort'))),
                       ],
-                      PopupMenuItem(
-                          value: 'settings',
-                          child: menuLabel(
-                              Icons.settings_outlined, tr('设置', 'Settings'))),
+                      if (MediaQuery.sizeOf(context).width < 900)
+                        PopupMenuItem(
+                            value: 'settings',
+                            child: menuLabel(
+                                Icons.settings_outlined, tr('设置', 'Settings'))),
                       if (ctrl.activeSmartFilter == SmartFilter.completed &&
                           ctrl.visibleTasks.isNotEmpty)
                         PopupMenuItem(
