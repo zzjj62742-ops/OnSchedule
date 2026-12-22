@@ -103,6 +103,15 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
 
   Future<void> _save() async {
     final cfg = _buildConfig();
+    if (!WebDavConfig.safeEndpoint(cfg.serverUrl)) {
+      setState(() {
+        _syncFeedback = true;
+        _statusIsError = true;
+        _statusText =
+            tr('请使用 HTTPS 地址（本机调试除外）', 'Use HTTPS except on localhost');
+      });
+      return;
+    }
     setState(() {
       _saving = true;
       _syncFeedback = true;
@@ -114,7 +123,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _statusText = tr('保存失败，请重试', 'Save failed. Try again.');
+          _statusText =
+              tr('无法安全保存配置，请检查系统凭据存储', 'Check your system credential storage');
           _statusIsError = true;
         });
       }
@@ -166,11 +176,14 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             tr('选择如期清单备份文件 (.json / .zip)', 'Choose a backup (.json or .zip)'),
         type: FileType.custom,
         allowedExtensions: const ['json', 'zip'],
-        withData: true,
+        withData: false,
       );
       if (picked == null || picked.files.isEmpty) return;
 
       final file = picked.files.first;
+      if (file.size > Backup.limit + 1024 * 1024) {
+        throw const FormatException('Backup too large');
+      }
       final bytes = file.bytes ?? await File(file.path!).readAsBytes();
       final zipped = file.name.toLowerCase().endsWith('.zip');
       final backup = Backup.read(bytes, zipped: zipped);
@@ -315,6 +328,13 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             },
           ),
         UpdatePanel(widget.controller),
+        Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => showLicensePage(
+                  context: context, applicationName: 'OnSchedule'),
+              child: Text(tr('第三方许可', 'Third-party licenses')),
+            )),
         ListTile(
             leading: const Icon(Icons.favorite_border),
             title: Text(tr('支持如期清单', 'Support OnSchedule')),
@@ -445,12 +465,16 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                                   overflow: TextOverflow.ellipsis),
                               trailing: TextButton(
                                   onPressed: () async {
-                                    await ctrl.restoreVersion(t);
+                                    final missing =
+                                        await ctrl.restoreVersion(t);
                                     if (mounted) {
                                       setState(() {
                                         _syncFeedback = false;
-                                        _statusText = tr('已恢复为新任务，原任务保持不变',
-                                            'Restored a separate copy');
+                                        _statusText = missing > 0
+                                            ? tr('任务已恢复，部分附件原件缺失',
+                                                'Restored task. Some files unavailable.')
+                                            : tr('已恢复为新任务，原任务保持不变',
+                                                'Restored a separate copy');
                                         _statusIsError = false;
                                       });
                                     }

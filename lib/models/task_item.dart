@@ -1,18 +1,17 @@
 import '../language.dart';
-import 'package:flutter/material.dart';
 
 enum TaskPriority {
-  none(0, '无优先级', 'None', Color(0xFF9E9E9E)),
-  low(1, '低', 'Low', Color(0xFF4772FA)),
-  medium(2, '中', 'Medium', Color(0xFFFFA000)),
-  high(3, '高', 'High', Color(0xFFE53935));
+  none(0, '无优先级', 'None', 0xFF9E9E9E),
+  low(1, '低', 'Low', 0xFF4772FA),
+  medium(2, '中', 'Medium', 0xFFFFA000),
+  high(3, '高', 'High', 0xFFE53935);
 
   final int value;
   final String zh, en;
   String get label => tr(zh, en);
-  final Color color;
+  final int colorValue;
 
-  const TaskPriority(this.value, this.zh, this.en, this.color);
+  const TaskPriority(this.value, this.zh, this.en, this.colorValue);
 
   static TaskPriority fromValue(int value) {
     return TaskPriority.values.firstWhere(

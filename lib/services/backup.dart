@@ -126,16 +126,25 @@ class Backup {
       for (final entry in files.entries) {
         final file = await lookup(entry.key);
         if (await file.exists()) {
-          if (sha256.convert(await file.readAsBytes()) !=
+          if (await sha256.bind(file.openRead()).first !=
               sha256.convert(entry.value)) {
             throw FormatException(tr('本地已有不同内容的同名附件：${entry.key}',
                 'Local file differs: ${entry.key}'));
           }
           continue;
         }
-        await file.create(exclusive: true);
-        created.add(file);
-        await file.writeAsBytes(entry.value, flush: true);
+        final staging = await file.parent.createTemp('.restore-');
+        try {
+          final tmp = File('${staging.path}/content');
+          await tmp.writeAsBytes(entry.value, flush: true);
+          if (await file.exists()) {
+            throw StateError('Attachment appeared during restore');
+          }
+          await tmp.rename(file.path);
+          created.add(file);
+        } finally {
+          await staging.delete(recursive: true);
+        }
       }
       await commit();
     } catch (_) {

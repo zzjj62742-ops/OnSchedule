@@ -151,6 +151,95 @@ void main() {
         expect((await (await db.database).query(table)).first['is_deleted'], 1);
       });
     }
+    test(
+        'database relocation leaves the old copy and never overwrites a newer store',
+        () async {
+      final src = File('${dir.path}/original.db'),
+          dest = File('${dir.path}/private/new.db');
+      final original = await DatabaseService.openStore(factory, src.path);
+      await DatabaseService.withDatabase(original).upsertTask(TaskItem(
+          id: 'one',
+          title: 'original',
+          listId: 'inbox',
+          createdAt: now,
+          updatedAt: now));
+      await original.close();
+      await DatabaseService.migrateDatabase(factory, src, dest);
+      final next = await DatabaseService.openStore(factory, dest.path);
+      addTearDown(next.close);
+      expect((await next.query('tasks')).single['title'], 'original');
+      await next.update('tasks', {'title': 'new'});
+      await DatabaseService.migrateDatabase(factory, src, dest);
+      expect((await next.query('tasks')).single['title'], 'new');
+      expect(src.existsSync(), isTrue);
+    });
+    test('child failure rolls back completion and spawned task', () async {
+      final t = TaskItem(
+          id: 'a',
+          title: 'draft',
+          listId: 'inbox',
+          createdAt: now,
+          updatedAt: now);
+      await db.upsertTask(t);
+      await (await db.database).execute(
+          "CREATE TRIGGER bad BEFORE INSERT ON subtasks BEGIN SELECT RAISE(ABORT,'test'); END");
+      await expectLater(
+          db.applySyncedData(lists: [], tasks: [
+            t.copyWith(isCompleted: true),
+            t.copyWith(id: 'b')
+          ], subtasks: [
+            SubtaskItem(id: 's', taskId: 'b', title: 's', updatedAt: now)
+          ], attachments: []),
+          throwsA(anything));
+      expect((await db.getAllTasks()).single.isCompleted, isFalse);
+    });
+    test('notes patch leaves concurrent title and priority intact', () async {
+      await db.upsertTask(TaskItem(
+          id: 'a',
+          title: 'other',
+          priority: TaskPriority.high,
+          listId: 'inbox',
+          createdAt: now,
+          updatedAt: now));
+      final patched = await db.patchText('a', null, 'last line');
+      expect(patched!.title, 'other');
+      expect(patched.notes, 'last line');
+      expect(patched.priority, TaskPriority.high);
+      await db.upsertTask(patched.copyWith(isDeleted: true));
+      expect(await db.patchText('a', null, 'late'), isNull);
+    });
+    test('missing ETag does not allow blind overwrite', () async {
+      var puts = 0;
+      final sync = service((r) async {
+        if (r.method == 'PUT') puts++;
+        return http.Response('{"tasks":[]}', 200);
+      });
+      expect((await sync.syncNow(config)).success, isFalse);
+      expect(puts, 0);
+    });
+    test('fresh attachment deletion never removes remote binary', () async {
+      await db.upsertAttachment(
+          att.copyWith(isDeleted: true, updatedAt: DateTime.now().toUtc()));
+      var deletes = 0;
+      final sync = service((r) async {
+        if (r.method == 'DELETE') deletes++;
+        return http.Response('', r.method == 'GET' ? 404 : 201);
+      });
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect(deletes, 0);
+    });
+    test('same size corrupt attachment cannot replace a local file', () async {
+      final file = await files.getLocalFile('a.bin');
+      await file.writeAsBytes([9]);
+      final client = WebDavClient(
+          baseUrl: config.serverUrl,
+          username: 'test',
+          password: 'test',
+          client: MockClient((r) async => http.Response.bytes([1, 2, 3], 200)));
+      expect(
+          await client.downloadFile('a.bin', file, 3, digest: '0' * 64), false);
+      expect(await file.readAsBytes(), [9]);
+    });
     test('412 retries with fresh state then 304 skips uploads', () async {
       int puts = 0;
       final sync = service((r) async {

@@ -26,6 +26,45 @@ class DatabaseService {
     return _db!;
   }
 
+  // Take a consistent SQLite snapshot, including any committed WAL pages.
+  static Future<void> migrateDatabase(
+      DatabaseFactory factory, File source, File target) async {
+    if (await target.exists() || !await source.exists()) return;
+    await target.parent.create(recursive: true);
+    final staging = await target.parent.createTemp('database-');
+    try {
+      final temp = File(p.join(staging.path, databaseFileName));
+      final old = await factory.openDatabase(source.path,
+          options: OpenDatabaseOptions(singleInstance: false));
+      try {
+        await old.execute('VACUUM INTO ?', [temp.path]);
+      } finally {
+        await old.close();
+      }
+      final copy = await factory.openDatabase(temp.path,
+          options: OpenDatabaseOptions(readOnly: true, singleInstance: false));
+      try {
+        if ((await copy.rawQuery('PRAGMA quick_check')).single.values.first !=
+            'ok') {
+          throw StateError('Database migration failed');
+        }
+        for (final table in [
+          'tasks',
+          'task_lists',
+          'subtasks',
+          'attachments'
+        ]) {
+          await copy.rawQuery('SELECT id FROM $table LIMIT 1');
+        }
+      } finally {
+        await copy.close();
+      }
+      if (!await target.exists()) await temp.rename(target.path);
+    } finally {
+      await staging.delete(recursive: true);
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final isDesktop =
         Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -39,7 +78,13 @@ class DatabaseService {
     if (!await dbDir.exists()) {
       await dbDir.create(recursive: true);
     }
-    final dbPath = p.join(dbDir.path, databaseFileName);
+    var dbPath = p.join(dbDir.path, databaseFileName);
+    if (Platform.isWindows) {
+      final target = File(p.join(
+          (await getApplicationSupportDirectory()).path, databaseFileName));
+      await migrateDatabase(databaseFactoryFfi, File(dbPath), target);
+      dbPath = target.path;
+    }
 
     return openStore(isDesktop ? databaseFactoryFfi : databaseFactory, dbPath);
   }
@@ -264,7 +309,25 @@ class DatabaseService {
     await db.transaction((txn) => expected.verify(txn));
   }
 
-  // A null snapshot is reserved for an explicit backup import (merge only).
+  Future<TaskItem?> patchText(String id, String? title, String? notes) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final n = await txn.update(
+          'tasks',
+          {
+            if (title != null) 'title': title,
+            if (notes != null) 'notes': notes,
+            'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch
+          },
+          where: 'id = ? AND is_deleted = 0',
+          whereArgs: [id]);
+      if (n == 0) return null;
+      return TaskItem.fromMap(
+          (await txn.query('tasks', where: 'id = ?', whereArgs: [id])).single);
+    });
+  }
+
+  // Without an expected snapshot this only upserts the supplied rows.
   Future<void> applySyncedData({
     SyncSnapshot? expected,
     required List<TaskList> lists,

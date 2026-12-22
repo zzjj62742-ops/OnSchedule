@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:onschedule/language.dart';
 import 'dart:io';
@@ -59,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ? MobileUpdateNotice(controller: widget.controller, child: child)
       : child;
 
+  Timer? _dueRefresh;
   final _clock = FocusClock();
   final _quickAddCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
@@ -159,6 +161,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     UpdateService.instance.addListener(_updateReady);
+    _dueRefresh = Timer.periodic(
+        const Duration(seconds: 20), (_) => widget.controller.refreshDay());
     _clock.loadDurations();
     _clock.onEnd = () => announceFocus(context, _clock);
     widget.controller.completionNotice = _completed;
@@ -269,6 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.controller.removeListener(_openPendingTask);
     widget.controller.completionNotice = null;
     UpdateService.instance.removeListener(_updateReady);
+    _dueRefresh?.cancel();
     _clock.dispose();
     _confetti.dispose();
     if (Platform.isWindows) hotKeyManager.unregister(_shortcut);
@@ -293,7 +298,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (targets.isEmpty) return;
 
     final inTrash = widget.controller.activeSmartFilter == SmartFilter.trash;
+    if (!await confirmRemoval(
+            context, tr('共 ${targets.length} 条任务', 'Tasks: ${targets.length}'),
+            permanent: inTrash) ||
+        !mounted) {
+      return;
+    }
     await widget.controller.deleteTasksBatch(targets);
+    if (!mounted) return;
     setState(() {
       _batchSelectedIds.clear();
       _isMultiSelectMode = false;
@@ -462,6 +474,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     return;
                   }
                   if (action == 'clear') {
+                    if (!mounted ||
+                        !await confirmRemoval(
+                            context, tr('全部已完成任务', 'All completed tasks'),
+                            permanent: false)) {
+                      return;
+                    }
                     final n = await ctrl.clearCompletedTasks();
                     if (mounted && n > 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -544,6 +562,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final listContent = Column(
       children: [
+        if (ctrl.saveError != null || ctrl.syncWarning != null)
+          Material(
+              color: cs.errorContainer,
+              child: ListTile(
+                  title: Text(ctrl.saveError ?? ctrl.syncWarning!),
+                  trailing: TextButton(
+                      onPressed: ctrl.saveError != null
+                          ? ctrl.retryText
+                          : _openSyncSettings,
+                      child: Text(ctrl.saveError != null
+                          ? tr('重试', 'Retry')
+                          : tr('设置', 'Settings'))))),
         if (isWide)
           Container(
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
@@ -683,7 +713,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   if (tasks.isNotEmpty)
                     TextButton.icon(
                       onPressed: () async {
-                        final n = await ctrl.emptyTrash();
+                        final trash =
+                            ctrl.allTasks.where((t) => t.isTrashed).toList();
+                        if (!await confirmRemoval(
+                            context,
+                            tr('垃圾桶中的 ${trash.length} 条任务和附件将无法恢复。',
+                                'Permanently remove ${trash.length} tasks and their files?'))) {
+                          return;
+                        }
+                        await ctrl.deleteTasksBatch(trash);
+                        final n = trash.length;
                         if (mounted && n > 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -871,6 +910,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       animation: widget.controller,
       builder: (context, _) {
         final ctrl = widget.controller;
+        if (ctrl.loadError != null) {
+          return Scaffold(
+              body: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(ctrl.loadError!),
+            FilledButton(
+                onPressed: ctrl.initialize, child: Text(tr('重试', 'Retry')))
+          ])));
+        }
         if (ctrl.isLoading) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),

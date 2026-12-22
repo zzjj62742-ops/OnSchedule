@@ -1,3 +1,4 @@
+import 'priority_color.dart';
 import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -51,11 +52,19 @@ class _CalendarViewState extends State<CalendarView> {
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  List<TaskItem>? _indexed;
+  final _days = <DateTime, List<TaskItem>>{};
   List<TaskItem> _tasksForDay(DateTime day) {
-    return widget.controller.allTasks.where((t) {
-      if (t.isTrashed || t.dueDate == null) return false;
-      return _isSameDay(t.dueDate!.toLocal(), day);
-    }).toList()
+    final tasks = widget.controller.allTasks;
+    if (!identical(tasks, _indexed)) {
+      _indexed = tasks;
+      _days.clear();
+      for (final task in tasks) {
+        if (task.isTrashed || task.dueDate == null) continue;
+        (_days[DateUtils.dateOnly(task.dueDate!.toLocal())] ??= []).add(task);
+      }
+    }
+    return List<TaskItem>.of(_days[DateUtils.dateOnly(day)] ?? const [])
       ..sort((a, b) {
         if (a.isCompleted != b.isCompleted) return a.isCompleted ? 1 : -1;
         return b.priority.value.compareTo(a.priority.value);

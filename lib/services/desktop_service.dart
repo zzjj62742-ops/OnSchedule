@@ -155,7 +155,7 @@ class DesktopService with WindowListener, TrayListener {
     );
 
     await windowManager.waitUntilReadyToShow(options);
-    await windowManager.setPreventClose(_minimizeToTray);
+    await windowManager.setPreventClose(true);
     if (!silent) await showWindow();
   }
 
@@ -233,7 +233,7 @@ class DesktopService with WindowListener, TrayListener {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kMinimizeToTray, enabled);
     if (Platform.isWindows) {
-      await windowManager.setPreventClose(enabled);
+      await windowManager.setPreventClose(true);
     }
   }
 
@@ -279,8 +279,13 @@ class DesktopService with WindowListener, TrayListener {
     _onWindowShownCallback?.call();
   }
 
+  Future<bool> Function()? beforeExit;
   Future<void> exitApp() async {
     if (!Platform.isWindows) return;
+    if (beforeExit != null && !await beforeExit!()) {
+      await showWindow();
+      return;
+    }
     windowManager.removeListener(this);
     trayManager.removeListener(this);
     // Hide the window immediately so exit feels instant

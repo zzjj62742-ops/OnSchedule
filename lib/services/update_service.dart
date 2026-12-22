@@ -110,6 +110,19 @@ class UpdateAsset {
     final name = windows
         ? 'OnSchedule-Windows-x64-$tag.zip'
         : 'OnSchedule-Android-$tag.apk';
+    try {
+      final response = await client
+          .get(Uri.https(
+              'github.com', '/$repo/releases/download/$tag/latest.json'))
+          .timeout(timeout);
+      if (response.statusCode == 200) {
+        final manifest =
+            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        if (manifest['tag_name'] == tag) {
+          return select(manifest, current, windows: windows);
+        }
+      }
+    } on Exception {/* Older releases have no manifest. */}
     final path = '/$repo/releases/download/$tag/$name';
     final page = await client
         .get(Uri.https('github.com', '/$repo/releases/expanded_assets/$tag'))

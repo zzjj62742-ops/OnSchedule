@@ -117,15 +117,62 @@ class AppController extends ChangeNotifier {
   bool get waitingForNetwork =>
       _syncStatusMessage?.startsWith(tr('等待联网', 'Waiting for network')) ??
       false;
-  Future<void> restoreVersion(TaskItem task) async {
-    await createTask(
-        title: tr('恢复 · ${task.title}', 'Recovered · ${task.title}'),
-        notes: task.notes,
-        priority: task.priority,
-        dueDate: task.dueDate,
-        repeatRule: task.repeatRule,
-        reminderAt: task.reminderAt,
-        listId: getListById(task.listId)?.id ?? TaskList.inboxId);
+  Future<int> restoreVersion(TaskItem task) async {
+    final data = history?.details(task) ?? {};
+    final now = DateTime.now().toUtc();
+    final id = _uuid.v4();
+    final copy = task.copyWith(
+        id: id,
+        title: tr('恢复 · ', 'Recovered · ') + task.title,
+        listId: getListById(task.listId)?.id ?? TaskList.inboxId,
+        isCompleted: false,
+        clearCompletedAt: true,
+        isDeleted: false,
+        isTrashed: false,
+        createdAt: now,
+        updatedAt: now);
+    final subs = [
+      for (final row in data['subtasks'] ?? [])
+        SubtaskItem.fromJson(row)
+            .copyWith(id: _uuid.v4(), taskId: id, updatedAt: now)
+    ];
+    final files = <AttachmentItem>[];
+    var missing = 0;
+    final service = AttachmentService.instance;
+    try {
+      for (final row in data['attachments'] ?? []) {
+        final item = AttachmentItem.fromJson(row);
+        final source = await service.getLocalFile(item.remoteName);
+        if (!await source.exists() || await source.length() != item.fileSize) {
+          missing++;
+          continue;
+        }
+        final newId = _uuid.v4();
+        final name = newId +
+            (item.remoteName.contains('.')
+                ? '.${item.remoteName.split('.').last}'
+                : '');
+        final dest = await service.getLocalFile(name);
+        files.add(item.copyWith(
+            id: newId,
+            taskId: id,
+            remoteName: name,
+            createdAt: now,
+            updatedAt: now));
+        await source.copy(dest.path);
+      }
+      await _db.applySyncedData(
+          lists: [], tasks: [copy], subtasks: subs, attachments: files);
+    } catch (_) {
+      for (final file in files) {
+        await service.deleteLocalFile(file.remoteName);
+      }
+      rethrow;
+    }
+    await _reloadFromDb(rescheduleReminders: true);
+    notifyListeners();
+    _scheduleAutoSync();
+    return missing;
   }
 
   bool get lastSyncFailed => _lastSyncFailed;
@@ -175,14 +222,36 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
+  List<SubtaskItem>? _indexedSubtasks;
+  List<AttachmentItem>? _indexedFiles;
+  final _subsByTask = <String, List<SubtaskItem>>{};
+  final _filesByTask = <String, List<AttachmentItem>>{};
   List<SubtaskItem> subtasksForTask(String taskId) {
-    return _subtasks.where((s) => s.taskId == taskId).toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    if (!identical(_indexedSubtasks, _subtasks)) {
+      _indexedSubtasks = _subtasks;
+      _subsByTask.clear();
+      for (final row in _subtasks) {
+        (_subsByTask[row.taskId] ??= []).add(row);
+      }
+      for (final group in _subsByTask.values) {
+        group.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      }
+    }
+    return List.of(_subsByTask[taskId] ?? const []);
   }
 
   List<AttachmentItem> attachmentsForTask(String taskId) {
-    return _attachments.where((a) => a.taskId == taskId).toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    if (!identical(_indexedFiles, _attachments)) {
+      _indexedFiles = _attachments;
+      _filesByTask.clear();
+      for (final row in _attachments) {
+        (_filesByTask[row.taskId] ??= []).add(row);
+      }
+      for (final group in _filesByTask.values) {
+        group.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      }
+    }
+    return List.of(_filesByTask[taskId] ?? const []);
   }
 
   int countForSmartFilter(SmartFilter filter) {
@@ -318,7 +387,11 @@ class AppController extends ChangeNotifier {
     return result;
   }
 
+  String? loadError, syncWarning;
   Future<void> initialize() async {
+    language.removeListener(_refreshWidget);
+    loadError = null;
+    syncWarning = null;
     language.addListener(_refreshWidget);
     _isLoading = true;
     notifyListeners();
@@ -330,15 +403,37 @@ class AppController extends ChangeNotifier {
               .where((m) => m.name == _prefs?.getString('theme'))
               .firstOrNull ??
           ThemeMode.system;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint(e.runtimeType.toString());
+    }
     try {
       _webDavConfig = await SettingsService.instance.loadWebDavConfig();
-      await _reloadFromDb(rescheduleReminders: true);
-    } catch (_) {}
-
+      if (_webDavConfig.isConfigured &&
+          !WebDavConfig.safeEndpoint(_webDavConfig.serverUrl)) {
+        syncWarning =
+            tr('同步暂停，请在设置中改用 HTTPS', 'Sync paused. Use HTTPS in Settings.');
+      }
+    } catch (_) {
+      syncWarning =
+          tr('无法读取同步凭据，请在设置中重新配置', 'Cannot read credentials. Check Settings.');
+    }
+    try {
+      await _reloadFromDb();
+    } catch (e) {
+      loadError = tr('本地数据加载失败，已暂停同步。请检查磁盘空间和文件权限。',
+          'Local data unavailable. Sync paused. Check storage and permissions.');
+    }
+    if (loadError == null) {
+      try {
+        await ReminderService.instance.rescheduleAll(_tasks);
+      } catch (e) {
+        debugPrint(e.runtimeType.toString());
+      }
+    }
     _isLoading = false;
     notifyListeners();
 
+    if (loadError != null) return;
     _startPeriodicSync();
     if (_webDavConfig.isConfigured && _webDavConfig.autoSync) {
       unawaited(syncNow(silent: true));
@@ -348,7 +443,14 @@ class AppController extends ChangeNotifier {
   DateTime _lastDay = DateTime.now();
   void refreshDay() {
     final now = DateTime.now();
-    if (DateUtils.isSameDay(now, _lastDay)) return;
+    if (DateUtils.isSameDay(now, _lastDay) &&
+        !_tasks.any((t) =>
+            !t.isCompleted &&
+            t.dueDate != null &&
+            !t.dueDate!.isBefore(_lastDay) &&
+            t.dueDate!.isBefore(now))) {
+      return;
+    }
     _lastDay = now;
     notifyListeners();
   }
@@ -480,21 +582,31 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteList(String listId,
-      {String destination = TaskList.inboxId, bool trash = false}) async {
-    if (listId == TaskList.inboxId) return;
-    final target = getListById(listId);
-    if (target == null) return;
-    final now = DateTime.now().toUtc();
+          {String destination = TaskList.inboxId, bool trash = false}) =>
+      deleteLists({listId}, destination: destination, trash: trash);
 
-    if (destination == listId || !lists.any((l) => l.id == destination)) return;
-    for (final t in _tasks.where((t) => t.listId == listId)) {
-      await _db.upsertTask(t.copyWith(
-          listId: destination,
-          isTrashed: trash || t.isTrashed,
-          updatedAt: now));
+  Future<void> deleteLists(Set<String> ids,
+      {String destination = TaskList.inboxId, bool trash = false}) async {
+    await _writes;
+    if (ids.contains(TaskList.inboxId) ||
+        ids.contains(destination) ||
+        !lists.any((l) => l.id == destination)) {
+      return;
     }
-    await _db.upsertList(target.copyWith(isDeleted: true, updatedAt: now));
-    if (_activeListId == listId) {
+    final now = DateTime.now().toUtc();
+    await _db.applySyncedData(lists: [
+      for (final list in lists)
+        if (ids.contains(list.id))
+          list.copyWith(isDeleted: true, updatedAt: now)
+    ], tasks: [
+      for (final t in _tasks)
+        if (ids.contains(t.listId))
+          t.copyWith(
+              listId: destination,
+              isTrashed: trash || t.isTrashed,
+              updatedAt: now)
+    ], subtasks: [], attachments: []);
+    if (ids.contains(_activeListId)) {
       _activeSmartFilter = SmartFilter.all;
       _activeListId = null;
     }
@@ -530,7 +642,7 @@ class AppController extends ChangeNotifier {
     );
     await _db.upsertTask(task);
     await ReminderService.instance.scheduleForTask(task);
-    _tasks = await _db.getAllTasks();
+    _tasks = [task, ..._tasks];
     unawaited(_refreshWidget());
     _recent[task.id] = Timer(const Duration(milliseconds: 850), () {
       _recent.remove(task.id);
@@ -541,11 +653,65 @@ class AppController extends ChangeNotifier {
     return task;
   }
 
+  final subtaskDrafts = <String, String>{};
+  final _pendingText = <String, ({String? title, String? notes})>{};
+  final editFlushers = <VoidCallback>{};
+  Future<bool> flushEdits() async {
+    for (final flush in editFlushers.toList()) {
+      flush();
+    }
+    await _writes;
+    return _pendingText.isEmpty;
+  }
+
+  Future<void> _writes = Future.value();
+  String? saveError;
+  bool _disposed = false;
+  Future<void> saveText(String id, {String? title, String? notes}) {
+    if (title == null && notes == null) return _writes;
+    final old = _pendingText[id];
+    final patch = (title: title ?? old?.title, notes: notes ?? old?.notes);
+    _pendingText[id] = patch;
+    return _writes = _writes.then((_) async {
+      if (_pendingText[id] != patch) return;
+      try {
+        final saved = await _db.patchText(id, patch.title, patch.notes);
+        if (_pendingText[id] == patch) _pendingText.remove(id);
+        if (saved == null || _disposed) return;
+        _tasks = [
+          for (final t in _tasks)
+            if (t.id == id) saved else t
+        ];
+        if (_pendingText.isEmpty) saveError = null;
+        notifyListeners();
+        _scheduleAutoSync();
+        unawaited(_refreshWidget());
+        await ReminderService.instance.scheduleForTask(saved);
+      } catch (e) {
+        if (!_disposed) {
+          saveError = tr('编辑未能保存，请重试', 'Could not save edits. Retry.');
+          notifyListeners();
+        }
+      }
+    });
+  }
+
+  void retryText() {
+    for (final e in _pendingText.entries.toList()) {
+      saveText(e.key, title: e.value.title, notes: e.value.notes);
+    }
+  }
+
   Future<void> updateTask(TaskItem updated) async {
+    await _writes;
+    final latest = _tasks.where((t) => t.id == updated.id).firstOrNull;
+    if (latest != null && updated.updatedAt.isBefore(latest.updatedAt)) {
+      updated = updated.copyWith(title: latest.title, notes: latest.notes);
+    }
     final saved = updated.copyWith(updatedAt: DateTime.now().toUtc());
     await _db.upsertTask(saved);
     await ReminderService.instance.scheduleForTask(saved);
-    _tasks = await _db.getAllTasks();
+    _tasks = [saved, ..._tasks.where((t) => t.id != saved.id)];
     unawaited(_refreshWidget());
     notifyListeners();
     _scheduleAutoSync();
@@ -575,6 +741,8 @@ class AppController extends ChangeNotifier {
           !t.isDeleted &&
           (t.dueDate?.isBefore(tomorrow) ?? false);
       final today = dueToday(task);
+      await _writes;
+      task = _tasks.where((t) => t.id == task.id).firstOrNull ?? task;
       final next = await _saveCompletion(task);
       if (!task.isCompleted) {
         final finish = today && !_tasks.any(dueToday) && !_celebrated;
@@ -633,6 +801,8 @@ class AppController extends ChangeNotifier {
   Future<TaskItem?> _saveCompletion(TaskItem task) async {
     TaskItem? spawned;
     final now = DateTime.now().toUtc();
+    final rows = <TaskItem>[];
+    final children = <SubtaskItem>[];
     final nextCompleted = !task.isCompleted;
 
     if (nextCompleted && task.repeatRule != RepeatRule.none) {
@@ -645,7 +815,7 @@ class AppController extends ChangeNotifier {
       }
 
       // Mark current as completed
-      await _db.upsertTask(
+      rows.add(
         task.copyWith(
           isCompleted: true,
           completedAt: now,
@@ -653,7 +823,6 @@ class AppController extends ChangeNotifier {
           updatedAt: now,
         ),
       );
-      await ReminderService.instance.cancelForTask(task.id);
 
       // Spawn next recurring task
       if (nextDue != null) {
@@ -670,13 +839,12 @@ class AppController extends ChangeNotifier {
           updatedAt: now,
         );
         spawned = nextTask;
-        await _db.upsertTask(nextTask);
-        await ReminderService.instance.scheduleForTask(nextTask);
+        rows.add(nextTask);
 
         // Clone subtasks to the next occurrence (reset to incomplete)
         final existingSubtasks = subtasksForTask(task.id);
         for (final sub in existingSubtasks) {
-          await _db.upsertSubtask(
+          children.add(
             SubtaskItem(
               id: _uuid.v4(),
               taskId: nextTask.id,
@@ -695,11 +863,12 @@ class AppController extends ChangeNotifier {
         clearCompletedAt: !nextCompleted,
         updatedAt: now,
       );
-      await _db.upsertTask(updated);
-      await ReminderService.instance.scheduleForTask(updated);
+      rows.add(updated);
     }
 
-    await _reloadFromDb();
+    await _db.applySyncedData(
+        lists: [], tasks: rows, subtasks: children, attachments: []);
+    await _reloadFromDb(rescheduleReminders: true);
     notifyListeners();
     _scheduleAutoSync();
     return spawned;
@@ -710,47 +879,56 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteTasksBatch(List<TaskItem> tasksToDelete) async {
-    if (tasksToDelete.isEmpty) return;
+    await _writes;
+    final requested = {
+      for (final task in tasksToDelete) task.id: task.isTrashed
+    };
+    final rows =
+        _tasks.where((task) => requested[task.id] == task.isTrashed).toList();
+    if (rows.isEmpty) return;
     final now = DateTime.now().toUtc();
-    for (final task in tasksToDelete) {
-      await ReminderService.instance.cancelForTask(task.id);
-      if (task.isTrashed) {
-        // Already in Trash -> permanently delete
-        await _db.upsertTask(task.copyWith(isDeleted: true, updatedAt: now));
-        for (final sub in subtasksForTask(task.id)) {
-          await _db
-              .upsertSubtask(sub.copyWith(isDeleted: true, updatedAt: now));
-        }
-        for (final att in attachmentsForTask(task.id)) {
-          await _db
-              .upsertAttachment(att.copyWith(isDeleted: true, updatedAt: now));
-          await AttachmentService.instance.deleteLocalFile(att.remoteName);
-        }
-      } else {
-        // Move to Trash first
-        await _db.upsertTask(task.copyWith(isTrashed: true, updatedAt: now));
-      }
-      if (_selectedTaskId == task.id) {
-        _selectedTaskId = null;
-      }
+    final permanent = rows.where((t) => t.isTrashed).map((t) => t.id).toSet();
+    final files = [
+      for (final a in _attachments)
+        if (permanent.contains(a.taskId))
+          a.copyWith(isDeleted: true, updatedAt: now)
+    ];
+    await _db.applySyncedData(lists: [], tasks: [
+      for (final task in rows)
+        task.copyWith(
+            isDeleted: task.isTrashed, isTrashed: true, updatedAt: now)
+    ], subtasks: [
+      for (final s in _subtasks)
+        if (permanent.contains(s.taskId))
+          s.copyWith(isDeleted: true, updatedAt: now)
+    ], attachments: files);
+    for (final task in rows) {
+      if (task.id == _selectedTaskId) _selectedTaskId = null;
+      subtaskDrafts.remove(task.id);
     }
-    await _reloadFromDb();
+    await _reloadFromDb(rescheduleReminders: true);
     notifyListeners();
     _scheduleAutoSync();
+    for (final file in files) {
+      try {
+        await AttachmentService.instance.deleteLocalFile(file.remoteName);
+      } on FileSystemException catch (e) {
+        debugPrint('Attachment cleanup: $e');
+      }
+    }
   }
 
   Future<void> restoreTasksBatch(List<TaskItem> tasksToRestore) async {
-    if (tasksToRestore.isEmpty) return;
+    await _writes;
+    final ids = tasksToRestore.map((t) => t.id).toSet();
     final now = DateTime.now().toUtc();
-    for (final task in tasksToRestore) {
-      final restored = task.copyWith(isTrashed: false, updatedAt: now);
-      await _db.upsertTask(restored);
-      await ReminderService.instance.scheduleForTask(restored);
-      if (_selectedTaskId == task.id) {
-        _selectedTaskId = null;
-      }
-    }
-    await _reloadFromDb();
+    await _db.applySyncedData(lists: [], tasks: [
+      for (final t in _tasks)
+        if (t.isTrashed && ids.contains(t.id))
+          t.copyWith(isTrashed: false, updatedAt: now)
+    ], subtasks: [], attachments: []);
+    if (ids.contains(_selectedTaskId)) _selectedTaskId = null;
+    await _reloadFromDb(rescheduleReminders: true);
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -822,9 +1000,8 @@ class AppController extends ChangeNotifier {
       imagesOnly: imagesOnly,
     );
     if (picked.isEmpty) return 0;
-    for (final att in picked) {
-      await _db.upsertAttachment(att);
-    }
+    await _db.applySyncedData(
+        lists: [], tasks: [], subtasks: [], attachments: picked);
     _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();
@@ -837,9 +1014,8 @@ class AppController extends ChangeNotifier {
       paths: paths,
     );
     if (added.isEmpty) return 0;
-    for (final att in added) {
-      await _db.upsertAttachment(att);
-    }
+    await _db.applySyncedData(
+        lists: [], tasks: [], subtasks: [], attachments: added);
     _attachments = await _db.getAllAttachments();
     notifyListeners();
     _scheduleAutoSync();
@@ -873,6 +1049,7 @@ class AppController extends ChangeNotifier {
   Future<void> saveWebDavConfig(WebDavConfig config) async {
     await SettingsService.instance.saveWebDavConfig(config);
     _webDavConfig = config;
+    syncWarning = null;
     notifyListeners();
   }
 
@@ -885,6 +1062,12 @@ class AppController extends ChangeNotifier {
   }
 
   Future<SyncResult> syncNow({bool silent = false}) async {
+    if (loadError != null || syncWarning != null) {
+      return SyncResult(
+          success: false,
+          message: loadError ?? syncWarning!,
+          syncedAt: DateTime.now());
+    }
     if (_isSyncing || _restoring) {
       return SyncResult(
         success: false,
@@ -900,6 +1083,12 @@ class AppController extends ChangeNotifier {
 
     final journal = history;
     try {
+      if (!await flushEdits()) {
+        return SyncResult(
+            success: false,
+            message: saveError ?? tr('请先保存编辑', 'Save edits first'),
+            syncedAt: DateTime.now());
+      }
       final result = await SyncService.instance.syncNow(_webDavConfig);
       try {
         await journal?.log(result.message);
@@ -927,6 +1116,7 @@ class AppController extends ChangeNotifier {
   // ---------- Local JSON Backup / Restore ----------
 
   Future<String> exportBackupJson() async {
+    if (!await flushEdits()) throw StateError(saveError ?? "Unsaved edits");
     final lists = await _db.getAllLists();
     final tasks = await _db.getAllTasks();
     final subtasks = await _db.getAllSubtasks();
@@ -986,6 +1176,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     language.removeListener(_refreshWidget);
     for (final t in _recent.values) {
       t.cancel();

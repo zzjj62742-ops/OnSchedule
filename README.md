@@ -173,3 +173,11 @@ Android 原生小组件、通知权限和签名由 [构建流程](.github/workfl
 ---
 
 Copyright © 2026 All Rights Reserved. 本项目代码仅作展示，保留所有权利，未经许可禁止商用或二次分发。
+
+## 本地开发
+
+Windows 上运行应用后按 Alt+Q 可从其他窗口呼出添加任务框。第三方依赖的许可见设置中的「第三方许可」。
+
+使用 Flutter 3.27.4，在独立工作副本中运行 `flutter pub get`、`flutter analyze`、`flutter test`。请勿对日常使用的数据库执行调试写入。Windows 新版会将文档下的旧数据库复制到应用支持目录，旧库仍保留，两者不会持续相互更新。
+
+平台工程按 [.github/workflows/build.yml](.github/workflows/build.yml) 生成。Windows 需 Visual Studio 2022 的 C++ 桌面开发组件和 ATL，运行 `flutter create --platforms=windows --org com.onschedule --project-name onschedule .` 后应用工作流中的窗口和产品名修改，再运行 `./tool/prepare_tray.ps1`、`flutter pub get`、`flutter build windows --release`。Android 请按同一工作流生成工程并合入 platform_widget 和清单配置，调试用 `flutter build apk --debug`。发布签名由 CI 环境提供。可在 Actions 手动选择分支构建，只有 v 开头的版本标签会触发发布。

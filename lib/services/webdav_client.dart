@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart';
+import 'settings_service.dart';
 import 'package:onschedule/language.dart';
 import 'dart:io';
 import 'dart:convert';
@@ -54,10 +56,13 @@ class WebDavClient {
         _client = client ?? http.Client();
 
   Map<String, String> get _authHeaders {
+    if (!WebDavConfig.safeEndpoint(baseUrl)) {
+      throw WebDavException(tr('请使用 HTTPS 地址', 'Use an HTTPS server URL'));
+    }
     final token = base64Encode(utf8.encode('$username:$password'));
     return {
       'Authorization': 'Basic $token',
-      'User-Agent': 'OnSchedule/3.6.4',
+      'User-Agent': 'OnSchedule',
     };
   }
 
@@ -232,7 +237,8 @@ class WebDavClient {
     }
   }
 
-  Future<bool> downloadFile(String path, File target, int size) async {
+  Future<bool> downloadFile(String path, File target, int size,
+      {String? digest}) async {
     final request = http.Request('GET', _resolve(path))
       ..headers.addAll(_authHeaders);
     final response =
@@ -261,6 +267,10 @@ class WebDavClient {
         await sink.close();
       }
       if (received != size) return false;
+      if (digest != null &&
+          (await sha256.bind(temp.openRead()).first).toString() != digest) {
+        return false;
+      }
       await temp.rename(target.path);
       return true;
     } finally {

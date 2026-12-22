@@ -1,7 +1,7 @@
 name: onschedule
 description: 如期清单 OnSchedule - Windows & Android 双端待办应用，支持图片/文件附件与坚果云 WebDAV 同步。
 publish_to: 'none'
-version: 3.6.4+38
+version: 3.6.5+39
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -35,7 +35,7 @@ dependencies:
   audioplayers: ^6.1.0
   hotkey_manager: ^0.2.3
   confetti: ^0.8.0
-  intl: any
+  intl: ^0.19.0
   url_launcher: 6.3.0
 
 dev_dependencies:

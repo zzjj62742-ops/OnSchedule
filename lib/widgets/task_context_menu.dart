@@ -1,7 +1,32 @@
+import 'priority_color.dart';
 import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
 import '../state/app_controller.dart';
 import '../models/task_item.dart';
+
+Future<bool> confirmRemoval(BuildContext context, String description,
+    {bool permanent = true}) async {
+  return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: Text(permanent
+                      ? tr('确认永久删除？', 'Delete permanently?')
+                      : tr('移入垃圾桶？', 'Move to Trash?')),
+                  content: Text(description),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(tr('取消', 'Cancel'))),
+                    FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Theme.of(ctx).colorScheme.error),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(permanent
+                            ? tr('彻底删除', 'Delete forever')
+                            : tr('移入垃圾桶', 'Move to Trash')))
+                  ])) ??
+      false;
+}
 
 Future<void> showTaskContextMenu(
   BuildContext context,
@@ -46,7 +71,9 @@ Future<void> showTaskContextMenu(
     );
     if (action == 'restore') {
       await ctrl.restoreTasksBatch([task]);
-    } else if (action == 'delete') {
+    } else if (action == 'delete' &&
+        context.mounted &&
+        await confirmRemoval(context, task.title)) {
       await ctrl.deleteTask(task);
     }
     return;

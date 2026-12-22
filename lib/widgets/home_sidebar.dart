@@ -111,11 +111,9 @@ class _HomeSidebarState extends State<HomeSidebar> {
                 )));
     if (confirmed != true || !mounted) return;
     final controller = ctrl;
-    for (final list in targets) {
-      await controller.deleteList(list.id,
-          destination: destination ?? TaskList.inboxId,
-          trash: destination == null);
-    }
+    await controller.deleteLists(targets.map((l) => l.id).toSet(),
+        destination: destination ?? TaskList.inboxId,
+        trash: destination == null);
     if (mounted) {
       setState(() {
         selectedIds.clear();

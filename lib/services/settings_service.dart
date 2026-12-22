@@ -4,6 +4,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 class WebDavConfig {
   static const defaultFolder = 'OnSchedule';
 
+  static bool safeEndpoint(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    return uri.scheme == 'https' ||
+        (uri.scheme == 'http' &&
+            const {'localhost', '127.0.0.1', '::1'}.contains(uri.host));
+  }
+
   static String folderOrDefault(String? value) {
     final folder = value?.trim() ?? '';
     return folder.isEmpty ? defaultFolder : folder;
@@ -61,34 +71,26 @@ class SettingsService {
   static const _kAutoSync = 'webdav_auto_sync';
   static const _kLastSync = 'webdav_last_sync';
 
-  Future<String?> _readSecurePassword() async {
-    try {
-      return await _secureStorage.read(key: _kPassword);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<bool> _writeSecurePassword(String password) async {
-    try {
-      await _secureStorage.write(key: _kPassword, value: password);
-      return true;
-    } catch (_) {
-      return false;
+  Future<void> _store(String value) async {
+    await _secureStorage.write(key: _kPassword, value: value);
+    if (await _secureStorage.read(key: _kPassword) != value) {
+      throw StateError('Secure storage unavailable');
     }
   }
 
   Future<WebDavConfig> loadWebDavConfig() async {
     final prefs = await SharedPreferences.getInstance();
     final lastMs = prefs.getInt(_kLastSync);
-    var password = await _readSecurePassword();
-    if (password == null || password.isEmpty) {
-      final legacyPassword = prefs.getString(_kPassword) ?? '';
-      if (legacyPassword.isNotEmpty) {
-        password = legacyPassword;
-        if (await _writeSecurePassword(legacyPassword)) {
-          await prefs.remove(_kPassword);
+    final legacy = prefs.getString(_kPassword);
+    String? password;
+    if (legacy != null || (prefs.getString(_kUsername) ?? '').isNotEmpty) {
+      password = await _secureStorage.read(key: _kPassword);
+      if (legacy != null) {
+        if (legacy.isNotEmpty) {
+          await _store(legacy);
+          password = legacy;
         }
+        await prefs.remove(_kPassword);
       }
     }
     return WebDavConfig(
@@ -108,17 +110,21 @@ class SettingsService {
   Future<void> saveWebDavConfig(WebDavConfig config) async {
     final prefs = await SharedPreferences.getInstance();
     final trimmedPassword = config.password.trim();
+    if (!WebDavConfig.safeEndpoint(config.serverUrl)) {
+      throw const FormatException('HTTPS required');
+    }
+    if (trimmedPassword.isNotEmpty ||
+        prefs.containsKey(_kPassword) ||
+        (prefs.getString(_kUsername) ?? '').isNotEmpty) {
+      await _store(trimmedPassword);
+      await prefs.remove(_kPassword);
+    }
     await prefs.setString(_kServerUrl, config.serverUrl.trim());
     await prefs.setString(
       _kRemoteFolder,
       WebDavConfig.folderOrDefault(config.remoteFolder),
     );
     await prefs.setString(_kUsername, config.username.trim());
-    if (await _writeSecurePassword(trimmedPassword)) {
-      await prefs.remove(_kPassword);
-    } else {
-      await prefs.setString(_kPassword, trimmedPassword);
-    }
     await prefs.setBool(_kAutoSync, config.autoSync);
     if (config.lastSyncAt != null) {
       await prefs.setInt(

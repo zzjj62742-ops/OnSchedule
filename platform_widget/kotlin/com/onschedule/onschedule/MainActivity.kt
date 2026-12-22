@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "onschedule/widget")
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "timezone" -> result.success(java.util.TimeZone.getDefault().id)
                 "initialTask" -> {
                     result.success(intent.getStringExtra(TASK))
                     intent.removeExtra(TASK)

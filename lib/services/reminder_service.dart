@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -59,7 +62,7 @@ class ReminderService {
     } catch (_) {}
     try {
       tz_data.initializeTimeZones();
-      _configureLocalTimeZone();
+      await _configureLocalTimeZone();
     } catch (_) {}
 
     if (Platform.isAndroid) {
@@ -111,31 +114,23 @@ class ReminderService {
     await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
   }
 
-  void _configureLocalTimeZone() {
-    final now = DateTime.now();
-    final offsetMs = now.timeZoneOffset.inMilliseconds;
-    final tzName = now.timeZoneName;
-
-    // Prefer Asia/Shanghai for UTC+8 Chinese locale / CST
-    if (offsetMs == 8 * 3600 * 1000 &&
-        (tzName == 'CST' ||
-            tzName.contains('中国') ||
-            tzName.contains('China'))) {
-      try {
-        tz.setLocalLocation(tz.getLocation('Asia/Shanghai'));
-        return;
-      } catch (_) {}
-    }
-
-    for (final loc in tz.timeZoneDatabase.locations.values) {
-      if (loc.currentTimeZone.offset == offsetMs) {
-        tz.setLocalLocation(loc);
-        return;
-      }
+  Future<void> _configureLocalTimeZone() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final id = await const MethodChannel('onschedule/widget')
+          .invokeMethod<String>('timezone');
+      if (id != null) tz.setLocalLocation(tz.getLocation(id));
+    } catch (e) {
+      debugPrint(e.runtimeType.toString());
     }
   }
 
-  int _notificationId(String taskId) => taskId.hashCode & 0x7FFFFFFF;
+  static int notificationId(String taskId) {
+    final bytes = sha256.convert(utf8.encode(taskId)).bytes;
+    return 1 +
+        (((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) %
+            (_focusId - 1));
+  }
 
   Future<void> scheduleForTask(TaskItem task) async {
     await cancelForTask(task.id);
@@ -156,7 +151,7 @@ class ReminderService {
 
       try {
         await _schedule((mode) => _plugin.zonedSchedule(
-              _notificationId(task.id),
+              notificationId(task.id),
               task.title,
               task.notes.isNotEmpty ? task.notes : tr('任务到期提醒', 'Task due'),
               scheduledDate,
@@ -173,7 +168,7 @@ class ReminderService {
 
   Future<void> cancelForTask(String taskId) async {
     if (Platform.isAndroid && _initialized) {
-      await _plugin.cancel(_notificationId(taskId));
+      await _plugin.cancel(notificationId(taskId));
     }
   }
 
@@ -264,6 +259,7 @@ class ReminderService {
     required void Function(List<TaskItem> tasks) onReminderTriggered,
   }) {
     _desktopTimer?.cancel();
+    if (Platform.isAndroid) return;
     _desktopTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       final now = DateTime.now();
       final pending = <TaskItem>[];
@@ -271,9 +267,9 @@ class ReminderService {
       for (final task in getTasks()) {
         final target = effectiveTime(task);
         if (target == null || target.isAfter(now)) continue;
-        final automatic = task.reminderAt == null;
+
         if (now.difference(target).inMinutes > 2 &&
-            !(automatic && Platform.isWindows && !target.isBefore(today))) {
+            !(Platform.isWindows && !target.isBefore(today))) {
           continue;
         }
         final key = '${target.millisecondsSinceEpoch}_${task.id}';

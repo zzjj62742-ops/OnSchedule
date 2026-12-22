@@ -1,3 +1,4 @@
+import 'priority_color.dart';
 import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';

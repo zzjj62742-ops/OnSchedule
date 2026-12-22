@@ -1,3 +1,5 @@
+import '../models/subtask_item.dart';
+import '../models/attachment_item.dart';
 import 'package:onschedule/language.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -39,8 +41,48 @@ class SyncHistory {
         _base, jsonEncode({for (final t in tasks) t.id: _hash(t)}));
   }
 
+  // A single changed replica wins even when its clock runs behind.
+  List<TaskItem> merge(List<TaskItem> local, List<TaskItem> remote) {
+    final base = jsonDecode(prefs.getString(_base) ?? '{}');
+    final rows = {for (final t in local) t.id: t};
+    for (final r in remote) {
+      final l = rows[r.id];
+      if (l == null) {
+        rows[r.id] = r;
+        continue;
+      }
+      final a = _hash(l), b = _hash(r);
+      if (a != b && a == base[r.id]) {
+        rows[r.id] = r;
+        continue;
+      }
+      if (a != b && b == base[r.id]) continue;
+      if (r.updatedAt.isAfter(l.updatedAt)) rows[r.id] = r;
+    }
+    return rows.values.toList();
+  }
+
   // Persist the other version before replacing any task. The merge prefers local ties.
-  Future<int> preserve(List<TaskItem> local, List<TaskItem> remote) async {
+  Map<String, dynamic> details(TaskItem task) {
+    for (final raw in prefs.getStringList(_versions) ?? <String>[]) {
+      final row = jsonDecode(raw) as Map<String, dynamic>;
+      if (row['id'] == task.id &&
+          row['updatedAt'] == task.updatedAt.millisecondsSinceEpoch &&
+          _hash(TaskItem.fromJson(row)) == _hash(task)) {
+        return row;
+      }
+    }
+    return {};
+  }
+
+  Future<int> preserve(
+    List<TaskItem> local,
+    List<TaskItem> remote, {
+    List<SubtaskItem> localSubs = const [],
+    List<SubtaskItem> remoteSubs = const [],
+    List<AttachmentItem> localFiles = const [],
+    List<AttachmentItem> remoteFiles = const [],
+  }) async {
     final base = jsonDecode(prefs.getString(_base) ?? '{}');
     final rows = {for (final t in local) t.id: t};
     final saved = prefs.getStringList(_versions) ?? [];
@@ -51,7 +93,17 @@ class SyncHistory {
       final a = _hash(l), b = _hash(r);
       if (a == b || a == base[r.id] || b == base[r.id]) continue;
       final losing = r.updatedAt.isAfter(l.updatedAt) ? l : r;
-      final encoded = jsonEncode(losing.toJson());
+      final encoded = jsonEncode({
+        ...losing.toJson(),
+        'subtasks': [
+          for (final sub in identical(losing, l) ? localSubs : remoteSubs)
+            if (sub.taskId == losing.id && !sub.isDeleted) sub.toJson()
+        ],
+        'attachments': [
+          for (final file in identical(losing, l) ? localFiles : remoteFiles)
+            if (file.taskId == losing.id && !file.isDeleted) file.toJson()
+        ],
+      });
       if (!saved.contains(encoded)) {
         saved.insert(0, encoded);
         count++;

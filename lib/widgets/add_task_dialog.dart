@@ -1,3 +1,4 @@
+import 'priority_color.dart';
 import 'package:onschedule/language.dart';
 import '../services/windows_clipboard.dart';
 import 'dart:async';
@@ -99,12 +100,13 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
       context: context,
       initialTime: defaultTime,
     );
+    if (time == null || !mounted) return;
     final combined = DateTime(
       date.year,
       date.month,
       date.day,
-      time?.hour ?? defaultTime.hour,
-      time?.minute ?? defaultTime.minute,
+      time.hour,
+      time.minute,
     );
     setState(() {
       if (forReminder) {

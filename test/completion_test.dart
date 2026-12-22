@@ -20,6 +20,27 @@ class _MemoryDb extends Fake implements DatabaseService {
     tasks[restored.id] = restored;
   }
 
+  @override
+  Future<void> applySyncedData(
+      {SyncSnapshot? expected,
+      required List<TaskList> lists,
+      required List<TaskItem> tasks,
+      required List<SubtaskItem> subtasks,
+      required List<AttachmentItem> attachments}) async {
+    for (final list in lists) {
+      await upsertList(list);
+    }
+    for (final task in tasks) {
+      await upsertTask(task);
+    }
+    for (final sub in subtasks) {
+      await upsertSubtask(sub);
+    }
+    for (final file in attachments) {
+      await upsertAttachment(file);
+    }
+  }
+
   final tasks = <String, TaskItem>{};
 
   @override

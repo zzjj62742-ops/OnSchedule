@@ -11,6 +11,12 @@ import 'package:onschedule/models/attachment_item.dart';
 import 'package:onschedule/widgets/focus_timer.dart';
 
 void main() {
+  test('HTTP credentials stay on loopback only', () {
+    expect(WebDavConfig.safeEndpoint('http://localhost:8080/'), isTrue);
+    expect(WebDavConfig.safeEndpoint('http://localhost.example.org/'), isFalse);
+    expect(WebDavConfig.safeEndpoint('http://192.168.1.5/'), isFalse);
+    expect(WebDavConfig.safeEndpoint('https://example.org/'), isTrue);
+  });
   final now = DateTime.utc(2026, 1, 30);
   test(
       'offline edits retain loser, ignore single-sided changes and isolate accounts',
@@ -24,6 +30,10 @@ void main() {
     final remote =
         t.copyWith(notes: '手机', updatedAt: now.add(const Duration(minutes: 1)));
     await h.checkpoint([t]);
+    final slow =
+        local.copyWith(updatedAt: now.subtract(const Duration(days: 2)));
+    expect(h.merge([slow], [t]).single.title, slow.title);
+    expect(h.merge([t], [slow]).single.title, slow.title);
     expect(await h.preserve([local], [t]), 0);
     expect(await h.preserve([local], [remote]), 1);
     expect(await h.preserve([local], [remote]), 0);

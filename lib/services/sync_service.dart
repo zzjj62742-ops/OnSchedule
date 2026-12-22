@@ -19,6 +19,7 @@ import 'settings_service.dart';
 import 'webdav_client.dart';
 
 class SyncResult {
+  final int? statusCode;
   final bool success;
   final String message;
   final int uploadedAttachments;
@@ -27,6 +28,7 @@ class SyncResult {
   final DateTime syncedAt;
 
   const SyncResult({
+    this.statusCode,
     required this.success,
     required this.message,
     this.uploadedAttachments = 0,
@@ -106,7 +108,7 @@ class SyncService {
     }
     // Retry once on HTTP 412 (optimistic lock conflict when two devices sync simultaneously)
     final first = await _syncOnce(config);
-    if (!first.success && first.message.contains('WebDAV (412)')) {
+    if (!first.success && first.statusCode == 412) {
       return _syncOnce(config);
     }
     return first;
@@ -159,8 +161,13 @@ class SyncService {
 
       final prefs = await SharedPreferences.getInstance();
       final history = SyncHistory(prefs, config);
+      final auditKey = 'attachmentAudit_$scope';
+      final audit = DateTime.now().millisecondsSinceEpoch -
+              (prefs.getInt(auditKey) ?? 0) >=
+          const Duration(days: 1).inMilliseconds;
       final knownRemoteAttachments =
           (prefs.getStringList(syncedAttachmentsKey) ?? []).toSet();
+      if (audit) knownRemoteAttachments.clear();
       final cleanedDeletedAttachments =
           (prefs.getStringList(cleanedDeletedAttachmentsKey) ?? []).toSet();
       final lastRemoteEtag = prefs.getString(lastRemoteEtagKey);
@@ -181,7 +188,8 @@ class SyncService {
       var hasPendingAttachmentWork = false;
       for (final att in localAttachments) {
         if (att.isDeleted) {
-          if (!cleanedDeletedAttachments.contains(att.remoteName)) {
+          if (att.updatedAt.isBefore(tombstoneCutoff) &&
+              !cleanedDeletedAttachments.contains(att.remoteName)) {
             hasPendingAttachmentWork = true;
             break;
           }
@@ -224,6 +232,9 @@ class SyncService {
       var remoteTasks = <TaskItem>[];
       var remoteSubtasks = <SubtaskItem>[];
       var remoteAttachments = <AttachmentItem>[];
+      final retired = <String>{};
+      final hashes = <String, String>{};
+      var hashesChanged = false;
       var hasRemoteSnapshot = false;
 
       final remoteBytes = downloadRes.bytes;
@@ -231,6 +242,9 @@ class SyncService {
         hasRemoteSnapshot = true;
         final decoded =
             jsonDecode(utf8.decode(remoteBytes)) as Map<String, dynamic>;
+        retired.addAll((decoded['retiredIds'] as List? ?? []).cast<String>());
+        hashes.addAll(
+            Map<String, String>.from(decoded['attachmentSha256'] ?? {}));
         remoteLists = (decoded['lists'] as List<dynamic>? ?? [])
             .map((e) => TaskList.fromJson(e as Map<String, dynamic>))
             .toList();
@@ -261,13 +275,12 @@ class SyncService {
         getId: (e) => e.id,
         getUpdatedAt: (e) => e.updatedAt,
       );
-      final conflicts = await history.preserve(localTasks, remoteTasks);
-      final mergedTasks = mergeByUpdatedAt<TaskItem>(
-        local: localTasks,
-        remote: remoteTasks,
-        getId: (e) => e.id,
-        getUpdatedAt: (e) => e.updatedAt,
-      );
+      final conflicts = await history.preserve(localTasks, remoteTasks,
+          localSubs: localSubtasks,
+          remoteSubs: remoteSubtasks,
+          localFiles: localAttachments,
+          remoteFiles: remoteAttachments);
+      final mergedTasks = history.merge(localTasks, remoteTasks);
       final mergedSubtasks = mergeByUpdatedAt<SubtaskItem>(
         local: localSubtasks,
         remote: remoteSubtasks,
@@ -281,6 +294,19 @@ class SyncService {
         getUpdatedAt: (e) => e.updatedAt,
       );
 
+      // Retain only IDs after expiry. Keep old offline rows recoverable locally
+      // rather than silently putting them back on every device.
+      if (mergedTasks
+              .any((t) => !t.isDeleted && retired.contains('t:${t.id}')) ||
+          mergedLists
+              .any((l) => !l.isDeleted && retired.contains('l:${l.id}')) ||
+          mergedSubtasks
+              .any((s) => !s.isDeleted && retired.contains('s:${s.id}')) ||
+          mergedAttachments
+              .any((a) => !a.isDeleted && retired.contains('a:${a.id}'))) {
+        throw StateError(tr('本机有其他设备已彻底删除的旧记录。请先备份，检查后再同步。',
+            'Offline records were permanently deleted elsewhere. Back up and review before syncing.'));
+      }
       final seen = <String>{};
       for (final att in mergedAttachments) {
         if (att.fileSize < 0 ||
@@ -292,7 +318,7 @@ class SyncService {
       String pathFor(AttachmentItem att) =>
           '$attachmentsFolder/${Uri.encodeComponent(att.remoteName)}';
       // 4. Sync attachment binaries (skip already-synced attachments via cache!)
-      var knownChanged = false;
+      var knownChanged = audit;
       var cleanedChanged = false;
 
       var uploaded = 0;
@@ -303,8 +329,23 @@ class SyncService {
         if (att.isDeleted) return;
         final remotePath = pathFor(att);
         final localFile = await attachmentSvc.getLocalFile(att.remoteName);
-        if (await localFile.exists() &&
-            await localFile.length() == att.fileSize) {
+        final expectedHash = hashes[att.remoteName];
+        var valid = await localFile.exists() &&
+            await localFile.length() == att.fileSize;
+        if (valid &&
+            (audit ||
+                expectedHash == null ||
+                !knownRemoteAttachments.contains(att.remoteName))) {
+          final actual =
+              (await sha256.bind(localFile.openRead()).first).toString();
+          if (expectedHash == null) {
+            hashes[att.remoteName] = actual;
+            hashesChanged = true;
+          } else {
+            valid = actual == expectedHash;
+          }
+        }
+        if (valid) {
           if (!knownRemoteAttachments.contains(att.remoteName)) {
             if (!await client.exists(remotePath)) {
               await client.uploadFile(remotePath, localFile);
@@ -312,9 +353,15 @@ class SyncService {
             }
           }
         } else {
-          if (!await client.downloadFile(remotePath, localFile, att.fileSize)) {
+          if (!await client.downloadFile(remotePath, localFile, att.fileSize,
+              digest: expectedHash)) {
             missing++;
             return;
+          }
+          if (expectedHash == null) {
+            hashes[att.remoteName] =
+                (await sha256.bind(localFile.openRead()).first).toString();
+            hashesChanged = true;
           }
           downloaded++;
         }
@@ -350,6 +397,26 @@ class SyncService {
         }
       }
 
+      for (final t in mergedTasks) {
+        if (t.isDeleted && t.updatedAt.isBefore(tombstoneCutoff)) {
+          retired.add('t:${t.id}');
+        }
+      }
+      for (final t in mergedLists) {
+        if (t.isDeleted && t.updatedAt.isBefore(tombstoneCutoff)) {
+          retired.add('l:${t.id}');
+        }
+      }
+      for (final t in mergedSubtasks) {
+        if (t.isDeleted && t.updatedAt.isBefore(tombstoneCutoff)) {
+          retired.add('s:${t.id}');
+        }
+      }
+      for (final t in mergedAttachments) {
+        if (t.isDeleted && !prunedAttachments.contains(t)) {
+          retired.add('a:${t.id}');
+        }
+      }
       final finalDigest = _canonicalDigest(
         lists: prunedLists,
         tasks: prunedTasks,
@@ -361,10 +428,24 @@ class SyncService {
       await db.verifySnapshot(expected);
 
       // 6. Upload merged JSON snapshot ONLY if remote is missing or differs
-      final needUploadJson = !hasRemoteSnapshot || finalDigest != remoteDigest;
+      final needUploadJson =
+          hashesChanged || !hasRemoteSnapshot || finalDigest != remoteDigest;
       String? finalEtag = downloadRes.etag;
       if (needUploadJson) {
+        if (hasRemoteSnapshot &&
+            (downloadRes.etag == null ||
+                downloadRes.etag!.isEmpty ||
+                downloadRes.etag!.startsWith('W/'))) {
+          throw WebDavException(tr('服务器缺少有效 ETag，已暂停写入，避免覆盖其他设备',
+              'Missing strong ETag. Upload paused to protect other devices.'));
+        }
         final payload = {
+          'retiredIds': retired.toList()..sort(),
+          'attachmentSha256': {
+            for (final a in prunedAttachments)
+              if (hashes.containsKey(a.remoteName))
+                a.remoteName: hashes[a.remoteName]
+          },
           'version': 1,
           'syncedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
           'lists': prunedLists.map((e) => e.toJson()).toList(),
@@ -403,7 +484,8 @@ class SyncService {
             syncedAt: DateTime.now());
       }
       // Never remove binaries until both replicas accepted the metadata.
-      for (final att in prunedAttachments.where((a) => a.isDeleted)) {
+      for (final att in prunedAttachments
+          .where((a) => a.isDeleted && a.updatedAt.isBefore(tombstoneCutoff))) {
         if (knownRemoteAttachments.remove(att.remoteName)) knownChanged = true;
         if (cleanedDeletedAttachments.contains(att.remoteName)) continue;
         try {
@@ -414,6 +496,9 @@ class SyncService {
         } on Exception {
           // Retain the tombstone and retry at the next sync.
         }
+      }
+      if (audit) {
+        await prefs.setInt(auditKey, DateTime.now().millisecondsSinceEpoch);
       }
       if (knownChanged) {
         await prefs.setStringList(
@@ -456,6 +541,7 @@ class SyncService {
       _ensuredFolders.clear();
       return SyncResult(
         success: false,
+        statusCode: e is WebDavException ? e.statusCode : null,
         message: e is SocketException || e is TimeoutException
             ? tr('等待联网 · 连接失败或超时',
                 'Waiting for network · Connection failed or timed out')

@@ -64,6 +64,7 @@ class _OnScheduleAppState extends State<OnScheduleApp> {
     super.initState();
     unawaited(_ding);
     unawaited(_finish);
+    DesktopService.instance.beforeExit = _controller.flushEdits;
     _controller.initialize();
     unawaited(UpdateService.instance.start().catchError((Object e) {
       debugPrint('Update init: $e');
@@ -74,6 +75,7 @@ class _OnScheduleAppState extends State<OnScheduleApp> {
   void dispose() {
     unawaited(_finish.then((pool) async => pool?.dispose()));
     unawaited(_ding.then((pool) async => pool?.dispose()));
+    DesktopService.instance.beforeExit = null;
     _controller.dispose();
     super.dispose();
   }

@@ -1,3 +1,5 @@
+import 'priority_color.dart';
+import 'task_context_menu.dart';
 import '../services/file_drag.dart';
 import 'package:onschedule/language.dart';
 import 'dart:async';
@@ -34,7 +36,8 @@ class TaskDetailPanel extends StatefulWidget {
   State<TaskDetailPanel> createState() => _TaskDetailPanelState();
 }
 
-class _TaskDetailPanelState extends State<TaskDetailPanel> {
+class _TaskDetailPanelState extends State<TaskDetailPanel>
+    with WidgetsBindingObserver {
   late TextEditingController _titleCtrl;
   late TextEditingController _notesCtrl;
   final _subtaskCtrl = TextEditingController();
@@ -47,27 +50,53 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
   @override
   void initState() {
     super.initState();
+    widget.controller.editFlushers.add(_flushCurrent);
+    WidgetsBinding.instance.addObserver(this);
+    _subtaskCtrl.text = widget.controller.subtaskDrafts[widget.task.id] ?? '';
     _titleCtrl = TextEditingController(text: widget.task.title);
     _notesCtrl = TextEditingController(text: widget.task.notes);
+  }
+
+  void _remember(TaskItem task) {
+    final drafts = widget.controller.subtaskDrafts;
+    if (_subtaskCtrl.text.isEmpty) {
+      drafts.remove(task.id);
+    } else {
+      drafts[task.id] = _subtaskCtrl.text;
+    }
+    _flush(task);
   }
 
   @override
   void didUpdateWidget(covariant TaskDetailPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.task.id != widget.task.id) {
-      _saveDebounce?.cancel();
-      _titleCtrl.text = widget.task.title;
-      _notesCtrl.text = widget.task.notes;
+    final old = oldWidget.task, next = widget.task;
+    if (old.id != next.id) {
+      _remember(old);
+      _titleCtrl.text = next.title;
+      _notesCtrl.text = next.notes;
+      _subtaskCtrl.text = widget.controller.subtaskDrafts[next.id] ?? '';
       _currentImageIndex = 0;
-      if (_imagePageCtrl.hasClients) {
-        _imagePageCtrl.jumpToPage(0);
+      if (_imagePageCtrl.hasClients) _imagePageCtrl.jumpToPage(0);
+    } else {
+      if (old.title != next.title &&
+          _titleCtrl.text != next.title &&
+          (_saveDebounce == null || _titleCtrl.text == old.title)) {
+        _titleCtrl.text = next.title;
+      }
+      if (old.notes != next.notes &&
+          _notesCtrl.text != next.notes &&
+          (_saveDebounce == null || _notesCtrl.text == old.notes)) {
+        _notesCtrl.text = next.notes;
       }
     }
   }
 
   @override
   void dispose() {
-    _saveDebounce?.cancel();
+    widget.controller.editFlushers.remove(_flushCurrent);
+    _remember(widget.task);
+    WidgetsBinding.instance.removeObserver(this);
     _titleCtrl.dispose();
     _notesCtrl.dispose();
     _subtaskCtrl.dispose();
@@ -75,20 +104,39 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _flush(widget.task);
+  }
+
+  void _flushCurrent() => _flush(widget.task);
+  void _flush(TaskItem task) {
+    if (_saveDebounce == null) return;
+    _saveDebounce!.cancel();
+    _saveDebounce = null;
+    final title = _titleCtrl.text.trim();
+    widget.controller.saveText(task.id,
+        title: title.isNotEmpty && title != task.title ? title : null,
+        notes: _notesCtrl.text != task.notes ? _notesCtrl.text : null);
+  }
+
+  Future<void> _submit(String id, String text) async {
+    final ctrl = widget.controller;
+    await ctrl.addSubtask(id, text);
+    if (ctrl.subtaskDrafts[id] == text) ctrl.subtaskDrafts.remove(id);
+    if (mounted && widget.task.id == id && _subtaskCtrl.text == text) {
+      _subtaskCtrl.clear();
+    }
+  }
+
   void _scheduleTextSave() {
     _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(milliseconds: 500), () {
-      final title = _titleCtrl.text.trim();
-      if (title.isEmpty) return;
-      if (title != widget.task.title || _notesCtrl.text != widget.task.notes) {
-        widget.controller.updateTask(
-          widget.task.copyWith(title: title, notes: _notesCtrl.text),
-        );
-      }
-    });
+    _saveDebounce =
+        Timer(const Duration(milliseconds: 500), () => _flush(widget.task));
   }
 
   Future<void> _pickDateTime({required bool forReminder}) async {
+    final id = widget.task.id;
     final current = forReminder ? widget.task.reminderAt : widget.task.dueDate;
     final localCurrent = current?.toLocal();
     final initial = localCurrent ?? DateTime.now();
@@ -109,12 +157,13 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
       context: context,
       initialTime: defaultTime,
     );
+    if (time == null || !mounted || widget.task.id != id) return;
     final combined = DateTime(
       date.year,
       date.month,
       date.day,
-      time?.hour ?? defaultTime.hour,
-      time?.minute ?? defaultTime.minute,
+      time.hour,
+      time.minute,
     );
     if (forReminder) {
       await widget.controller.updateTask(
@@ -158,6 +207,12 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
           ),
         );
       }
+    }
+  }
+
+  Future<void> _removeAttachment(AttachmentItem att) async {
+    if (await confirmRemoval(context, att.fileName) && mounted) {
+      await widget.controller.deleteAttachment(att);
     }
   }
 
@@ -595,9 +650,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                         ),
                         onPressed: () async {
                           if (_subtaskCtrl.text.trim().isEmpty) return;
-                          await widget.controller
-                              .addSubtask(task.id, _subtaskCtrl.text);
-                          _subtaskCtrl.clear();
+                          final draft = _subtaskCtrl.text;
+                          await _submit(task.id, draft);
                         },
                       ),
                     );
@@ -621,8 +675,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
               ),
               onSubmitted: (v) async {
                 if (v.trim().isEmpty) return;
-                await widget.controller.addSubtask(task.id, v);
-                _subtaskCtrl.clear();
+                await _submit(task.id, v);
               },
             ),
           ],
@@ -729,8 +782,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                                               ? () => _copyAttachment(img)
                                               : null,
                                           onSave: () => _saveAttachment(img),
-                                          onDelete: () => widget.controller
-                                              .deleteAttachment(img),
+                                          onDelete: () =>
+                                              _removeAttachment(img),
                                         );
                                       },
                                     ),
@@ -848,7 +901,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel> {
                       tooltip: tr('删除附件', 'Remove file'),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () => widget.controller.deleteAttachment(att),
+                      onPressed: () => _removeAttachment(att),
                     ),
                   ),
                 ),
