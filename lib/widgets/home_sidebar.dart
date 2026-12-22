@@ -73,7 +73,17 @@ class _HomeSidebarState extends State<HomeSidebar> {
                   content: SingleChildScrollView(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text(targets.map((l) => l.name).join('、')),
-                    DropdownButton<String>(
+                    const SizedBox(height: 16),
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(tr('清单中的任务', 'Tasks in these lists'),
+                            style: Theme.of(ctx).textTheme.bodySmall)),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      decoration: InputDecoration(
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10))),
                       isExpanded: true,
                       value: destination ?? '',
                       items: [
@@ -98,6 +108,8 @@ class _HomeSidebarState extends State<HomeSidebar> {
                         onPressed: () => Navigator.pop(ctx, false),
                         child: Text(tr('取消', 'Cancel'))),
                     FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Theme.of(ctx).colorScheme.error),
                         onPressed: () => Navigator.pop(ctx, true),
                         child: Text(tr('确认删除', 'Delete'))),
                   ],
@@ -436,32 +448,65 @@ class _HomeSidebarState extends State<HomeSidebar> {
                                 final list = customLists[idx];
                                 final count = ctrl.countForList(list.id);
                                 if (editing) {
-                                  return Row(key: ValueKey(list.id), children: [
-                                    Expanded(
-                                        child: TextFormField(
-                                      initialValue: list.name,
-                                      decoration: const InputDecoration(
-                                          isDense: true,
-                                          border: OutlineInputBorder()),
-                                      onChanged: (name) =>
-                                          names[list.id] = name,
-                                      onFieldSubmitted: (name) {
-                                        if (name.trim().isNotEmpty) {
-                                          ctrl.updateList(list, name.trim(),
-                                              list.colorValue);
-                                        }
-                                      },
-                                    )),
-                                    Checkbox(
-                                        value: selectedIds.contains(list.id),
-                                        onChanged: (checked) => setState(() {
-                                              if (checked == true) {
-                                                selectedIds.add(list.id);
-                                              } else {
-                                                selectedIds.remove(list.id);
-                                              }
-                                            })),
-                                  ]);
+                                  final chosen = selectedIds.contains(list.id);
+                                  return Container(
+                                      key: ValueKey(list.id),
+                                      margin: const EdgeInsets.symmetric(
+                                          vertical: 3, horizontal: 4),
+                                      padding: const EdgeInsets.only(left: 9),
+                                      decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          color: chosen
+                                              ? cs.errorContainer.withAlpha(80)
+                                              : cs.surfaceContainerHighest
+                                                  .withAlpha(95)),
+                                      child: Row(children: [
+                                        Icon(Icons.folder_rounded,
+                                            color: list.color, size: 19),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                            child: TextFormField(
+                                          initialValue:
+                                              names[list.id] ?? list.name,
+                                          style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w500,
+                                              color: cs.onSurface),
+                                          decoration: InputDecoration(
+                                              isDense: true,
+                                              contentPadding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 9),
+                                              border: InputBorder.none,
+                                              focusedBorder:
+                                                  UnderlineInputBorder(
+                                                      borderSide: BorderSide(
+                                                          color: cs.primary))),
+                                          onChanged: (name) =>
+                                              names[list.id] = name,
+                                          onFieldSubmitted: (name) {
+                                            if (name.trim().isNotEmpty) {
+                                              ctrl.updateList(list, name.trim(),
+                                                  list.colorValue);
+                                            }
+                                          },
+                                        )),
+                                        Checkbox(
+                                            value: chosen,
+                                            activeColor: cs.error,
+                                            shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(5)),
+                                            onChanged: (checked) =>
+                                                setState(() {
+                                                  if (checked == true) {
+                                                    selectedIds.add(list.id);
+                                                  } else {
+                                                    selectedIds.remove(list.id);
+                                                  }
+                                                })),
+                                      ]));
                                 }
                                 return ReorderableDragStartListener(
                                   key: ValueKey(list.id),
@@ -479,34 +524,49 @@ class _HomeSidebarState extends State<HomeSidebar> {
                             );
                           },
                         ),
+                        if (editing && selectedIds.isNotEmpty)
+                          Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
+                              child: SizedBox(
+                                  width: double.infinity,
+                                  child: TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                          foregroundColor: cs.error,
+                                          backgroundColor:
+                                              cs.errorContainer.withAlpha(80),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10))),
+                                      onPressed: removeSelected,
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 18),
+                                      label: Text(
+                                          '${tr('删除所选清单', 'Delete lists')} (${selectedIds.length})')))),
                       ],
                       action: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (editing && selectedIds.isNotEmpty)
-                          SizedBox(
-                              width: 32,
-                              child: IconButton(
-                                  onPressed: removeSelected,
-                                  icon: const Icon(Icons.delete_outline,
-                                      size: 18))),
                         if (editableLists.isNotEmpty)
                           SizedBox(
                               width: 36,
                               child: IconButton(
                                   tooltip: tr('编辑清单', 'Edit lists'),
+                                  color: editing
+                                      ? cs.primary
+                                      : cs.onSurfaceVariant,
                                   icon: Icon(
                                       editing
                                           ? Icons.check
                                           : Icons.edit_outlined,
                                       size: 18),
                                   onPressed: toggleEditing)),
-                        SizedBox(
-                            width: 40,
-                            child: IconButton(
-                                tooltip: tr('新建清单', 'New list'),
-                                icon: Icon(Icons.add_circle_outline,
-                                    size: 19, color: cs.primary),
-                                onPressed: () =>
-                                    showListEditor(context, ctrl))),
+                        if (!editing)
+                          SizedBox(
+                              width: 40,
+                              child: IconButton(
+                                  tooltip: tr('新建清单', 'New list'),
+                                  icon: Icon(Icons.add_circle_outline,
+                                      size: 19, color: cs.primary),
+                                  onPressed: () =>
+                                      showListEditor(context, ctrl))),
                       ])),
                 ],
               ),

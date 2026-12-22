@@ -155,11 +155,19 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
     await tester.pumpAndSettle();
     expect(ctrl.currentSectionTitle, 'Today');
+    await ctrl.createTask(title: 'Weekly review', dueDate: DateTime.now());
     await tester.tap(find.text('Calendar'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Week'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Next week'), findsOneWidget);
+    expect(find.text('Weekly review'), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Week'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Next week'), findsOneWidget);
+    expect(find.text('Weekly review'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
   });
@@ -207,11 +215,17 @@ void main() {
     expect(find.text('复盘'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
-    expect(find.byTooltip('排序'), findsOneWidget);
-    expect(tester.getCenter(find.byTooltip('搜索任务')).dx,
-        lessThan(tester.getCenter(find.byTooltip('排序')).dx));
-    expect(tester.getCenter(find.byTooltip('排序')).dx,
-        lessThan(tester.getCenter(find.byTooltip('批量编辑')).dx));
+    expect(find.byTooltip('更多操作'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    for (final label in ['搜索', '编辑', '排序', '设置']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('排序'));
+    await tester.pumpAndSettle();
+    expect(find.text('智能排序'), findsOneWidget);
+    await tester.tap(find.text('截止时间'));
+    await tester.pumpAndSettle();
     expect(find.text('智能清单'), findsNothing);
     expect(find.text('今日任务'), findsOneWidget);
     expect(find.text('视图'), findsOneWidget);

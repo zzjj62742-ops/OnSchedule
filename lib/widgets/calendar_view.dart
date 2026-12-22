@@ -558,33 +558,93 @@ class _CalendarViewState extends State<CalendarView> {
               final day = _cellDate(i + 1);
               final tasks = _tasksForDay(day)
                 ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+              final current = _isSameDay(day, today);
               return Card(
-                  color: _isSameDay(day, today) ? cs.primaryContainer : null,
+                  margin: const EdgeInsets.fromLTRB(3, 2, 3, 7),
+                  elevation: 0,
+                  clipBehavior: Clip.antiAlias,
+                  color: current
+                      ? Color.alphaBlend(cs.primary.withAlpha(9), cs.surface)
+                      : cs.surface,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                      side: BorderSide(
+                          color: current
+                              ? cs.primary.withAlpha(140)
+                              : cs.outlineVariant.withAlpha(150))),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    TextButton(
-                        onPressed: () => _openDayPopup(day),
-                        child: Text([
-                          _weekdayLabel(day),
-                          DateFormat('M/d').format(day),
-                          '(${tasks.length})'
-                        ].join(' '))),
+                    Material(
+                        color: current ? cs.primary : cs.surfaceContainerLow,
+                        child: InkWell(
+                            onTap: () => _openDayPopup(day),
+                            child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 11),
+                                child: Row(children: [
+                                  Expanded(
+                                      child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                              [
+                                                _weekdayLabel(day),
+                                                DateFormat('M/d').format(day)
+                                              ].join('  '),
+                                              style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: current
+                                                      ? cs.onPrimary
+                                                      : cs.onSurface)))),
+                                  const SizedBox(width: 3),
+                                  Text(tasks.length.toString(),
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: current
+                                              ? cs.onPrimary
+                                              : cs.onSurfaceVariant)),
+                                ])))),
                     for (final task in tasks)
-                      ListTile(
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 8),
-                          dense: true,
-                          title: Text(
-                              DateFormat('HH:mm')
-                                  .format(task.dueDate!.toLocal()),
-                              style: TextStyle(
-                                  color:
-                                      task.isOverdue ? cs.error : cs.primary)),
-                          subtitle: Text(task.title,
-                              style: TextStyle(
-                                  decoration: task.isCompleted
-                                      ? TextDecoration.lineThrough
-                                      : null)),
-                          onTap: () => _openTaskDetailModal(task.id)),
+                      InkWell(
+                          onTap: () => _openTaskDetailModal(task.id),
+                          child: Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.fromLTRB(8, 9, 8, 9),
+                              padding: const EdgeInsets.only(left: 7),
+                              decoration: BoxDecoration(
+                                  border: Border(
+                                      left: BorderSide(
+                                          width: 3,
+                                          color: task.isCompleted
+                                              ? cs.outlineVariant
+                                              : widget.controller
+                                                      .getListById(task.listId)
+                                                      ?.color ??
+                                                  cs.primary))),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                        DateFormat('HH:mm')
+                                            .format(task.dueDate!.toLocal()),
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 11,
+                                            color: task.isOverdue
+                                                ? cs.error
+                                                : cs.onSurfaceVariant)),
+                                    const SizedBox(height: 3),
+                                    Text(task.title,
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            height: 1.35,
+                                            color: task.isCompleted
+                                                ? cs.outline
+                                                : cs.onSurface,
+                                            decoration: task.isCompleted
+                                                ? TextDecoration.lineThrough
+                                                : null)),
+                                  ]))),
                   ]));
             }
 
@@ -748,13 +808,16 @@ class _CalendarViewState extends State<CalendarView> {
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
               child: Row(
                 children: [
-                  Text(
-                    '$selectedLabel · ${_weekdayLabel(_selectedDay)}',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
+                  Flexible(
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '$selectedLabel · ${_weekdayLabel(_selectedDay)}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ))),
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(

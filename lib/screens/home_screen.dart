@@ -371,20 +371,119 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onSync: _triggerSync,
       );
 
-  Widget _sortButton() {
+  Future<void> _chooseTaskSort() async {
     final ctrl = widget.controller;
-    return PopupMenuButton<TaskSort>(
-      tooltip: tr('排序', 'Sort'),
-      icon: const Icon(Icons.sort, size: 22),
-      onSelected: ctrl.setTaskSort,
-      itemBuilder: (_) => [
-        for (final mode in TaskSort.values)
-          CheckedPopupMenuItem(
-              value: mode,
-              checked: ctrl.taskSort == mode,
-              child: Text(mode.label)),
-      ],
-    );
+    Widget choices(BuildContext ctx) => SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final mode in TaskSort.values)
+            ListTile(
+                title: Text(mode.label),
+                selected: ctrl.taskSort == mode,
+                trailing: ctrl.taskSort == mode
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+                onTap: () => Navigator.pop(ctx, mode))
+        ]));
+    final sort = await (MediaQuery.sizeOf(context).width >= 900
+        ? showDialog<TaskSort>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+                title: Text(tr('排序', 'Sort')), children: [choices(ctx)]))
+        : showModalBottomSheet<TaskSort>(context: context, builder: choices));
+    if (sort != null && mounted) {
+      ctrl.setTaskSort(sort);
+    }
+  }
+
+  Widget _taskActions() {
+    final ctrl = widget.controller;
+    Widget menuLabel(IconData icon, String text) => Row(children: [
+          Icon(icon,
+              size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          const SizedBox(width: 14),
+          Text(text)
+        ]);
+    return ListenableBuilder(
+        listenable: ctrl.syncChanges,
+        builder: (_, child) {
+          final last = ctrl.webDavConfig.lastSyncAt?.toLocal();
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(ctrl.lastSyncFailed ? Icons.sync_problem : Icons.sync,
+                size: 16),
+            const SizedBox(width: 4),
+            Text(
+                ctrl.isSyncing
+                    ? tr('同步中', 'Syncing')
+                    : last == null
+                        ? tr('未同步', 'Never synced')
+                        : DateFormat(DateUtils.isSameDay(last, DateTime.now())
+                                ? 'HH:mm'
+                                : 'M/d HH:mm')
+                            .format(last),
+                style: const TextStyle(fontSize: 11)),
+            PopupMenuButton<String>(
+                icon: const Icon(Icons.more_horiz_rounded),
+                position: PopupMenuPosition.under,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+                tooltip: tr('更多操作', 'More actions'),
+                onSelected: (action) async {
+                  if (action == 'sort') {
+                    await _chooseTaskSort();
+                    return;
+                  }
+                  if (action == 'search') {
+                    setState(() => _showSearch = !_showSearch);
+                  }
+                  if (action == 'edit') {
+                    _toggleMultiSelectMode();
+                  }
+                  if (action == 'settings') {
+                    await _openSyncSettings();
+                    return;
+                  }
+                  if (action == 'clear') {
+                    final n = await ctrl.clearCompletedTasks();
+                    if (mounted && n > 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content: Text(tr('已将 $n 条已完成任务移入垃圾桶',
+                                'Moved $n completed tasks to Trash'))),
+                      );
+                    }
+                    return;
+                  }
+                },
+                itemBuilder: (_) => [
+                      PopupMenuItem(
+                          value: 'search',
+                          child: menuLabel(Icons.search, tr('搜索', 'Search'))),
+                      if (ctrl.activeSmartFilter != SmartFilter.calendar ||
+                          ctrl.searchQuery.trim().isNotEmpty) ...[
+                        PopupMenuItem(
+                            value: 'edit',
+                            child: menuLabel(
+                                Icons.edit_outlined,
+                                _isMultiSelectMode
+                                    ? tr('完成编辑', 'Done')
+                                    : tr('编辑', 'Edit'))),
+                        PopupMenuItem(
+                            value: 'sort',
+                            child: menuLabel(Icons.sort, tr('排序', 'Sort'))),
+                      ],
+                      PopupMenuItem(
+                          value: 'settings',
+                          child: menuLabel(
+                              Icons.settings_outlined, tr('设置', 'Settings'))),
+                      if (ctrl.activeSmartFilter == SmartFilter.completed &&
+                          ctrl.visibleTasks.isNotEmpty)
+                        PopupMenuItem(
+                            value: 'clear',
+                            child: menuLabel(Icons.delete_sweep_outlined,
+                                tr('一键清空', 'Clear all'))),
+                    ]),
+          ]);
+        });
   }
 
   void _openTaskEditor(String taskId, bool isWide) {
@@ -449,49 +548,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (ctrl.activeSmartFilter == SmartFilter.completed &&
-                    tasks.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: () async {
-                      final n = await ctrl.clearCompletedTasks();
-                      if (mounted && n > 0) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                              content: Text(tr('已将 $n 条已完成任务移入垃圾桶',
-                                  'Moved $n completed tasks to Trash'))),
-                        );
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.delete_sweep,
-                      size: 18,
-                      color: Colors.redAccent,
-                    ),
-                    label: Text(
-                      tr('一键清空', 'Clear all'),
-                      style: TextStyle(color: Colors.redAccent),
-                    ),
-                  ),
-                IconButton(
-                  tooltip: tr('搜索任务', 'Search tasks'),
-                  icon: const Icon(Icons.search, size: 20),
-                  onPressed: () => setState(() => _showSearch = !_showSearch),
-                ),
-                if (ctrl.activeSmartFilter != SmartFilter.calendar ||
-                    ctrl.searchQuery.trim().isNotEmpty)
-                  _sortButton(),
-                if (!inCalendar)
-                  IconButton(
-                    tooltip: _isMultiSelectMode
-                        ? tr('完成编辑', 'Done')
-                        : tr('批量编辑', 'Edit tasks'),
-                    icon: Icon(
-                      _isMultiSelectMode ? Icons.check : Icons.edit_outlined,
-                      size: 20,
-                      color: _isMultiSelectMode ? cs.primary : null,
-                    ),
-                    onPressed: _toggleMultiSelectMode,
-                  ),
+                _taskActions(),
               ],
             ),
           ),
@@ -831,120 +888,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   actions: focus
                       ? null
                       : [
-                          ListenableBuilder(
-                              listenable: ctrl.syncChanges,
-                              builder: (_, child) {
-                                final last =
-                                    ctrl.webDavConfig.lastSyncAt?.toLocal();
-                                return Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                          ctrl.lastSyncFailed
-                                              ? Icons.sync_problem
-                                              : Icons.sync,
-                                          size: 16),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                          ctrl.isSyncing
-                                              ? tr('同步中', 'Syncing')
-                                              : last == null
-                                                  ? tr('未同步', 'Never synced')
-                                                  : DateFormat(
-                                                          DateUtils.isSameDay(
-                                                                  last,
-                                                                  DateTime
-                                                                      .now())
-                                                              ? 'HH:mm'
-                                                              : 'M/d HH:mm')
-                                                      .format(last),
-                                          style: const TextStyle(fontSize: 11)),
-                                      PopupMenuButton<String>(
-                                          tooltip: tr('更多操作', 'More actions'),
-                                          onSelected: (action) async {
-                                            if (action == 'search') {
-                                              setState(() =>
-                                                  _showSearch = !_showSearch);
-                                            }
-                                            if (action == 'edit') {
-                                              _toggleMultiSelectMode();
-                                            }
-                                            if (action == 'settings') {
-                                              await _openSyncSettings();
-                                            }
-                                            if (action == 'clear') {
-                                              await ctrl.clearCompletedTasks();
-                                            }
-                                            if (action == 'sort' &&
-                                                context.mounted) {
-                                              final sort =
-                                                  await showModalBottomSheet<
-                                                          TaskSort>(
-                                                      context: context,
-                                                      builder: (ctx) =>
-                                                          SafeArea(
-                                                              child: Column(
-                                                                  mainAxisSize:
-                                                                      MainAxisSize
-                                                                          .min,
-                                                                  children: [
-                                                                for (final mode
-                                                                    in TaskSort
-                                                                        .values)
-                                                                  ListTile(
-                                                                      title: Text(mode
-                                                                          .label),
-                                                                      selected:
-                                                                          ctrl.taskSort ==
-                                                                              mode,
-                                                                      onTap: () =>
-                                                                          Navigator.pop(
-                                                                              ctx,
-                                                                              mode))
-                                                              ])));
-                                              if (sort != null && mounted) {
-                                                ctrl.setTaskSort(sort);
-                                              }
-                                            }
-                                          },
-                                          itemBuilder: (_) => [
-                                                PopupMenuItem(
-                                                    value: 'search',
-                                                    child: Text(
-                                                        tr('搜索', 'Search'))),
-                                                if (ctrl.activeSmartFilter !=
-                                                        SmartFilter.calendar ||
-                                                    ctrl.searchQuery
-                                                        .trim()
-                                                        .isNotEmpty) ...[
-                                                  PopupMenuItem(
-                                                      value: 'edit',
-                                                      child: Text(
-                                                          _isMultiSelectMode
-                                                              ? tr('完成编辑',
-                                                                  'Done')
-                                                              : tr('编辑',
-                                                                  'Edit'))),
-                                                  PopupMenuItem(
-                                                      value: 'sort',
-                                                      child: Text(
-                                                          tr('排序', 'Sort'))),
-                                                ],
-                                                PopupMenuItem(
-                                                    value: 'settings',
-                                                    child: Text(
-                                                        tr('设置', 'Settings'))),
-                                                if (ctrl.activeSmartFilter ==
-                                                        SmartFilter.completed &&
-                                                    ctrl.visibleTasks
-                                                        .isNotEmpty)
-                                                  PopupMenuItem(
-                                                      value: 'clear',
-                                                      child: Text(tr('一键清空',
-                                                          'Clear all'))),
-                                              ]),
-                                    ]);
-                              }),
+                          _taskActions(),
                         ],
                 ),
           body: _withMobileNotice(isWide
