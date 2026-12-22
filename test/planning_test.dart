@@ -4,6 +4,13 @@ import 'package:onschedule/models/planning.dart';
 import 'package:onschedule/widgets/task_motion.dart';
 
 void main() {
+  test('evening date-only entry preserves explicit times', () {
+    final now = DateTime(2026, 12, 22, 23, 59, 30);
+    final due = parseTask('今天 读书', now).due!;
+    expect(due.isAfter(now), isTrue);
+    expect(isDateOnlyDue(due.toUtc()), isTrue);
+    expect(parseTask('今天18:00 读书', now).due, DateTime(2026, 12, 22, 18));
+  });
   final now = DateTime(2026, 12, 31, 10);
   test('Chinese dates and clock times', () {
     final parsed = parseTask('明天下午3点开组会', now);

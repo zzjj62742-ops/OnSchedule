@@ -1,3 +1,4 @@
+import '../models/planning.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -36,6 +37,7 @@ class ReminderService {
     if (defaultHour < 0 || deadline == null) return null;
     final due = deadline.toLocal();
     final morning = DateTime(due.year, due.month, due.day, defaultHour);
+    if (isDateOnlyDue(due) && created.isAfter(morning)) return null;
     return morning.isAfter(due) || created.isAfter(morning) ? due : morning;
   }
 
@@ -119,9 +121,20 @@ class ReminderService {
     try {
       final id = await const MethodChannel('onschedule/widget')
           .invokeMethod<String>('timezone');
-      if (id != null) tz.setLocalLocation(tz.getLocation(id));
+      if (id != null) {
+        tz.setLocalLocation(tz.getLocation(id));
+        return;
+      }
     } catch (e) {
       debugPrint(e.runtimeType.toString());
+    }
+    final now = DateTime.now();
+    final offset = now.timeZoneOffset.inMilliseconds;
+    for (final location in tz.timeZoneDatabase.locations.values) {
+      if (location.currentTimeZone.offset == offset) {
+        tz.setLocalLocation(location);
+        if (location.currentTimeZone.abbreviation == now.timeZoneName) return;
+      }
     }
   }
 

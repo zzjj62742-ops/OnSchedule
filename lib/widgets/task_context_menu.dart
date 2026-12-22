@@ -227,5 +227,12 @@ Future<void> showTaskContextMenu(
     }
   } else if (action == 'delete') {
     await ctrl.deleteTask(task);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('已移入垃圾桶', 'Moved to Trash')),
+          action: SnackBarAction(
+              label: tr('撤销', 'Undo'),
+              onPressed: () => ctrl.restoreTasksBatch([task]))));
+    }
   }
 }

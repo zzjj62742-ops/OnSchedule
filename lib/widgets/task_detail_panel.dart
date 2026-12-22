@@ -1,3 +1,4 @@
+import '../models/planning.dart';
 import 'priority_color.dart';
 import 'task_context_menu.dart';
 import '../services/file_drag.dart';
@@ -337,6 +338,22 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
 
   Future<void> _confirmDeleteTask() async {
     final isTrashed = widget.task.isTrashed;
+    if (!isTrashed) {
+      final ctrl = widget.controller;
+      final task = widget.task;
+      final messenger = ScaffoldMessenger.of(context);
+      if (!await ctrl.flushEdits()) return;
+      await ctrl.deleteTask(task);
+      if (mounted && widget.isFullScreen) Navigator.of(context).pop();
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(
+            content: Text(tr('已移入垃圾桶', 'Moved to Trash')),
+            action: SnackBarAction(
+                label: tr('撤销', 'Undo'),
+                onPressed: () => ctrl.restoreTasksBatch([task]))));
+      }
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -377,9 +394,11 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
     final local = utcDate.toLocal();
     final now = DateTime.now();
     if (local.year == now.year) {
-      return DateFormat('M/d HH:mm').format(local);
+      return DateFormat(isDateOnlyDue(local) ? 'M/d' : 'M/d HH:mm')
+          .format(local);
     }
-    return DateFormat('yyyy/M/d HH:mm').format(local);
+    return DateFormat(isDateOnlyDue(local) ? 'yyyy/M/d' : 'yyyy/M/d HH:mm')
+        .format(local);
   }
 
   @override
@@ -1007,7 +1026,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         border: Border(
           left: BorderSide(color: cs.outlineVariant.withAlpha(120)),
         ),

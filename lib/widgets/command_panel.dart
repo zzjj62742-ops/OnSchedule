@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import '../language.dart';
+import '../state/app_controller.dart';
+import 'add_task_dialog.dart';
+
+Future<void> commandPanel(BuildContext context, AppController ctrl,
+    ValueChanged<String> open, VoidCallback reset) async {
+  var query = '';
+  final action = await showDialog<VoidCallback>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+            final results =
+                <({String label, IconData icon, VoidCallback run})>[];
+            void add(String label, IconData icon, VoidCallback run,
+                [String detail = '']) {
+              if ('$label $detail'.toLowerCase().contains(query)) {
+                results.add((label: label, icon: icon, run: run));
+              }
+            }
+
+            add(
+                tr('新建任务', 'New task'),
+                Icons.add,
+                () => showDialog<void>(
+                    context: context,
+                    builder: (_) => AddTaskDialog(controller: ctrl)));
+            final views = [
+              tr('全部任务', 'All tasks'),
+              tr('今日', 'Today'),
+              tr('未来 7 天', 'Next 7 days'),
+              tr('日历', 'Calendar'),
+              tr('专注', 'Focus'),
+              tr('已完成', 'Completed'),
+              tr('垃圾桶', 'Trash')
+            ];
+            for (final v in SmartFilter.values) {
+              add(views[v.index], Icons.space_dashboard_outlined,
+                  () => ctrl.selectSmartFilter(v));
+            }
+            for (final l in ctrl.lists) {
+              add(l.name, Icons.tag, () => ctrl.selectList(l.id));
+            }
+            for (final t
+                in ctrl.allTasks.where((t) => !t.isTrashed && !t.isDeleted)) {
+              add(
+                  t.title,
+                  t.isCompleted
+                      ? Icons.check_circle_outline
+                      : Icons.radio_button_unchecked, () {
+                ctrl.selectSmartFilter(
+                    t.isCompleted ? SmartFilter.completed : SmartFilter.all);
+                open(t.id);
+              }, t.notes);
+            }
+            return Dialog(
+                alignment: const Alignment(0, -.45),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(maxWidth: 560, maxHeight: 440),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      TextField(
+                          autofocus: true,
+                          decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: tr('搜索任务、清单或命令',
+                                  'Search tasks, lists or commands'),
+                              border: InputBorder.none),
+                          onChanged: (s) =>
+                              refresh(() => query = s.trim().toLowerCase()),
+                          onSubmitted: (_) {
+                            if (results.isNotEmpty) {
+                              Navigator.pop(ctx, results.first.run);
+                            }
+                          }),
+                      const Divider(height: 1),
+                      if (results.isEmpty)
+                        Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: Text(tr('没有匹配结果', 'No matches'))),
+                      Flexible(
+                          child: ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: results.length,
+                              itemBuilder: (_, i) {
+                                final r = results[i];
+                                return ListTile(
+                                    dense: true,
+                                    leading: Icon(r.icon, size: 19),
+                                    title: Text(r.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis),
+                                    trailing: i == 0
+                                        ? const Icon(Icons.keyboard_return,
+                                            size: 16)
+                                        : null,
+                                    onTap: () => Navigator.pop(ctx, r.run));
+                              }))
+                    ])));
+          }));
+  if (action != null && context.mounted) {
+    reset();
+    action();
+  }
+}

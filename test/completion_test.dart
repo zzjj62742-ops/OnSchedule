@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:onschedule/widgets/task_detail_panel.dart';
 import 'package:onschedule/services/update_service.dart';
 import 'package:onschedule/language.dart';
@@ -24,6 +25,7 @@ class _MemoryDb extends Fake implements DatabaseService {
   @override
   Future<void> applySyncedData(
       {SyncSnapshot? expected,
+      Map<String, Set<String>> retiredRows = const {},
       required List<TaskList> lists,
       required List<TaskItem> tasks,
       required List<SubtaskItem> subtasks,
@@ -93,6 +95,69 @@ class _ListDb extends _MemoryDb {
 }
 
 void main() {
+  testWidgets('workday expands on phone, adds twice and opens commands',
+      (tester) async {
+    for (final suffix in ['', '_event']) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          MethodChannel('dev.leanflutter.plugins/hotkey_manager$suffix'),
+          (call) async => null);
+    }
+    SharedPreferences.setMockInitialValues({});
+    final db = _ListDb();
+    final ctrl = AppController(database: db);
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(ctrl.initialize);
+    await ctrl.createTask(title: '未排期');
+    await ctrl.createTask(
+        title: '昨日任务',
+        dueDate: DateTime.now().subtract(const Duration(days: 1)));
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
+    await tester.pumpAndSettle();
+    expect(find.text('今晚'), findsNothing);
+    expect(find.text('今日进度'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('未排期'), findsNothing);
+    await tester.tap(find.text('无日期'));
+    await tester.pumpAndSettle();
+    expect(find.text('未排期'), findsOneWidget);
+    final field = find.byType(TextField).first;
+    await tester.enterText(field, '明天9点 会议 !1 #工作');
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsNWidgets(4));
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(ctrl.allTasks.first.dueDate, isNull);
+    expect(ctrl.allTasks.first.listId, '工作');
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(field, '复习');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(ctrl.allTasks.first.title, '复习');
+    tester.view.physicalSize = const Size(1220, 850);
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(Dialog), matching: find.byType(TextField)),
+        '未排期');
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(ctrl.selectedTask?.title, '未排期');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+    ctrl.dispose();
+  });
   testWidgets('quick switch, exit and disposal preserve edits by task',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -278,6 +343,7 @@ void main() {
     expect(find.byType(FloatingActionButton), findsNothing);
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
+    expect(find.text('设置'), findsNothing);
     expect(find.text('搜索'), findsOneWidget);
     expect(find.text('编辑'), findsOneWidget);
     await tester.tap(find.text('排序'));

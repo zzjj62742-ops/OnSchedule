@@ -8,7 +8,10 @@ import '../widgets/mobile_update_notice.dart';
 import '../widgets/focus_timer.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
-import '../models/planning.dart';
+import '../models/task_item.dart';
+import '../widgets/fast_entry.dart';
+import '../widgets/workday_view.dart';
+import '../widgets/command_panel.dart';
 import '../widgets/task_motion.dart';
 
 import 'package:flutter/material.dart';
@@ -357,12 +360,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _openSyncSettings();
       return;
     }
-    final res = await widget.controller.syncNow();
+    final res =
+        await widget.controller.syncNow(confirm: (warning, action) async {
+      if (!mounted) return false;
+      return await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                    title: Text(tr('确认同步', 'Confirm sync')),
+                    content: Text(warning),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: Text(tr('取消', 'Cancel'))),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: Text(action)),
+                    ],
+                  )) ??
+          false;
+    });
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(res.message),
-        duration: const Duration(seconds: 2),
+        duration: Duration(seconds: res.success ? 2 : 8),
       ),
     );
   }
@@ -404,6 +425,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (sort != null && mounted) {
       ctrl.setTaskSort(sort);
     }
+  }
+
+  void _commands() {
+    commandPanel(context, widget.controller,
+        (id) => _openTaskEditor(id, MediaQuery.sizeOf(context).width >= 900),
+        () {
+      _searchCtrl.clear();
+      widget.controller.setSearchQuery('');
+      setState(() {
+        _showSearch = false;
+        _isMultiSelectMode = false;
+        _batchSelectedIds.clear();
+      });
+    });
   }
 
   Widget _taskActions() {
@@ -469,10 +504,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   if (action == 'edit') {
                     _toggleMultiSelectMode();
                   }
-                  if (action == 'settings') {
-                    await _openSyncSettings();
-                    return;
-                  }
                   if (action == 'clear') {
                     if (!mounted ||
                         !await confirmRemoval(
@@ -508,13 +539,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             value: 'sort',
                             child: menuLabel(Icons.sort, tr('排序', 'Sort'))),
                       ],
-                      if (MediaQuery.sizeOf(context).width < 900)
-                        PopupMenuItem(
-                            value: 'settings',
-                            child: menuLabel(
-                                Icons.settings_outlined, tr('设置', 'Settings'))),
                       if (ctrl.activeSmartFilter == SmartFilter.completed &&
-                          ctrl.visibleTasks.isNotEmpty)
+                          ctrl.paneTasks.isNotEmpty)
                         PopupMenuItem(
                             value: 'clear',
                             child: menuLabel(Icons.delete_sweep_outlined,
@@ -552,13 +578,65 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildTaskListPane({required bool isWide}) {
     final ctrl = widget.controller;
-    final tasks = ctrl.visibleTasks;
+    final tasks = _isMultiSelectMode ? ctrl.visibleTasks : ctrl.paneTasks;
     final cs = Theme.of(context).colorScheme;
 
     void openTaskEditor(String taskId) => _openTaskEditor(taskId, isWide);
     final inTrash = ctrl.activeSmartFilter == SmartFilter.trash;
     final inCalendar = ctrl.activeSmartFilter == SmartFilter.calendar &&
         ctrl.searchQuery.trim().isEmpty;
+
+    Widget tile(TaskItem task) {
+      final subtasks = ctrl.subtasksForTask(task.id);
+      final attachments = ctrl.attachmentsForTask(task.id);
+      return TaskMotion(
+          key: ValueKey(task.id),
+          entering: ctrl.isNew(task.id),
+          leaving: ctrl.hideCompleted && ctrl.isCompleting(task.id),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 0),
+              child: GestureDetector(
+                  onLongPressStart: Platform.isAndroid
+                      ? (d) => showTaskContextMenu(
+                          context, widget.controller, task, d.globalPosition)
+                      : null,
+                  child: TaskTile(
+                    isCompleting: ctrl.isCompleting(task.id),
+                    task: task,
+                    list: ctrl.getListById(task.listId),
+                    subtaskCount: subtasks.length,
+                    completedSubtaskCount:
+                        subtasks.where((s) => s.isCompleted).length,
+                    attachmentCount: attachments.length,
+                    isSelected: isWide && ctrl.selectedTaskId == task.id,
+                    isMultiSelectMode: _isMultiSelectMode,
+                    isCheckedForBatch: _batchSelectedIds.contains(task.id),
+                    onToggle: () => ctrl.toggleTaskCompleted(task),
+                    onSecondaryTapDown: (Platform.isWindows ||
+                            Platform.isMacOS ||
+                            Platform.isLinux)
+                        ? (d) => showTaskContextMenu(
+                              context,
+                              widget.controller,
+                              task,
+                              d.globalPosition,
+                            )
+                        : null,
+                    onTap: () {
+                      if (_isMultiSelectMode) {
+                        setState(() {
+                          if (_batchSelectedIds.contains(task.id)) {
+                            _batchSelectedIds.remove(task.id);
+                          } else {
+                            _batchSelectedIds.add(task.id);
+                          }
+                        });
+                        return;
+                      }
+                      openTaskEditor(task.id);
+                    },
+                  ))));
+    }
 
     final listContent = Column(
       children: [
@@ -598,6 +676,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                IconButton(
+                    tooltip: tr("命令面板 (Ctrl+K)", "Commands (Ctrl+K)"),
+                    onPressed: _commands,
+                    icon: const Icon(Icons.keyboard_command_key, size: 18)),
                 _taskActions(),
               ],
             ),
@@ -742,67 +824,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                 ] else ...[
-                  Expanded(
-                    child: TextField(
-                      controller: _quickAddCtrl,
-                      decoration: InputDecoration(
-                        hintText: tr('添加任务', 'Add a task'),
-                        isDense: true,
-                        filled: true,
-                        fillColor: cs.surfaceContainerHighest.withAlpha(65),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        suffixIcon: Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: IconButton(
-                            tooltip: tr('详细新建任务 (Ctrl+N)', 'New task (Ctrl+N)'),
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(
-                              Icons.add_circle_outline,
-                              size: 20,
-                              color: cs.onSurface.withAlpha(130),
-                            ),
-                            onPressed: () => showDialog<void>(
-                              context: context,
-                              builder: (_) => AddTaskDialog(controller: ctrl),
-                            ),
-                          ),
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(
-                            color: cs.primary,
-                            width: 1.4,
-                          ),
-                        ),
-                      ),
-                      onSubmitted: (val) async {
-                        if (val.trim().isEmpty) return;
-                        DateTime? due;
-                        if (ctrl.activeSmartFilter == SmartFilter.today) {
-                          final now = DateTime.now();
-                          due = DateTime(now.year, now.month, now.day, 18, 0);
-                        }
-                        final parsed = parseTask(val, DateTime.now());
-                        await ctrl.createTask(
-                            title: parsed.title,
-                            dueDate: parsed.due ?? due,
-                            reminderAt: parsed.reminder);
-                        if (!mounted) return;
-                        _quickAddCtrl.clear();
-                      },
-                    ),
-                  ),
+                  Expanded(child: FastEntry(ctrl: ctrl, input: _quickAddCtrl)),
                 ],
               ],
             ),
@@ -827,71 +849,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 80),
-                    itemCount: tasks.length,
-                    itemBuilder: (_, index) {
-                      final task = tasks[index];
-                      final subtasks = ctrl.subtasksForTask(task.id);
-                      final attachments = ctrl.attachmentsForTask(task.id);
-                      return TaskMotion(
-                          key: ValueKey(task.id),
-                          entering: ctrl.isNew(task.id),
-                          leaving:
-                              ctrl.hideCompleted && ctrl.isCompleting(task.id),
-                          child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: GestureDetector(
-                                  onLongPressStart: Platform.isAndroid
-                                      ? (d) => showTaskContextMenu(
-                                          context,
-                                          widget.controller,
-                                          task,
-                                          d.globalPosition)
-                                      : null,
-                                  child: TaskTile(
-                                    isCompleting: ctrl.isCompleting(task.id),
-                                    task: task,
-                                    list: ctrl.getListById(task.listId),
-                                    subtaskCount: subtasks.length,
-                                    completedSubtaskCount: subtasks
-                                        .where((s) => s.isCompleted)
-                                        .length,
-                                    attachmentCount: attachments.length,
-                                    isSelected: isWide &&
-                                        ctrl.selectedTaskId == task.id,
-                                    isMultiSelectMode: _isMultiSelectMode,
-                                    isCheckedForBatch:
-                                        _batchSelectedIds.contains(task.id),
-                                    onToggle: () =>
-                                        ctrl.toggleTaskCompleted(task),
-                                    onSecondaryTapDown: (Platform.isWindows ||
-                                            Platform.isMacOS ||
-                                            Platform.isLinux)
-                                        ? (d) => showTaskContextMenu(
-                                              context,
-                                              widget.controller,
-                                              task,
-                                              d.globalPosition,
-                                            )
-                                        : null,
-                                    onTap: () {
-                                      if (_isMultiSelectMode) {
-                                        setState(() {
-                                          if (_batchSelectedIds
-                                              .contains(task.id)) {
-                                            _batchSelectedIds.remove(task.id);
-                                          } else {
-                                            _batchSelectedIds.add(task.id);
-                                          }
-                                        });
-                                        return;
-                                      }
-                                      openTaskEditor(task.id);
-                                    },
-                                  ))));
-                    },
-                  ),
+                : ctrl.inWorkday && !_isMultiSelectMode
+                    ? WorkdayView(ctrl: ctrl, tasks: tasks, tile: tile)
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 80),
+                        itemCount: tasks.length,
+                        itemBuilder: (_, index) {
+                          final task = tasks[index];
+                          return tile(task);
+                        },
+                      ),
           ),
         ],
       ],
@@ -899,7 +866,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (inCalendar) return listContent;
     return Container(
-      color: Theme.of(context).cardColor,
+      color: cs.surface,
       child: listContent,
     );
   }
@@ -1036,6 +1003,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (event is KeyDownEvent &&
                 HardwareKeyboard.instance.isControlPressed &&
                 !HardwareKeyboard.instance.isAltPressed) {
+              if (event.logicalKey == LogicalKeyboardKey.keyK) {
+                _commands();
+                return KeyEventResult.handled;
+              }
               if (event.logicalKey == LogicalKeyboardKey.keyN) {
                 showDialog<void>(
                   context: context,

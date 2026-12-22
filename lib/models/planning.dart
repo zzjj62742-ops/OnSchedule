@@ -1,3 +1,10 @@
+// Preserve date-only deadlines at millisecond precision in existing snapshots.
+DateTime dateOnlyDue(DateTime day) => DateTime(day.year, day.month, day.day + 1)
+    .subtract(const Duration(milliseconds: 1));
+
+bool isDateOnlyDue(DateTime date) =>
+    date.toLocal() == dateOnlyDue(date.toLocal());
+
 typedef ParsedTask = ({String title, DateTime? due, DateTime? reminder});
 
 ParsedTask parseTask(String input, DateTime now) {
@@ -41,9 +48,14 @@ ParsedTask parseTask(String input, DateTime now) {
     '十一',
     '十二'
   ];
-  var h = hour == null
-      ? 18
-      : int.tryParse(hour) ?? numbers.indexOf(hour.replaceAll('两', '二'));
+  if (hour == null) {
+    return (
+      title: title,
+      due: dateOnlyDue(DateTime(now.year, now.month, now.day + offset)),
+      reminder: null
+    );
+  }
+  var h = int.tryParse(hour) ?? numbers.indexOf(hour.replaceAll('两', '二'));
   final minute = match[4] ?? match[5] ?? '0';
   final m = minute == '半' ? 30 : int.parse(minute.replaceAll('分', ''));
   if (h < 0 || h > 23 || m > 59) return plain;
@@ -57,9 +69,5 @@ ParsedTask parseTask(String input, DateTime now) {
   if (day == null && !due.isAfter(now)) {
     due = DateTime(now.year, now.month, now.day + 1, h, m);
   }
-  return (
-    title: title,
-    due: due,
-    reminder: hour != null && due.isAfter(now) ? due : null
-  );
+  return (title: title, due: due, reminder: due.isAfter(now) ? due : null);
 }

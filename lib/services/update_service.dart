@@ -81,6 +81,20 @@ class UpdateAsset {
   static Future<UpdateAsset?> latest(http.Client client, String current,
       {required bool windows}) async {
     const timeout = Duration(seconds: 20);
+    try {
+      final manifest = await client
+          .get(Uri.https(
+              'github.com', '/$repo/releases/latest/download/latest.json'))
+          .timeout(const Duration(seconds: 6));
+      if (manifest.statusCode == 200) {
+        final release =
+            jsonDecode(utf8.decode(manifest.bodyBytes)) as Map<String, dynamic>;
+        final asset = select(release, current, windows: windows);
+        if (asset != null || release['tag_name'] == 'v$current') return asset;
+      }
+    } catch (_) {
+      // Missing, unreachable or invalid manifest. Verify via the release API.
+    }
     final res = await client.get(
         Uri.https('api.github.com', '/repos/$repo/releases/latest'),
         headers: {

@@ -1,3 +1,4 @@
+import '../models/workday.dart';
 import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -281,6 +282,26 @@ class AppController extends ChangeNotifier {
     } on MissingPluginException {
       debugPrint('Widget unavailable');
     }
+  }
+
+  bool get inWorkday =>
+      _activeSmartFilter == SmartFilter.today && _searchQuery.trim().isEmpty;
+  List<TaskItem> get paneTasks {
+    if (!inWorkday) return visibleTasks;
+    final now = DateTime.now();
+    return _filterTasks(smart: null, listId: null, query: '', sort: taskSort)
+        .where((t) => dayGroup(t, now) != null)
+        .toList();
+  }
+
+  Future<List<TaskItem>> changeDates(
+      List<TaskItem> before, List<TaskItem> after) async {
+    if (!await flushEdits()) throw StateError('Pending edits');
+    final rows = await _db.changeDates(before, after);
+    await _reloadFromDb(rescheduleReminders: true);
+    notifyListeners();
+    _scheduleAutoSync();
+    return rows;
   }
 
   List<TaskItem> get visibleTasks {
@@ -1078,7 +1099,8 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  Future<SyncResult> syncNow({bool silent = false}) async {
+  Future<SyncResult> syncNow(
+      {bool silent = false, SyncConfirmation? confirm}) async {
     if (loadError != null || syncWarning != null) {
       return SyncResult(
           success: false,
@@ -1106,7 +1128,8 @@ class AppController extends ChangeNotifier {
             message: saveError ?? tr('请先保存编辑', 'Save edits first'),
             syncedAt: DateTime.now());
       }
-      final result = await SyncService.instance.syncNow(_webDavConfig);
+      final result =
+          await SyncService.instance.syncNow(_webDavConfig, confirm: confirm);
       try {
         await journal?.log(result.message);
       } catch (e) {

@@ -8,6 +8,13 @@ import 'package:onschedule/services/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('current manifest skips release API', () async {
+    final client = MockClient((req) async {
+      expect(req.url.path, endsWith('/latest/download/latest.json'));
+      return http.Response('{"tag_name":"v3.6.6"}', 200);
+    });
+    expect(await UpdateAsset.latest(client, '3.6.6', windows: true), isNull);
+  });
   test(
       'API rate limit uses official release assets and requires the correct digest',
       () async {

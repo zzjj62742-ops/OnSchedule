@@ -18,6 +18,8 @@ import 'database_service.dart';
 import 'settings_service.dart';
 import 'webdav_client.dart';
 
+typedef SyncConfirmation = Future<bool> Function(String warning, String action);
+
 class SyncResult {
   final int? statusCode;
   final bool success;
@@ -97,7 +99,8 @@ class SyncService {
     return sha256.convert(utf8.encode(rawJson)).toString();
   }
 
-  Future<SyncResult> syncNow(WebDavConfig config) async {
+  Future<SyncResult> syncNow(WebDavConfig config,
+      {SyncConfirmation? confirm}) async {
     if (!config.isConfigured) {
       return SyncResult(
         success: false,
@@ -107,14 +110,15 @@ class SyncService {
       );
     }
     // Retry once on HTTP 412 (optimistic lock conflict when two devices sync simultaneously)
-    final first = await _syncOnce(config);
+    final first = await _syncOnce(config, confirm);
     if (!first.success && first.statusCode == 412) {
-      return _syncOnce(config);
+      return _syncOnce(config, confirm);
     }
     return first;
   }
 
-  Future<SyncResult> _syncOnce(WebDavConfig config) async {
+  Future<SyncResult> _syncOnce(
+      WebDavConfig config, SyncConfirmation? confirm) async {
     final client = createClient?.call() ??
         WebDavClient(
           baseUrl: config.serverUrl,
@@ -294,18 +298,39 @@ class SyncService {
         getUpdatedAt: (e) => e.updatedAt,
       );
 
-      // Retain only IDs after expiry. Keep old offline rows recoverable locally
-      // rather than silently putting them back on every device.
-      if (mergedTasks
-              .any((t) => !t.isDeleted && retired.contains('t:${t.id}')) ||
-          mergedLists
-              .any((l) => !l.isDeleted && retired.contains('l:${l.id}')) ||
-          mergedSubtasks
-              .any((s) => !s.isDeleted && retired.contains('s:${s.id}')) ||
-          mergedAttachments
-              .any((a) => !a.isDeleted && retired.contains('a:${a.id}'))) {
-        throw StateError(tr('本机有其他设备已彻底删除的旧记录。请先备份，检查后再同步。',
-            'Offline records were permanently deleted elsewhere. Back up and review before syncing.'));
+      final removed = <String, Set<String>>{};
+      void exclude<T>(String table, List<T> rows, String Function(T) id,
+          bool Function(T) retiredRow) {
+        final ids = rows.where(retiredRow).map(id).toSet();
+        if (ids.isEmpty) return;
+        removed[table] = ids;
+        rows.removeWhere((row) => ids.contains(id(row)));
+      }
+
+      bool gone(String id) => retired.contains('t:$id');
+      exclude('tasks', mergedTasks, (t) => t.id, (t) => gone(t.id));
+      exclude('task_lists', mergedLists, (l) => l.id,
+          (l) => retired.contains('l:${l.id}'));
+      exclude('subtasks', mergedSubtasks, (s) => s.id,
+          (s) => gone(s.taskId) || retired.contains('s:${s.id}'));
+      exclude('attachments', mergedAttachments, (a) => a.id,
+          (a) => gone(a.taskId) || retired.contains('a:${a.id}'));
+      final count = removed.entries.fold<int>(
+          0,
+          (n, entry) =>
+              n +
+              entry.value
+                  .where((id) =>
+                      expected.tables[entry.key]?[id]?['is_deleted'] == 0)
+                  .length);
+      if (count > 0) {
+        final warning = tr(
+            '云端已永久删除相关记录。接受删除会移除本机 $count 条记录（含关联项）。如需保留，请取消并先导出备份。',
+            'Remote deletions affect $count local records including related items. Cancel and export a backup to keep a copy.');
+        if (confirm == null ||
+            !await confirm(warning, tr('接受删除', 'Accept deletions'))) {
+          throw StateError(warning);
+        }
       }
       final seen = <String>{};
       for (final att in mergedAttachments) {
@@ -432,12 +457,24 @@ class SyncService {
           hashesChanged || !hasRemoteSnapshot || finalDigest != remoteDigest;
       String? finalEtag = downloadRes.etag;
       if (needUploadJson) {
-        if (hasRemoteSnapshot &&
-            (downloadRes.etag == null ||
-                downloadRes.etag!.isEmpty ||
-                downloadRes.etag!.startsWith('W/'))) {
-          throw WebDavException(tr('服务器缺少有效 ETag，已暂停写入，避免覆盖其他设备',
-              'Missing strong ETag. Upload paused to protect other devices.'));
+        final tag = downloadRes.etag?.trim();
+        final fallback = hasRemoteSnapshot &&
+            (tag == null || !RegExp(r'^"[^"\x00-\x20\x7f]*"$').hasMatch(tag));
+        if (fallback) {
+          final warning = tr(
+              '服务器缺少强 ETag，已暂停写入。兼容写入会再次检查云端内容，但仍可能覆盖并发修改。请先暂停其他设备同步。',
+              'Strong ETag unavailable. A recheck cannot prevent concurrent overwrites. Pause sync on other devices first.');
+          if (confirm == null ||
+              !await confirm(warning, tr('仅本次兼容写入', 'Allow once'))) {
+            throw WebDavException(warning);
+          }
+          final fresh = await client.downloadBytesConditional(dataFile);
+          if (fresh.bytes == null ||
+              sha256.convert(fresh.bytes!) != sha256.convert(remoteBytes!)) {
+            throw WebDavException(
+                tr('云端已变化，已取消写入，请重新同步', 'Remote changed. Sync again.'));
+          }
+          await db.verifySnapshot(expected);
         }
         final payload = {
           'retiredIds': retired.toList()..sort(),
@@ -459,7 +496,7 @@ class SyncService {
           jsonBytes,
           contentType: 'application/json; charset=utf-8',
           createOnly: !hasRemoteSnapshot,
-          ifMatch: hasRemoteSnapshot ? downloadRes.etag : null,
+          ifMatch: hasRemoteSnapshot && !fallback ? tag : null,
         );
       }
 
@@ -467,6 +504,7 @@ class SyncService {
       if (localChanged) {
         await db.applySyncedData(
             expected: expected,
+            retiredRows: removed,
             lists: prunedLists,
             tasks: prunedTasks,
             subtasks: prunedSubtasks,

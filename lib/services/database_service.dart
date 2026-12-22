@@ -328,8 +328,38 @@ class DatabaseService {
   }
 
   // Without an expected snapshot this only upserts the supplied rows.
+  Future<List<TaskItem>> changeDates(
+      List<TaskItem> before, List<TaskItem> after) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final result = <TaskItem>[];
+      for (var i = 0; i < before.length; i++) {
+        final old = before[i], next = after[i];
+        final stamp = old.updatedAt.millisecondsSinceEpoch;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final updated = now > stamp ? now : stamp + 1;
+        final count = await txn.update(
+            'tasks',
+            {
+              'due_date': next.dueDate?.millisecondsSinceEpoch,
+              'reminder_at': next.reminderAt?.millisecondsSinceEpoch,
+              'updated_at': updated,
+            },
+            where:
+                'id = ? AND updated_at = ? AND is_deleted = 0 AND is_trashed = 0 AND is_completed = 0',
+            whereArgs: [old.id, stamp]);
+        if (count != 1 || old.id != next.id) throw StateError('Task changed');
+        result.add(next.copyWith(
+            updatedAt:
+                DateTime.fromMillisecondsSinceEpoch(updated, isUtc: true)));
+      }
+      return result;
+    });
+  }
+
   Future<void> applySyncedData({
     SyncSnapshot? expected,
+    Map<String, Set<String>> retiredRows = const {},
     required List<TaskList> lists,
     required List<TaskItem> tasks,
     required List<SubtaskItem> subtasks,
@@ -349,11 +379,14 @@ class DatabaseService {
                 conflictAlgorithm: ConflictAlgorithm.replace);
           }
         }
-        // Only remove tombstones explicitly pruned by this merge.
+        // Live rows require explicit retirement and a verified snapshot.
         if (before != null) {
           for (final id in before.keys.where((id) => !after.containsKey(id))) {
             batch.delete(table,
-                where: 'id = ? AND is_deleted = 1', whereArgs: [id]);
+                where: retiredRows[table]?.contains(id) == true
+                    ? 'id = ?'
+                    : 'id = ? AND is_deleted = 1',
+                whereArgs: [id]);
           }
         }
       }

@@ -1,3 +1,4 @@
+import '../models/planning.dart';
 import 'priority_color.dart';
 import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
@@ -45,7 +46,7 @@ class TaskTile extends StatelessWidget {
     final target = DateTime(local.year, local.month, local.day);
     final diff = target.difference(today).inDays;
 
-    final hasTime = local.hour != 0 || local.minute != 0;
+    final hasTime = !isDateOnlyDue(local);
     final timeStr = hasTime ? ' ${DateFormat('HH:mm').format(local)}' : '';
 
     if (diff == 0) return tr('今天$timeStr', 'Today$timeStr');
@@ -66,282 +67,112 @@ class TaskTile extends StatelessWidget {
     final isHighlighted = isSelected || isCheckedForBatch;
     final completed = isCompleting || task.isCompleted;
 
+    final muted = cs.onSurfaceVariant.withAlpha(185);
+    final due = task.dueDate ?? task.reminderAt;
+    Widget mark(IconData icon, String label) =>
+        Tooltip(message: label, child: Icon(icon, size: 15, color: muted));
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
-      child: Material(
-        color: isHighlighted
-            ? Color.alphaBlend(cs.primary.withAlpha(22), cs.surface)
-            : task.isOverdue
-                ? Color.alphaBlend(
-                    cs.error.withAlpha(18), cs.surfaceContainerLowest)
-                : cs.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Material(
+            color:
+                isHighlighted ? cs.primary.withAlpha(28) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-                color: isHighlighted
-                    ? cs.primary.withAlpha(145)
-                    : cs.outlineVariant.withAlpha(185))),
-        clipBehavior: Clip.antiAlias,
-        child: GestureDetector(
-          onSecondaryTapDown: onSecondaryTapDown,
-          child: Stack(
-            children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                hoverColor: cs.onSurface.withAlpha(10),
+            child: InkWell(
                 onTap: onTap,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (isMultiSelectMode)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Checkbox(
-                            value: isCheckedForBatch,
-                            onChanged: (_) => onTap(),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        )
-                      else if (!showCompleteButton)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: Icon(
-                            task.priority == TaskPriority.none
-                                ? Icons.flag_outlined
-                                : Icons.flag,
-                            size: 18,
-                            color: task.priority == TaskPriority.none
-                                ? cs.outline.withAlpha(160)
-                                : task.priority.color,
-                          ),
-                        ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                if (task.isPinned)
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 5),
-                                    child: Icon(
-                                      Icons.push_pin,
-                                      size: 14,
-                                      color: cs.primary,
-                                    ),
-                                  ),
-                                Expanded(
-                                  child: Text(
-                                    task.title,
-                                    style: theme.textTheme.bodyLarge?.copyWith(
-                                      decoration: completed
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      color: completed
-                                          ? cs.onSurface.withAlpha(110)
-                                          : cs.onSurface,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (task.notes.trim().isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                task.notes.trim(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: cs.onSurface.withAlpha(140),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 6),
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              runSpacing: 4,
-                              children: [
-                                // Column 1: List name (leftmost, aligned vertically)
-                                if (list != null)
-                                  SizedBox(
-                                    width: 72,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.folder_rounded,
-                                          size: 13,
-                                          color: list!.color,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Flexible(
-                                          child: Text(
-                                            list!.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color:
-                                                  cs.onSurface.withAlpha(160),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                // Column 2: Time (bell replaces clock when reminder is set)
-                                if (task.dueDate != null ||
-                                    task.reminderAt != null)
-                                  SizedBox(
-                                    width: 114,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          task.reminderAt != null
-                                              ? Icons
-                                                  .notifications_active_outlined
-                                              : Icons.schedule,
-                                          size: 13,
-                                          color: task.isOverdue
-                                              ? Colors.redAccent
-                                              : cs.primary,
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Flexible(
-                                          child: Text(
-                                            _formatDueDate(
-                                              task.dueDate ?? task.reminderAt!,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: task.isOverdue
-                                                  ? Colors.redAccent
-                                                  : cs.primary,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                // Column 3: Attachment count (at the end, no middle gaps)
-                                if (attachmentCount > 0)
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.attach_file,
-                                          size: 13,
-                                          color: cs.onSurface.withAlpha(150),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Text(
-                                          '$attachmentCount',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: cs.onSurface.withAlpha(150),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                // Optional trailing repeat / subtasks badges
-                                if (task.repeatRule != RepeatRule.none)
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.repeat,
-                                          size: 13,
-                                          color: cs.onSurface.withAlpha(150),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Text(
-                                          task.repeatRule.label,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: cs.onSurface.withAlpha(150),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                if (subtaskCount > 0)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.checklist_rounded,
-                                        size: 13,
-                                        color: cs.onSurface.withAlpha(150),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Text(
-                                        '$completedSubtaskCount/$subtaskCount',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: cs.onSurface.withAlpha(150),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!isMultiSelectMode && showCompleteButton)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 10),
-                          child: TweenAnimationBuilder<double>(
-                            tween: Tween(begin: 0, end: isCompleting ? 1 : 0),
-                            duration: const Duration(milliseconds: 240),
-                            builder: (_, t, child) => Transform.scale(
-                              scale: isCompleting
-                                  ? 1 + 0.16 * (1 - (2 * t - 1).abs())
-                                  : 1,
-                              child: child,
-                            ),
-                            child: _CompleteCheckBox(
-                              isCompleted: completed,
-                              priority: task.priority,
-                              onToggle: onToggle,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (isHighlighted)
-                Positioned(
-                  left: 0,
-                  top: 8,
-                  bottom: 8,
-                  width: 3,
-                  child: DecoratedBox(
+                onSecondaryTapDown: onSecondaryTapDown,
+                hoverColor: cs.primary.withAlpha(12),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                    padding: const EdgeInsets.fromLTRB(5, 9, 10, 9),
                     decoration: BoxDecoration(
-                      color: cs.primary,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+                        border: Border(
+                            bottom: BorderSide(
+                                color: cs.outlineVariant.withAlpha(60),
+                                width: 0.6))),
+                    child: Row(children: [
+                      if (isMultiSelectMode)
+                        Checkbox(
+                            value: isCheckedForBatch, onChanged: (_) => onTap)
+                      else if (showCompleteButton)
+                        _CompleteCheckBox(
+                            isCompleted: completed,
+                            priority: task.priority,
+                            onToggle: onToggle),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(task.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                    fontSize: 15,
+                                    height: 1.4,
+                                    color: completed ? muted : cs.onSurface,
+                                    decoration: completed
+                                        ? TextDecoration.lineThrough
+                                        : TextDecoration.none)),
+                            const SizedBox(height: 3),
+                            Wrap(
+                                spacing: 7,
+                                runSpacing: 3,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (list != null)
+                                    Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.circle,
+                                              size: 7, color: list!.color),
+                                          const SizedBox(width: 5),
+                                          Flexible(
+                                              child: Text(list!.displayName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      color: muted)))
+                                        ]),
+                                  if (task.isPinned)
+                                    mark(Icons.push_pin_rounded,
+                                        tr('置顶', 'Pinned')),
+                                  if (task.notes.trim().isNotEmpty)
+                                    mark(
+                                        Icons.notes_rounded, tr('备注', 'Notes')),
+                                  if (task.reminderAt != null)
+                                    mark(Icons.notifications_none_rounded,
+                                        _formatDueDate(task.reminderAt!)),
+                                  if (task.repeatRule != RepeatRule.none)
+                                    mark(Icons.repeat, task.repeatRule.label),
+                                  if (attachmentCount > 0)
+                                    mark(Icons.attach_file, '$attachmentCount'),
+                                  if (subtaskCount > 0)
+                                    Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          mark(Icons.checklist_rounded,
+                                              tr('子任务', 'Subtasks')),
+                                          Text(
+                                              '$completedSubtaskCount/$subtaskCount',
+                                              style: TextStyle(
+                                                  fontSize: 12, color: muted))
+                                        ]),
+                                ])
+                          ])),
+                      if (due != null)
+                        Flexible(
+                            flex: 0,
+                            child: Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Text(_formatDueDate(due),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: task.isOverdue
+                                            ? cs.error
+                                            : muted)))),
+                    ])))));
   }
 }
 
@@ -381,41 +212,44 @@ class _CompleteCheckBoxState extends State<_CompleteCheckBox> {
       child: GestureDetector(
         onTap: widget.onToggle,
         behavior: HitTestBehavior.opaque,
-        child: Tooltip(
-          message: completed
-              ? tr('标记为未完成', 'Mark incomplete')
-              : tr('标记为已完成', 'Mark complete'),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(5),
-              color: completed
-                  ? accentColor
-                  : (_hovered
-                      ? accentColor.withAlpha(hasPriority ? 44 : 24)
-                      : idleFillColor),
-              border: Border.all(
-                color: (completed || _hovered) ? accentColor : idleBorderColor,
-                width: 1.8,
-              ),
-            ),
-            child: completed
-                ? const Icon(
-                    Icons.check,
-                    size: 14,
-                    color: Colors.white,
-                  )
-                : (_hovered
-                    ? Icon(
+        child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 5),
+            child: Tooltip(
+              message: completed
+                  ? tr('标记为未完成', 'Mark incomplete')
+                  : tr('标记为已完成', 'Mark complete'),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(5),
+                  color: completed
+                      ? accentColor
+                      : (_hovered
+                          ? accentColor.withAlpha(hasPriority ? 44 : 24)
+                          : idleFillColor),
+                  border: Border.all(
+                    color:
+                        (completed || _hovered) ? accentColor : idleBorderColor,
+                    width: 1.8,
+                  ),
+                ),
+                child: completed
+                    ? const Icon(
                         Icons.check,
                         size: 14,
-                        color: accentColor.withAlpha(180),
+                        color: Colors.white,
                       )
-                    : null),
-          ),
-        ),
+                    : (_hovered
+                        ? Icon(
+                            Icons.check,
+                            size: 14,
+                            color: accentColor.withAlpha(180),
+                          )
+                        : null),
+              ),
+            )),
       ),
     );
   }

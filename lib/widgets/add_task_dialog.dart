@@ -62,7 +62,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     _listId = widget.controller.activeListId ?? TaskList.inboxId;
     if (widget.controller.activeSmartFilter == SmartFilter.today) {
       final now = DateTime.now();
-      _dueDate = DateTime(now.year, now.month, now.day, 18, 0);
+      _dueDate = dateOnlyDue(now);
     }
   }
 
@@ -198,6 +198,8 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     final parsed = parseTask(_titleCtrl.text, DateTime.now());
     final lists = widget.controller.lists;
     final fmt = DateFormat(tr('M月d日 HH:mm', 'MMM d HH:mm'));
+    String formatDue(DateTime d) =>
+        isDateOnlyDue(d) ? DateFormat("M/d").format(d) : fmt.format(d);
     final cs = Theme.of(context).colorScheme;
 
     Widget content = SizedBox(
@@ -219,8 +221,8 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
             ),
             if (!_manualDue && parsed.due != null)
               Text(
-                  tr('识别为 ${fmt.format(parsed.due!)}  ${parsed.reminder != null && _reminderAt == null ? "到时提醒" : ""}',
-                      'Due ${fmt.format(parsed.due!)}'),
+                  tr('识别为 ${formatDue(parsed.due!)}  ${parsed.reminder != null && _reminderAt == null ? "到时提醒" : ""}',
+                      'Due ${formatDue(parsed.due!)}'),
                   style: TextStyle(color: cs.primary)),
             const SizedBox(height: 10),
             TextField(
@@ -329,7 +331,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                   label: Text(
                     _dueDate == null
                         ? tr('截止时间', 'Due date')
-                        : fmt.format(_dueDate!),
+                        : formatDue(_dueDate!),
                   ),
                   onPressed: () => _pickDateTime(forReminder: false),
                 ),

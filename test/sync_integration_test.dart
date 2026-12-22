@@ -208,6 +208,69 @@ void main() {
       await db.upsertTask(patched.copyWith(isDeleted: true));
       expect(await db.patchText('a', null, 'late'), isNull);
     });
+    test('retired tasks require consent and stay removed', () async {
+      await db.upsertTask(TaskItem(
+          id: 'old',
+          title: 'old',
+          listId: 'inbox',
+          createdAt: now,
+          updatedAt: now));
+      final sync = service((r) async => http.Response(
+          '{"retiredIds":["t:old"]}', 200,
+          headers: {'etag': '"ok"'}));
+      expect((await sync.syncNow(config)).success, isFalse);
+      expect(await db.getAllTasks(), hasLength(1));
+      final result =
+          await sync.syncNow(config, confirm: (_, action) async => true);
+      expect(result.success, isTrue, reason: result.message);
+      expect(await db.getAllTasks(includeDeleted: true), isEmpty);
+    });
+    for (final changed in [true, false]) {
+      test('weak ETag rechecks before write, changed=$changed', () async {
+        var reads = 0;
+        var puts = 0;
+        final sync = service((r) async {
+          if (r.method == 'PUT') {
+            puts++;
+            expect(r.headers['If-Match'], isNull);
+          }
+          return http.Response(
+              ++reads > 1 && changed
+                  ? '{"tasks":[],"new":true}'
+                  : '{"tasks":[]}',
+              200,
+              headers: {'etag': 'W/"a"'});
+        });
+        final result =
+            await sync.syncNow(config, confirm: (_, action) async => true);
+        expect(result.success, !changed, reason: result.message);
+        expect(puts, changed ? 0 : 1);
+      });
+    }
+    test('batch reschedule rolls back stale rows and supports undo', () async {
+      final rows = [
+        for (final id in ['one', 'two'])
+          TaskItem(
+              id: id,
+              title: id,
+              listId: 'inbox',
+              createdAt: now,
+              updatedAt: now,
+              dueDate: now)
+      ];
+      for (final t in rows) {
+        await db.upsertTask(t);
+      }
+      final next = [
+        for (final t in rows)
+          t.copyWith(dueDate: now.add(const Duration(days: 1)))
+      ];
+      final saved = await db.changeDates(rows, next);
+      final restored = await db.changeDates(saved, rows);
+      await expectLater(
+          db.changeDates([restored.first, rows.last], next), throwsStateError);
+      expect((await db.getAllTasks()).every((t) => t.dueDate == now), isTrue);
+    });
     test('missing ETag does not allow blind overwrite', () async {
       var puts = 0;
       final sync = service((r) async {
