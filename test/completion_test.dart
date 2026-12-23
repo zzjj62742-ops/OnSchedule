@@ -259,7 +259,27 @@ void main() {
     // ignore: invalid_use_of_protected_member
     updates.notifyListeners();
     await tester.pumpAndSettle();
-    expect(find.text('新版本 9.0.0'), findsOneWidget);
+    expect(find.text('新版本 9.0.0'), findsNothing);
+    expect(find.byIcon(Icons.keyboard_command_key), findsNothing);
+    Color? railColor(String label) => tester
+        .widget<IconButton>(find
+            .byWidgetPredicate((w) => w is IconButton && w.tooltip == label))
+        .style
+        ?.backgroundColor
+        ?.resolve({});
+    expect(railColor('收起侧栏'), railColor('任务'));
+    expect(railColor('任务'), isNot(Colors.transparent));
+    final toggle = tester.getCenter(find.byTooltip('收起侧栏'));
+    final tasks = tester.getCenter(find.byTooltip('任务'));
+    expect(toggle.dx, tasks.dx);
+    expect(toggle.dy, lessThan(tasks.dy));
+    await tester.tap(find.byTooltip('收起侧栏'));
+    await tester.pumpAndSettle();
+    expect(find.text('默认清单'), findsNothing);
+    expect(railColor('展开侧边栏'), Colors.transparent);
+    expect(tester.getCenter(find.byTooltip('展开侧边栏')), toggle);
+    await tester.tap(find.byTooltip('展开侧边栏'));
+    await tester.pumpAndSettle();
     updates.ready = null;
     // ignore: invalid_use_of_protected_member
     updates.notifyListeners();

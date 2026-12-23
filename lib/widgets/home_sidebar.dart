@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../language.dart';
 import '../models/task_list.dart';
-import '../services/update_service.dart';
+
 import '../state/app_controller.dart';
 import 'sync_settings_dialog.dart';
 import 'list_editor.dart';
@@ -9,13 +9,12 @@ import 'list_editor.dart';
 class HomeSidebar extends StatelessWidget {
   final AppController ctrl;
   final bool inDrawer;
-  final VoidCallback onNavigate, onCollapse, onSettings, onSearch, onAccount;
+  final VoidCallback onNavigate, onSettings, onSearch, onAccount;
   const HomeSidebar(
       {super.key,
       required this.ctrl,
       required this.inDrawer,
       required this.onNavigate,
-      required this.onCollapse,
       required this.onSettings,
       required this.onSearch,
       required this.onAccount});
@@ -108,18 +107,7 @@ class HomeSidebar extends StatelessWidget {
                             icon: const Icon(Icons.settings_outlined, size: 20),
                             onPressed: () => go(onSettings)))
                       ]),
-                      ListenableBuilder(
-                          listenable: UpdateService.instance,
-                          builder: (_, __) {
-                            final v = UpdateService.instance.availableVersion;
-                            return v == null
-                                ? const SizedBox(height: 16)
-                                : TextButton(
-                                    onPressed: () => go(() => openSyncSettings(
-                                        context, ctrl,
-                                        page: PrefPage.update)),
-                                    child: Text('${tr("新版本", "New")} $v'));
-                          }),
+                      const SizedBox(height: 16),
                       Expanded(
                           child: ListView(children: [
                         smart(SmartFilter.today, tr('今天', 'Today'),
@@ -161,13 +149,6 @@ class HomeSidebar extends StatelessWidget {
                               () => ctrl.selectList(l.id),
                               list: l.id == TaskList.inboxId ? null : l)
                       ])),
-                      if (!inDrawer)
-                        Align(
-                            alignment: Alignment.centerLeft,
-                            child: IconButton(
-                                tooltip: tr('收起侧栏', 'Collapse sidebar'),
-                                onPressed: onCollapse,
-                                icon: const Icon(Icons.menu_open, size: 20)))
                     ])))));
   }
 }

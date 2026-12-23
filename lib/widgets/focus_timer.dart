@@ -189,13 +189,13 @@ class FocusPage extends StatelessWidget {
   final FocusClock clock;
   final AppController controller;
   final bool wide;
-  final VoidCallback? expandSidebar;
-  const FocusPage(
-      {super.key,
-      required this.clock,
-      required this.controller,
-      required this.wide,
-      this.expandSidebar});
+
+  const FocusPage({
+    super.key,
+    required this.clock,
+    required this.controller,
+    required this.wide,
+  });
 
   Future<void> editTime(BuildContext context) async {
     final minutes = TextEditingController(text: '${clock.duration.inMinutes}');
@@ -425,11 +425,6 @@ class FocusPage extends StatelessWidget {
             Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
                 child: Row(children: [
-                  if (expandSidebar != null)
-                    IconButton(
-                        tooltip: tr('展开侧边栏', 'Open sidebar'),
-                        onPressed: expandSidebar,
-                        icon: const Icon(Icons.menu)),
                   Text(tr('番茄钟', 'Focus'),
                       style: Theme.of(context)
                           .textTheme

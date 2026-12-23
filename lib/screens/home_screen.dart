@@ -69,6 +69,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
   bool _sidebarCollapsed = false;
+  bool _secondarySidebar = false;
+  bool get _taskView =>
+      widget.controller.activeSmartFilter != SmartFilter.focus &&
+      widget.controller.activeSmartFilter != SmartFilter.calendar;
+  bool get _showDesktopSidebar =>
+      _taskView ? !_sidebarCollapsed : _secondarySidebar;
   bool _isMultiSelectMode = false;
   final Set<String> _batchSelectedIds = {};
 
@@ -444,25 +450,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
     final cs = Theme.of(context).colorScheme;
     if (wide) {
+      ButtonStyle railStyle(bool active) => IconButton.styleFrom(
+            backgroundColor: active ? cs.primary : Colors.transparent,
+            foregroundColor: active ? cs.onPrimary : cs.onSurfaceVariant,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          );
       return Material(
           color: cs.surfaceContainerHigh,
           child: SizedBox(
               width: 56,
               child: Column(children: [
-                const SizedBox(height: 18),
-                for (var i = 0;
-                    i < (tab == 0 && !_sidebarCollapsed ? 3 : 4);
-                    i++) ...[
+                const SizedBox(height: 12),
+                IconButton(
+                  style: railStyle(_showDesktopSidebar),
+                  tooltip: _showDesktopSidebar
+                      ? tr('收起侧栏', 'Collapse sidebar')
+                      : tr('展开侧边栏', 'Open sidebar'),
+                  icon: Icon(_showDesktopSidebar ? Icons.menu_open : Icons.menu,
+                      size: 22),
+                  onPressed: () => setState(() {
+                    if (_taskView) {
+                      _sidebarCollapsed = !_sidebarCollapsed;
+                    } else {
+                      _secondarySidebar = !_secondarySidebar;
+                    }
+                  }),
+                ),
+                const SizedBox(height: 14),
+                for (var i = 0; i < (_showDesktopSidebar ? 3 : 4); i++) ...[
                   if (i == 3) const Spacer(),
                   IconButton(
                       tooltip: labels[i],
-                      style: IconButton.styleFrom(
-                          backgroundColor:
-                              i == tab ? cs.primary : Colors.transparent,
-                          foregroundColor:
-                              i == tab ? cs.onPrimary : cs.onSurfaceVariant,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12))),
+                      style: railStyle(i == tab),
                       onPressed: () => _navigate(i),
                       icon: Icon(icons[i], size: 22)),
                   const SizedBox(height: 14)
@@ -485,29 +505,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildSidebar({bool inDrawer = false}) => HomeSidebar(
-      ctrl: widget.controller,
-      inDrawer: inDrawer,
-      onSettings: () => _navigate(3),
-      onAccount: () =>
-          openSyncSettings(context, widget.controller, page: PrefPage.account),
-      onSearch: () {
-        if ([SmartFilter.calendar, SmartFilter.focus]
-            .contains(widget.controller.activeSmartFilter)) {
-          widget.controller.selectSmartFilter(SmartFilter.all);
-        }
-        setState(() => _showSearch = true);
-      },
-      onNavigate: () {
-        setState(() {
-          _settings = false;
-          _showSearch = false;
-          _searchCtrl.clear();
-          _isMultiSelectMode = false;
-          _batchSelectedIds.clear();
-        });
-        widget.controller.setSearchQuery('');
-      },
-      onCollapse: () => setState(() => _sidebarCollapsed = true));
+        ctrl: widget.controller,
+        inDrawer: inDrawer,
+        onSettings: () => _navigate(3),
+        onAccount: () => openSyncSettings(context, widget.controller,
+            page: PrefPage.account),
+        onSearch: () {
+          if ([SmartFilter.calendar, SmartFilter.focus]
+              .contains(widget.controller.activeSmartFilter)) {
+            widget.controller.selectSmartFilter(SmartFilter.all);
+          }
+          setState(() => _showSearch = true);
+        },
+        onNavigate: () {
+          setState(() {
+            _settings = false;
+            _showSearch = false;
+            _searchCtrl.clear();
+            _isMultiSelectMode = false;
+            _batchSelectedIds.clear();
+          });
+          widget.controller.setSearchQuery('');
+        },
+      );
 
   Future<void> _chooseTaskSort() async {
     final ctrl = widget.controller;
@@ -719,15 +739,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
             child: Row(
               children: [
-                if (_sidebarCollapsed) ...[
-                  IconButton(
-                    tooltip: tr('展开侧边栏', 'Open sidebar'),
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.menu, size: 20),
-                    onPressed: () => setState(() => _sidebarCollapsed = false),
-                  ),
-                  const SizedBox(width: 4),
-                ],
                 Expanded(
                   child: Text(
                     ctrl.currentSectionTitle,
@@ -738,10 +749,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                IconButton(
-                    tooltip: tr("命令面板 (Ctrl+K)", "Commands (Ctrl+K)"),
-                    onPressed: _commands,
-                    icon: const Icon(Icons.keyboard_command_key, size: 18)),
                 _taskActions(),
               ],
             ),
@@ -979,13 +986,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
         final focus = ctrl.activeSmartFilter == SmartFilter.focus;
-        final page = FocusPage(
-            clock: _clock,
-            controller: ctrl,
-            wide: isWide,
-            expandSidebar: _sidebarCollapsed
-                ? () => setState(() => _sidebarCollapsed = false)
-                : null);
+        final page = FocusPage(clock: _clock, controller: ctrl, wide: isWide);
         final immersive = focus && _clock.started && !_settings;
         final fab = !isWide &&
             !_settings &&
@@ -1038,9 +1039,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ? Row(
                   children: [
                     _navigation(true),
-                    if (!_sidebarCollapsed &&
-                        !focus &&
-                        ctrl.activeSmartFilter != SmartFilter.calendar) ...[
+                    if (_showDesktopSidebar) ...[
                       _buildSidebar(),
                       const VerticalDivider(width: 1),
                     ],
