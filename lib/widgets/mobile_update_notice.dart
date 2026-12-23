@@ -15,7 +15,7 @@ class UpdateBadge extends StatelessWidget {
         listenable: updates,
         child: child,
         builder: (_, icon) {
-          final ready = updates.ready != null;
+          final ready = updates.noticeVersion != null;
           return Semantics(
               label: ready ? tr('有新版本可安装', 'Update available') : null,
               child: Badge(
@@ -51,8 +51,7 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
       ListenableBuilder(
           listenable: updates,
           builder: (context, _) {
-            final version =
-                widget.desktop ? updates.desktopNotice : updates.ready?.version;
+            final version = updates.noticeVersion;
             if (version == null ||
                 version == _hidden ||
                 MediaQuery.viewInsetsOf(context).bottom > 0) {
@@ -98,7 +97,7 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
                                       confirmUpdate(context, widget.controller),
                               child: Text(updates.busy
                                   ? tr('准备中', 'Preparing')
-                                  : widget.desktop
+                                  : widget.desktop || updates.ready == null
                                       ? tr('查看更新', 'View update')
                                       : tr('安装', 'Install'))),
                           IconButton(

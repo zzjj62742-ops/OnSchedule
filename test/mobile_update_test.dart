@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onschedule/state/app_controller.dart';
@@ -17,7 +17,7 @@ void main() {
       updates.reportAvailable(null);
       ctrl.dispose();
     });
-    expect(updates.automatic, isFalse);
+
     updates.reportAvailable('4.0.1');
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -42,15 +42,15 @@ void main() {
           UpdateAsset('4.0.0', '', Uri(), 1048576, notes: '新版说明'));
       await tester.pumpAndSettle();
       expect(find.text('新版说明'), findsOneWidget);
-      await tester.tap(
-          find.text(accept ? (Platform.isWindows ? '更新并重启' : '安装更新') : '暂缓更新'));
+      await tester.tap(find.text(accept ? '更新并安装' : '暂缓更新'));
       await tester.pumpAndSettle();
       expect(await result, accept);
     }
   });
   testWidgets(
-      'ready update stays visible until dismissed, badge and settings persist',
+      'deferring hides the notice and badge until a newer version arrives',
       (tester) async {
+    SharedPreferences.setMockInitialValues({});
     final ctrl = AppController();
     final updates = UpdateService.instance;
     addTearDown(() {
@@ -85,6 +85,7 @@ void main() {
         findsOneWidget);
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
+    expect(find.text('自动下载更新'), findsNothing);
     expect(find.text('安装'), findsNothing);
     expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
     updates.ready =
@@ -103,10 +104,9 @@ void main() {
     expect(find.text('暂缓更新').hitTestable(), findsOneWidget);
     await tester.tap(find.text('暂缓更新'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('收起更新提示'));
-    await tester.pumpAndSettle();
+    expect(find.byTooltip('收起更新提示'), findsNothing);
     expect(find.text('安装'), findsNothing);
-    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
     expect(find.text('安装新版 4.1.0'), findsOneWidget);
     updates.ready = UpdateAsset('4.2.0', '', Uri(), 100);
     // Simulate the final notification after package verification.
@@ -114,5 +114,6 @@ void main() {
     updates.notifyListeners();
     await tester.pumpAndSettle();
     expect(find.text('新版 4.2.0 已下载'), findsOneWidget);
+    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
   });
 }

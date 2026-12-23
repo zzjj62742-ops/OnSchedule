@@ -10,23 +10,31 @@ import 'package:onschedule/services/update_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('manual check defers without downloading even with automatic enabled',
+  test(
+      'background and deferred checks only fetch metadata despite legacy preference',
       () async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'autoUpdate': true});
     final service = UpdateService.instance;
     service.current = '3.7.1';
-    service.automatic = true;
+
     final name = Platform.isWindows
         ? 'OnSchedule-Windows-x64-v4.0.0.zip'
         : 'OnSchedule-Android-v4.0.0.apk';
     final requests = <Uri>[];
     var asked = false;
-    await http.runWithClient(
-        () => service.check((asset) async {
-              asked = true;
-              expect(asset.version, '4.0.0');
-              return false;
-            }),
+    await http.runWithClient(() async {
+      await service.check();
+      expect(service.noticeVersion, '4.0.0');
+      expect(service.ready, isNull);
+      expect(requests.single.path, endsWith('latest.json'));
+      requests.clear();
+      await service.check((asset) async {
+        asked = true;
+        expect(asset.version, '4.0.0');
+        return false;
+      });
+      expect(service.noticeVersion, isNull);
+    },
         () => MockClient((request) async {
               requests.add(request.url);
               return http.Response(
@@ -52,7 +60,6 @@ void main() {
             .getString('deferredDownloadVersion'),
         '4.0.0');
     service.current = '';
-    service.automatic = false;
   });
   test('current manifest skips release API', () async {
     final client = MockClient((req) async {

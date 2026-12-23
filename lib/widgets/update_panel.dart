@@ -38,9 +38,7 @@ Future<bool> confirmDownload(BuildContext context, UpdateAsset asset) async {
                 child: Text(tr('暂缓更新', 'Later'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(Platform.isWindows
-                    ? tr('更新并重启', 'Update and restart')
-                    : tr('安装更新', 'Install update'))),
+                child: Text(tr('更新并安装', 'Update and install'))),
           ],
         ),
       ) ??
@@ -86,7 +84,7 @@ Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
     }
   } else if (await confirmDownload(context, ready)) {
     accepted = ready;
-  } else if (Platform.isWindows) {
+  } else {
     await updates.defer(ready.version);
     return;
   }
@@ -163,17 +161,6 @@ class UpdatePanel extends StatelessWidget {
     return ListenableBuilder(
         listenable: updates,
         builder: (_, child) => Column(children: [
-              SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('自动下载更新', 'Auto-download updates')),
-                  subtitle: Text(Platform.isWindows
-                      ? tr('启动时和运行期间每小时检查新版。关闭自动下载仍会提示更新。',
-                          'Checks at startup and hourly. Notices remain on when automatic downloads are off.')
-                      : tr('开启后在后台下载新版，安装前仍需确认。手动检查时先询问。',
-                          'Use current network. Ask before installing.')),
-                  value: updates.automatic,
-                  onChanged:
-                      updates.current.isEmpty ? null : updates.setAutomatic),
               if (updates.current.isNotEmpty)
                 Wrap(
                     alignment: WrapAlignment.spaceBetween,
@@ -215,9 +202,7 @@ class UpdatePanel extends StatelessWidget {
                               : () => confirmUpdate(context, controller),
                           child: Text(updates.ready == null
                               ? tr('检查更新', 'Check for updates')
-                              : Platform.isWindows
-                                  ? tr('查看更新', 'View update')
-                                  : tr('安装更新', 'Install update')))
+                              : tr('查看更新', 'View update')))
                     ])
             ]));
   }

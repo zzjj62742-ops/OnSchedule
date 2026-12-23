@@ -199,7 +199,7 @@ class UpdateAsset {
 class UpdateService extends ChangeNotifier {
   static final instance = UpdateService._();
   UpdateService._();
-  bool automatic = false, busy = false;
+  bool busy = false;
   String current = '', message = tr('检查更新', 'Check for updates');
   UpdateAsset? ready;
   String? _available;
@@ -210,7 +210,7 @@ class UpdateService extends ChangeNotifier {
 
   String? _deferred;
   static const deferredKey = 'deferredDownloadVersion';
-  String? get desktopNotice =>
+  String? get noticeVersion =>
       availableVersion == _deferred ? null : availableVersion;
   Future<void> defer(String version) async {
     _deferred = version;
@@ -223,12 +223,12 @@ class UpdateService extends ChangeNotifier {
   File? _file;
   Timer? _timer;
   DateTime? _checked;
-  late SharedPreferences _prefs;
+
   Future<void> start() async {
     if (!Platform.isWindows && !Platform.isAndroid) return;
-    _prefs = await SharedPreferences.getInstance();
-    _deferred = _prefs.getString(deferredKey);
-    automatic = _prefs.getBool('autoUpdate') ?? false;
+    final prefs = await SharedPreferences.getInstance();
+    _deferred = prefs.getString(deferredKey);
+    if (prefs.containsKey('autoUpdate')) await prefs.remove('autoUpdate');
     final spec = await rootBundle.loadString('pubspec.yaml');
     current = RegExp(r'^version:\s*(\d+\.\d+\.\d+)', multiLine: true)
         .firstMatch(spec)![1]!;
@@ -276,25 +276,12 @@ class UpdateService extends ChangeNotifier {
   }
 
   void poll() {
-    if ((Platform.isWindows || automatic) &&
-        current.isNotEmpty &&
+    if (current.isNotEmpty &&
         !busy &&
-        (ready == null ||
-            (Platform.isWindows && ready?.version == _deferred)) &&
         (_checked == null ||
             DateTime.now().difference(_checked!).inHours >=
                 (Platform.isWindows ? 1 : 6))) {
-      unawaited(_check(background: true));
-    }
-  }
-
-  void setAutomatic(bool value) {
-    automatic = value;
-    _prefs.setBool('autoUpdate', value);
-    notifyListeners();
-    if (value) {
-      _checked = null;
-      poll();
+      unawaited(check());
     }
   }
 
@@ -303,12 +290,7 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> check(Future<bool> Function(UpdateAsset) confirm) =>
-      _check(background: false, confirm: confirm);
-
-  Future<void> _check(
-      {required bool background,
-      Future<bool> Function(UpdateAsset)? confirm}) async {
+  Future<void> check([Future<bool> Function(UpdateAsset)? confirm]) async {
     if (busy || current.isEmpty) return;
     busy = true;
     _checked = DateTime.now();
@@ -331,22 +313,17 @@ class UpdateService extends ChangeNotifier {
       _status(
           tr('发现新版 ${asset.version}', 'Version ${asset.version} available'));
 
-      if (background) {
-        if (!automatic || _prefs.getString(deferredKey) == asset.version) {
-          return;
-        }
-      } else {
-        final accepted = await confirm!(asset);
-        final prefs = await SharedPreferences.getInstance();
-        if (!accepted) {
-          await defer(asset.version);
-          _status(tr('已暂缓更新至 ${asset.version}，可随时重新检查',
-              'Update deferred. Check again anytime.'));
-          return;
-        }
-        _deferred = null;
-        await prefs.remove(deferredKey);
+      if (confirm == null) return;
+      final accepted = await confirm(asset);
+      final prefs = await SharedPreferences.getInstance();
+      if (!accepted) {
+        await defer(asset.version);
+        _status(tr('已暂缓更新至 ${asset.version}，可随时重新检查',
+            'Update deferred. Check again anytime.'));
+        return;
       }
+      _deferred = null;
+      await prefs.remove(deferredKey);
       _status(tr('正在准备下载…', 'Preparing download…'));
       final base = await getTemporaryDirectory();
       final dir = await Directory(
