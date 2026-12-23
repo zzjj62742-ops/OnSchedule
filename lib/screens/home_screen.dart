@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:onschedule/language.dart';
 import 'dart:io';
 import '../services/update_service.dart';
-import '../widgets/update_panel.dart';
 import '../widgets/mobile_update_notice.dart';
 import '../widgets/drifting_cloud.dart';
 import '../widgets/focus_timer.dart';
@@ -39,30 +38,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  String? _announced;
-  void _updateReady() {
-    if (Platform.isAndroid) return;
-    final updates = UpdateService.instance;
-    final next = updates.ready?.version;
-    if (!mounted ||
-        updates.busy ||
-        next == null ||
-        next == _announced ||
-        ModalRoute.of(context)?.isCurrent != true) {
-      return;
-    }
-    _announced = next;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        duration: const Duration(seconds: 10),
-        content: Text(tr('如期清单 $next 已下载', 'OnSchedule $next downloaded')),
-        action: SnackBarAction(
-            label: tr('查看更新', 'View update'),
-            onPressed: () => confirmUpdate(context, widget.controller))));
-  }
-
-  Widget _withMobileNotice(Widget child) => Platform.isAndroid
-      ? MobileUpdateNotice(controller: widget.controller, child: child)
-      : child;
+  Widget _withUpdateNotice(
+          Widget child) =>
+      Platform.isAndroid || Platform.isWindows
+          ? MobileUpdateNotice(
+              desktop: Platform.isWindows,
+              controller: widget.controller,
+              child: child)
+          : child;
 
   Timer? _dueRefresh;
   final _clock = FocusClock();
@@ -168,7 +151,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    UpdateService.instance.addListener(_updateReady);
     _dueRefresh = Timer.periodic(
         const Duration(seconds: 20), (_) => widget.controller.refreshDay());
     _clock.loadDurations();
@@ -280,7 +262,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (Platform.isAndroid) _widgetChannel.setMethodCallHandler(null);
     widget.controller.removeListener(_openPendingTask);
     widget.controller.completionNotice = null;
-    UpdateService.instance.removeListener(_updateReady);
     _dueRefresh?.cancel();
     _clock.dispose();
     _confetti.dispose();
@@ -1052,7 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           _taskActions(),
                         ],
                 ),
-          body: _withMobileNotice(isWide
+          body: _withUpdateNotice(isWide
               ? Row(
                   children: [
                     _navigation(true),

@@ -203,6 +203,22 @@ class UpdateService extends ChangeNotifier {
   String current = '', message = tr('检查更新', 'Check for updates');
   UpdateAsset? ready;
   String? _available;
+  void reportAvailable(String? version) {
+    _available = version;
+    notifyListeners();
+  }
+
+  String? _deferred;
+  static const deferredKey = 'deferredDownloadVersion';
+  String? get desktopNotice =>
+      availableVersion == _deferred ? null : availableVersion;
+  Future<void> defer(String version) async {
+    _deferred = version;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(deferredKey, version);
+  }
+
   String? get availableVersion => ready?.version ?? _available;
   File? _file;
   Timer? _timer;
@@ -211,6 +227,7 @@ class UpdateService extends ChangeNotifier {
   Future<void> start() async {
     if (!Platform.isWindows && !Platform.isAndroid) return;
     _prefs = await SharedPreferences.getInstance();
+    _deferred = _prefs.getString(deferredKey);
     automatic = _prefs.getBool('autoUpdate') ?? false;
     final spec = await rootBundle.loadString('pubspec.yaml');
     current = RegExp(r'^version:\s*(\d+\.\d+\.\d+)', multiLine: true)
@@ -259,12 +276,14 @@ class UpdateService extends ChangeNotifier {
   }
 
   void poll() {
-    if (automatic &&
+    if ((Platform.isWindows || automatic) &&
         current.isNotEmpty &&
         !busy &&
-        ready == null &&
+        (ready == null ||
+            (Platform.isWindows && ready?.version == _deferred)) &&
         (_checked == null ||
-            DateTime.now().difference(_checked!).inHours >= 6)) {
+            DateTime.now().difference(_checked!).inHours >=
+                (Platform.isWindows ? 1 : 6))) {
       unawaited(_check(background: true));
     }
   }
@@ -273,7 +292,10 @@ class UpdateService extends ChangeNotifier {
     automatic = value;
     _prefs.setBool('autoUpdate', value);
     notifyListeners();
-    if (value) poll();
+    if (value) {
+      _checked = null;
+      poll();
+    }
   }
 
   void _status(String value) {
@@ -295,14 +317,20 @@ class UpdateService extends ChangeNotifier {
     try {
       final asset = await UpdateAsset.latest(client, current,
           windows: Platform.isWindows);
-      _available = asset?.version;
+      if (asset != null &&
+          ready != null &&
+          UpdateAsset.newer(asset.version, ready!.version)) {
+        ready = null;
+        _file = null;
+      }
+      reportAvailable(asset?.version);
       if (asset == null) {
         _status(tr('已是最新版本', 'Up to date'));
         return;
       }
       _status(
           tr('发现新版 ${asset.version}', 'Version ${asset.version} available'));
-      const deferredKey = 'deferredDownloadVersion';
+
       if (background) {
         if (!automatic || _prefs.getString(deferredKey) == asset.version) {
           return;
@@ -311,11 +339,12 @@ class UpdateService extends ChangeNotifier {
         final accepted = await confirm!(asset);
         final prefs = await SharedPreferences.getInstance();
         if (!accepted) {
-          await prefs.setString(deferredKey, asset.version);
+          await defer(asset.version);
           _status(tr('已暂缓更新至 ${asset.version}，可随时重新检查',
               'Update deferred. Check again anytime.'));
           return;
         }
+        _deferred = null;
         await prefs.remove(deferredKey);
       }
       _status(tr('正在准备下载…', 'Preparing download…'));

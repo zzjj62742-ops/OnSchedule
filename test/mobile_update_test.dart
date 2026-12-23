@@ -8,6 +8,32 @@ import 'package:onschedule/widgets/mobile_update_notice.dart';
 import 'package:onschedule/widgets/update_panel.dart';
 
 void main() {
+  testWidgets(
+      'desktop notice persists without downloading and returns for newer releases',
+      (tester) async {
+    final updates = UpdateService.instance;
+    final ctrl = AppController();
+    addTearDown(() {
+      updates.reportAvailable(null);
+      ctrl.dispose();
+    });
+    expect(updates.automatic, isFalse);
+    updates.reportAvailable('4.0.1');
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: MobileUpdateNotice(
+                desktop: true, controller: ctrl, child: const Text('tasks')))));
+    await tester.pump(const Duration(seconds: 15));
+    expect(find.text('发现新版本 4.0.1'), findsOneWidget);
+    expect(find.text('查看更新'), findsOneWidget);
+    expect(updates.ready, isNull);
+    await tester.tap(find.byTooltip('收起更新提示'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看更新'), findsNothing);
+    updates.reportAvailable('4.0.2');
+    await tester.pump();
+    expect(find.text('发现新版本 4.0.2'), findsOneWidget);
+  });
   testWidgets('download prompt waits for explicit choice', (tester) async {
     await tester
         .pumpWidget(const MaterialApp(home: Scaffold(body: Text('start'))));

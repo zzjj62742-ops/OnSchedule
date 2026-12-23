@@ -86,6 +86,9 @@ Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
     }
   } else if (await confirmDownload(context, ready)) {
     accepted = ready;
+  } else if (Platform.isWindows) {
+    await updates.defer(ready.version);
+    return;
   }
   if (!context.mounted ||
       accepted == null ||
@@ -163,8 +166,11 @@ class UpdatePanel extends StatelessWidget {
               SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(tr('自动下载更新', 'Auto-download updates')),
-                  subtitle: Text(tr('开启后在后台下载新版，安装前仍需确认。手动检查时先询问。',
-                      'Use current network. Ask before installing.')),
+                  subtitle: Text(Platform.isWindows
+                      ? tr('启动时和运行期间每小时检查新版。关闭自动下载仍会提示更新。',
+                          'Checks at startup and hourly. Notices remain on when automatic downloads are off.')
+                      : tr('开启后在后台下载新版，安装前仍需确认。手动检查时先询问。',
+                          'Use current network. Ask before installing.')),
                   value: updates.automatic,
                   onChanged:
                       updates.current.isEmpty ? null : updates.setAutomatic),

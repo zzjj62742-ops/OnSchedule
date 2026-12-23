@@ -30,7 +30,11 @@ class UpdateBadge extends StatelessWidget {
 // Keep the task view mounted as progress and installation state change.
 class MobileUpdateNotice extends StatefulWidget {
   const MobileUpdateNotice(
-      {super.key, required this.controller, required this.child});
+      {super.key,
+      required this.controller,
+      required this.child,
+      this.desktop = false});
+  final bool desktop;
   final AppController controller;
   final Widget child;
   @override
@@ -47,7 +51,8 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
       ListenableBuilder(
           listenable: updates,
           builder: (context, _) {
-            final version = updates.ready?.version;
+            final version =
+                widget.desktop ? updates.desktopNotice : updates.ready?.version;
             if (version == null ||
                 version == _hidden ||
                 MediaQuery.viewInsetsOf(context).bottom > 0) {
@@ -61,15 +66,21 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
                         padding:
                             const EdgeInsets.only(left: 16, top: 4, bottom: 4),
                         child: Row(children: [
-                          Icon(Icons.system_update_rounded,
+                          Icon(
+                              widget.desktop
+                                  ? Icons.system_update_alt_rounded
+                                  : Icons.system_update_rounded,
                               color: colors.onPrimaryContainer),
                           const SizedBox(width: 10),
                           Expanded(
                               child: Semantics(
                                   liveRegion: true,
                                   child: Text(
-                                      tr('新版 $version 已下载',
-                                          'Version $version downloaded'),
+                                      updates.ready == null
+                                          ? tr('发现新版本 $version',
+                                              'Version $version available')
+                                          : tr('新版 $version 已下载',
+                                              'Version $version downloaded'),
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall
@@ -87,16 +98,17 @@ class _MobileUpdateNoticeState extends State<MobileUpdateNotice> {
                                       confirmUpdate(context, widget.controller),
                               child: Text(updates.busy
                                   ? tr('准备中', 'Preparing')
-                                  : tr('安装', 'Install'))),
+                                  : widget.desktop
+                                      ? tr('查看更新', 'View update')
+                                      : tr('安装', 'Install'))),
                           IconButton(
                               tooltip: tr('收起更新提示', 'Dismiss update'),
                               onPressed: () {
                                 setState(() => _hidden = version);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                        content: Text(tr('稍后可在「设置与同步」中安装',
-                                            'Install later in Settings & sync')),
-                                        duration: Duration(seconds: 3)));
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                    content: Text(tr('稍后可在「设置 → 检查更新」中查看',
+                                        'Check for updates later in Settings')),
+                                    duration: Duration(seconds: 3)));
                               },
                               icon: const Icon(Icons.close, size: 19),
                               color: colors.onPrimaryContainer)
