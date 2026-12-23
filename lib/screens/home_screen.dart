@@ -479,8 +479,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ButtonStyle railStyle(bool active) => IconButton.styleFrom(
             backgroundColor: active ? cs.primary : Colors.transparent,
             foregroundColor: active ? cs.onPrimary : cs.onSurfaceVariant,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            fixedSize: const Size(36, 64),
+            minimumSize: Size.zero,
+            padding: EdgeInsets.zero,
+            shape: const StadiumBorder(),
           );
       return Material(
           color: cs.surfaceContainerHigh,
@@ -495,7 +497,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       style: railStyle(i == tab),
                       onPressed: () => _navigate(i),
                       icon: Icon(icons[i], size: 22)),
-                  const SizedBox(height: 14)
+                  const SizedBox(height: 4)
                 ]
               ])));
     }
