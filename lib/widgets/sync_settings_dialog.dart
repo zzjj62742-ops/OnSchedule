@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'support_link.dart';
 import 'package:onschedule/language.dart';
 import '../services/backup.dart';
+import '../services/sync_history.dart';
 import '../services/attachment_service.dart';
 import 'dart:io';
 
@@ -192,6 +193,34 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   String? _alarmMessage;
 
   bool _statusIsError = false;
+  bool _resolving = false;
+  Future<void> _resolve(
+      SyncHistory history, ConflictVersion version, bool restore) async {
+    if (_resolving) return;
+    setState(() => _resolving = true);
+    var copied = false;
+    try {
+      final missing =
+          restore ? await widget.controller.restoreVersion(version) : 0;
+      copied = restore;
+      await history.resolve(version);
+      if (!mounted) return;
+      _statusIsError = false;
+      _statusText = !restore
+          ? tr('已保留当前任务', 'Kept current task')
+          : missing > 0
+              ? tr('任务已恢复，部分附件原件缺失', 'Restored task. Some files unavailable.')
+              : tr('已恢复为新任务，原任务保持不变', 'Restored a separate copy');
+    } catch (_) {
+      if (!mounted) return;
+      _statusIsError = true;
+      _statusText = copied
+          ? tr('已生成副本，但未能保存处理状态', 'Copy created, but decision was not saved')
+          : tr('处理失败，请重试', 'Could not process conflict. Try again.');
+    } finally {
+      if (mounted) setState(() => _resolving = false);
+    }
+  }
 
   @override
   void initState() {
@@ -586,7 +615,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               builder: (context, _) {
                 final ctrl = widget.controller;
                 final history = ctrl.history;
-                final versions = history?.versions ?? [];
+                final versions = history?.pending ?? <ConflictVersion>[];
                 return Column(children: [
                   if (versions.isNotEmpty)
                     ExpansionTile(
@@ -594,29 +623,31 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                         title: Text(tr('冲突版本 · ${versions.length}',
                             'Conflicts · ${versions.length}')),
                         children: [
-                          for (final t in versions)
-                            ListTile(
-                                title: Text(t.title),
-                                subtitle: Text(
-                                    '${DateFormat("MM-dd HH:mm").format(t.updatedAt.toLocal())}  ${t.notes}',
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis),
-                                trailing: TextButton(
-                                    onPressed: () async {
-                                      final missing =
-                                          await ctrl.restoreVersion(t);
-                                      if (mounted) {
-                                        setState(() {
-                                          _statusText = missing > 0
-                                              ? tr('任务已恢复，部分附件原件缺失',
-                                                  'Restored task. Some files unavailable.')
-                                              : tr('已恢复为新任务，原任务保持不变',
-                                                  'Restored a separate copy');
-                                          _statusIsError = false;
-                                        });
-                                      }
-                                    },
-                                    child: Text(tr('恢复副本', 'Restore copy'))))
+                          for (final v in versions)
+                            Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(v.task.title),
+                                      subtitle: Text(
+                                          "${DateFormat('MM-dd HH:mm').format(v.task.updatedAt.toLocal())}  ${v.task.notes}",
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis)),
+                                  Wrap(children: [
+                                    TextButton(
+                                        onPressed: _resolving
+                                            ? null
+                                            : () =>
+                                                _resolve(history!, v, false),
+                                        child: Text(tr('不恢复', 'Skip'))),
+                                    TextButton(
+                                        onPressed: _resolving
+                                            ? null
+                                            : () => _resolve(history!, v, true),
+                                        child: Text(tr('恢复副本', 'Restore copy')))
+                                  ])
+                                ])
                         ])
                 ]);
               }),

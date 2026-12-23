@@ -118,8 +118,9 @@ class AppController extends ChangeNotifier {
   bool get waitingForNetwork =>
       _syncStatusMessage?.startsWith(tr('等待联网', 'Waiting for network')) ??
       false;
-  Future<int> restoreVersion(TaskItem task) async {
-    final data = history?.details(task) ?? {};
+  Future<int> restoreVersion(ConflictVersion version) async {
+    final task = version.task;
+    final data = version.data;
     final now = DateTime.now().toUtc();
     final id = _uuid.v4();
     final copy = task.copyWith(

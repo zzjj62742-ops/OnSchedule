@@ -69,13 +69,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _quickAddCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
-  bool _sidebarCollapsed = false;
-  bool _secondarySidebar = false;
+  bool? _sidebarVisible;
   bool get _taskView =>
       widget.controller.activeSmartFilter != SmartFilter.focus &&
       widget.controller.activeSmartFilter != SmartFilter.calendar;
-  bool get _showDesktopSidebar =>
-      _taskView ? !_sidebarCollapsed : _secondarySidebar;
+  bool get _showDesktopSidebar => _sidebarVisible ?? _taskView;
   bool _isMultiSelectMode = false;
   final Set<String> _batchSelectedIds = {};
 
@@ -427,6 +425,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         [_lastFilter, SmartFilter.calendar, SmartFilter.focus][index]);
   }
 
+  Widget _sidebarHandle() {
+    final cs = Theme.of(context).colorScheme;
+    final open = _showDesktopSidebar;
+    const handleSize = Size(32, 64);
+    return SizedBox(
+        width: handleSize.width,
+        child: Stack(alignment: Alignment.center, children: [
+          const VerticalDivider(width: 1),
+          IconButton(
+            tooltip: open
+                ? tr('收起侧栏', 'Collapse sidebar')
+                : tr('展开侧边栏', 'Open sidebar'),
+            style: IconButton.styleFrom(
+              minimumSize: handleSize,
+              padding: EdgeInsets.zero,
+              shape: const StadiumBorder(),
+              side: BorderSide(color: cs.outlineVariant),
+              backgroundColor: cs.surface,
+              foregroundColor: open ? cs.primary : cs.onSurfaceVariant,
+            ),
+            icon: Icon(
+                open ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                size: 26),
+            onPressed: () => setState(() => _sidebarVisible = !open),
+          )
+        ]));
+  }
+
   Widget _navigation(bool wide) {
     final f = widget.controller.activeSmartFilter;
     final tab = _settings
@@ -462,22 +488,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               width: 56,
               child: Column(children: [
                 const SizedBox(height: 12),
-                IconButton(
-                  style: railStyle(_showDesktopSidebar),
-                  tooltip: _showDesktopSidebar
-                      ? tr('收起侧栏', 'Collapse sidebar')
-                      : tr('展开侧边栏', 'Open sidebar'),
-                  icon: Icon(_showDesktopSidebar ? Icons.menu_open : Icons.menu,
-                      size: 22),
-                  onPressed: () => setState(() {
-                    if (_taskView) {
-                      _sidebarCollapsed = !_sidebarCollapsed;
-                    } else {
-                      _secondarySidebar = !_secondarySidebar;
-                    }
-                  }),
-                ),
-                const SizedBox(height: 14),
                 for (var i = 0; i < (_showDesktopSidebar ? 3 : 4); i++) ...[
                   if (i == 3) const Spacer(),
                   IconButton(
@@ -1037,10 +1047,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ? Row(
                   children: [
                     _navigation(true),
-                    if (_showDesktopSidebar) ...[
-                      _buildSidebar(),
-                      const VerticalDivider(width: 1),
-                    ],
+                    if (_showDesktopSidebar) _buildSidebar(),
+                    _sidebarHandle(),
                     if (focus)
                       Expanded(child: page)
                     else if (ctrl.activeSmartFilter == SmartFilter.calendar &&

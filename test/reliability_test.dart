@@ -42,6 +42,16 @@ void main() {
         isEmpty);
     expect(await h.preserve([local], [remote.copyWith(updatedAt: now)]), 1);
     expect(h.versions.first.notes, '手机');
+    await h.resolve(h.pending.first);
+    await prefs.reload();
+    final reopened = SyncHistory(prefs, const WebDavConfig());
+    expect(reopened.versions.single.title, '电脑');
+    await reopened.resolve(reopened.pending.single);
+    expect(await reopened.preserve([local], [remote]), 0);
+    expect(reopened.pending, isEmpty);
+    expect(
+        await reopened.preserve([local.copyWith(title: '新修改')], [remote]), 1);
+    expect(reopened.versions.single.title, '新修改');
   });
 
   test('repeat rules skip weekends and clamp leap days', () {

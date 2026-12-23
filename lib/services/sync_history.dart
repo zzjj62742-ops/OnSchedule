@@ -7,6 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/task_item.dart';
 import 'settings_service.dart';
 
+class ConflictVersion {
+  ConflictVersion(this._raw) : data = jsonDecode(_raw);
+  final String _raw;
+  final Map<String, dynamic> data;
+  late final TaskItem task = TaskItem.fromJson(data);
+}
+
 class SyncHistory {
   SyncHistory(this.prefs, WebDavConfig config)
       : scope = sha256
@@ -21,9 +28,26 @@ class SyncHistory {
   String get _events => 'events_$scope';
 
   List<String> get events => prefs.getStringList(_events) ?? [];
-  List<TaskItem> get versions => (prefs.getStringList(_versions) ?? [])
-      .map((v) => TaskItem.fromJson(jsonDecode(v)))
-      .toList();
+  String get _handled => 'handled_$scope';
+  String _key(String raw) => sha256.convert(utf8.encode(raw)).toString();
+  List<ConflictVersion> get pending {
+    final done = (prefs.getStringList(_handled) ?? []).toSet();
+    return [
+      for (final raw in prefs.getStringList(_versions) ?? <String>[])
+        if (!done.contains(_key(raw))) ConflictVersion(raw)
+    ];
+  }
+
+  List<TaskItem> get versions => pending.map((v) => v.task).toList();
+
+  Future<void> resolve(ConflictVersion version) async {
+    final previous = prefs.getStringList(_handled) ?? <String>[];
+    final keys = {_key(version._raw), ...previous};
+    if (!await prefs.setStringList(_handled, keys.take(100).toList())) {
+      await prefs.reload();
+      throw StateError('Failed to save conflict decision');
+    }
+  }
 
   Future<void> log(String message) async {
     final stamp = DateTime.now().toString().substring(0, 19);
@@ -63,18 +87,6 @@ class SyncHistory {
   }
 
   // Persist the other version before replacing any task. The merge prefers local ties.
-  Map<String, dynamic> details(TaskItem task) {
-    for (final raw in prefs.getStringList(_versions) ?? <String>[]) {
-      final row = jsonDecode(raw) as Map<String, dynamic>;
-      if (row['id'] == task.id &&
-          row['updatedAt'] == task.updatedAt.millisecondsSinceEpoch &&
-          _hash(TaskItem.fromJson(row)) == _hash(task)) {
-        return row;
-      }
-    }
-    return {};
-  }
-
   Future<int> preserve(
     List<TaskItem> local,
     List<TaskItem> remote, {
@@ -104,7 +116,8 @@ class SyncHistory {
             if (file.taskId == losing.id && !file.isDeleted) file.toJson()
         ],
       });
-      if (!saved.contains(encoded)) {
+      if (!saved.contains(encoded) &&
+          !(prefs.getStringList(_handled) ?? []).contains(_key(encoded))) {
         saved.insert(0, encoded);
         count++;
       }

@@ -267,17 +267,21 @@ void main() {
         .style
         ?.backgroundColor
         ?.resolve({});
-    expect(railColor('收起侧栏'), railColor('任务'));
+    expect(railColor('收起侧栏'), isNot(railColor('任务')));
     expect(railColor('任务'), isNot(Colors.transparent));
     final toggle = tester.getCenter(find.byTooltip('收起侧栏'));
     final tasks = tester.getCenter(find.byTooltip('任务'));
-    expect(toggle.dx, tasks.dx);
-    expect(toggle.dy, lessThan(tasks.dy));
+    expect(toggle.dx, greaterThan(tasks.dx));
     await tester.tap(find.byTooltip('收起侧栏'));
     await tester.pumpAndSettle();
     expect(find.text('默认清单'), findsNothing);
-    expect(railColor('展开侧边栏'), Colors.transparent);
-    expect(tester.getCenter(find.byTooltip('展开侧边栏')), toggle);
+    for (final tab in ['任务', '视图', '任务', '番茄钟', '任务']) {
+      await tester.tap(find.byTooltip(tab));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('展开侧边栏'), findsOneWidget);
+      expect(find.text('默认清单'), findsNothing);
+    }
+    expect(tester.getCenter(find.byTooltip('展开侧边栏')).dx, lessThan(toggle.dx));
     await tester.tap(find.byTooltip('展开侧边栏'));
     await tester.pumpAndSettle();
     updates.ready = null;
