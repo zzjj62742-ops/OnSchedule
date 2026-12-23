@@ -18,7 +18,8 @@ import 'database_service.dart';
 import 'settings_service.dart';
 import 'webdav_client.dart';
 
-typedef SyncConfirmation = Future<bool> Function(String warning, String action);
+typedef SyncConfirmation = Future<bool> Function(String warning, String action,
+    {void Function()? remember});
 
 class SyncResult {
   final int? statusCode;
@@ -463,11 +464,18 @@ class SyncService {
             (tag == null || !RegExp(r'^"[^"\x00-\x20\x7f]*"$').hasMatch(tag));
         if (fallback) {
           final warning = tr(
-              '服务器缺少强 ETag，已暂停写入。兼容写入会再次检查云端内容，但仍可能覆盖并发修改。请先暂停其他设备同步。',
-              'Strong ETag unavailable. A recheck cannot prevent concurrent overwrites. Pause sync on other devices first.');
-          if (confirm == null ||
-              !await confirm(warning, tr('仅本次兼容写入', 'Allow once'))) {
-            throw WebDavException(warning);
+              '网盘未提供可靠的版本标识。兼容写入会先复查云端内容，但多台设备同时同步仍可能覆盖修改。请错开同步时间。记住选择后，本机对此账号和目录的自动同步也会使用兼容写入。',
+              'Strong ETag unavailable. A recheck cannot prevent concurrent overwrites. Avoid simultaneous sync. Remembering applies to background sync for this account and folder on this device.');
+          if (!history.allowCompatibility) {
+            var saveChoice = false;
+            if (confirm == null ||
+                !await confirm(warning, tr('仅本次兼容写入', 'Allow once'),
+                    remember: () {
+                  saveChoice = true;
+                })) {
+              throw WebDavException(warning);
+            }
+            if (saveChoice) await history.setCompatibility(true);
           }
           final fresh = await client.downloadBytesConditional(dataFile);
           if (fresh.bytes == null ||

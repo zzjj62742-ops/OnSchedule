@@ -171,7 +171,10 @@ Future<void> listMenu(BuildContext context, AppController ctrl, TaskList list,
             if (i == 1)
               SizedBox.square(
                   dimension: IconTheme.of(context).size ?? 24,
-                  child: _colorDot(context, 0, rainbow: true))
+                  child: Center(
+                      child: SizedBox.square(
+                          dimension: 18,
+                          child: _colorDot(context, 0, rainbow: true))))
             else
               Icon(i == 0 ? Icons.edit_outlined : Icons.delete_outline,
                   color: i == 2 ? Colors.red : const Color(0xFF4772FA)),

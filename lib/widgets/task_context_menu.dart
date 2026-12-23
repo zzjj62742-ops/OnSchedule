@@ -11,7 +11,7 @@ Future<bool> confirmRemoval(BuildContext context, String description,
           builder: (ctx) => AlertDialog(
                   title: Text(permanent
                       ? tr('确认永久删除？', 'Delete permanently?')
-                      : tr('移入垃圾桶？', 'Move to Trash?')),
+                      : tr('移入回收站？', 'Move to Trash?')),
                   content: Text(description),
                   actions: [
                     TextButton(
@@ -23,7 +23,7 @@ Future<bool> confirmRemoval(BuildContext context, String description,
                         onPressed: () => Navigator.pop(ctx, true),
                         child: Text(permanent
                             ? tr('彻底删除', 'Delete forever')
-                            : tr('移入垃圾桶', 'Move to Trash')))
+                            : tr('移入回收站', 'Move to Trash')))
                   ])) ??
       false;
 }
@@ -51,7 +51,7 @@ Future<void> showTaskContextMenu(
             children: [
               Icon(Icons.restore_from_trash, size: 18, color: Colors.green),
               SizedBox(width: 10),
-              Text(tr('从垃圾桶恢复', 'Restore')),
+              Text(tr('从回收站恢复', 'Restore')),
             ],
           ),
         ),
@@ -181,7 +181,7 @@ Future<void> showTaskContextMenu(
           children: [
             Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
             SizedBox(width: 10),
-            Text(tr('移入垃圾桶', 'Move to Trash'),
+            Text(tr('移入回收站', 'Move to Trash'),
                 style: TextStyle(color: Colors.redAccent)),
           ],
         ),
@@ -229,7 +229,7 @@ Future<void> showTaskContextMenu(
     await ctrl.deleteTask(task);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(tr('已移入垃圾桶', 'Moved to Trash')),
+          content: Text(tr('已移入回收站', 'Moved to Trash')),
           action: SnackBarAction(
               label: tr('撤销', 'Undo'),
               onPressed: () => ctrl.restoreTasksBatch([task]))));

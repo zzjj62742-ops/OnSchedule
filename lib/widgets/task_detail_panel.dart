@@ -337,7 +337,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
       if (mounted && widget.isFullScreen) Navigator.of(context).pop();
       if (messenger.mounted) {
         messenger.showSnackBar(SnackBar(
-            content: Text(tr('已移入垃圾桶', 'Moved to Trash')),
+            content: Text(tr('已移入回收站', 'Moved to Trash')),
             action: SnackBarAction(
                 label: tr('撤销', 'Undo'),
                 onPressed: () => ctrl.restoreTasksBatch([task]))));
@@ -349,12 +349,12 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
       builder: (_) => AlertDialog(
         title: Text(isTrashed
             ? tr('彻底删除任务', 'Delete forever')
-            : tr('移入垃圾桶', 'Move to Trash')),
+            : tr('移入回收站', 'Move to Trash')),
         content: Text(
           isTrashed
               ? tr('确定要彻底删除「${widget.task.title}」及其所有附件吗？彻底删除后无法恢复。',
                   'Permanently delete “${widget.task.title}” and its files? This cannot be undone.')
-              : tr('确定将「${widget.task.title}」移入垃圾桶吗？可在垃圾桶中恢复或彻底删除。',
+              : tr('确定将「${widget.task.title}」移入回收站吗？可在回收站中恢复或彻底删除。',
                   'Move “${widget.task.title}” to Trash? You can restore it later.'),
         ),
         actions: [
@@ -367,7 +367,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(isTrashed
                 ? tr('彻底删除', 'Delete forever')
-                : tr('移入垃圾桶', 'Move to Trash')),
+                : tr('移入回收站', 'Move to Trash')),
           ),
         ],
       ),
@@ -499,7 +499,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
               ),
             if (task.isTrashed)
               IconButton(
-                tooltip: tr('从垃圾桶恢复', 'Restore'),
+                tooltip: tr('从回收站恢复', 'Restore'),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.restore_from_trash, color: Colors.green),
                 onPressed: () async {
@@ -512,7 +512,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
             IconButton(
               tooltip: task.isTrashed
                   ? tr('彻底删除', 'Delete forever')
-                  : tr('移入垃圾桶', 'Move to Trash'),
+                  : tr('移入回收站', 'Move to Trash'),
               visualDensity: VisualDensity.compact,
               icon: _TrashCanIcon(
                 size: 20,

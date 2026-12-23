@@ -398,6 +398,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.page;
+    final syncHistory = widget.controller.history;
     final mobile = widget.fullScreen;
     final actions = <Widget>[
       if (p == PrefPage.account || p == PrefPage.data)
@@ -508,6 +509,23 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             value: _autoSync,
             onChanged: _saving ? null : (v) => setState(() => _autoSync = v),
           ),
+          if (syncHistory != null && syncHistory.allowCompatibility)
+            ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('已允许兼容写入', 'Compatibility writes allowed')),
+                trailing: TextButton(
+                    onPressed: () async {
+                      try {
+                        await syncHistory.setCompatibility(false);
+                        if (mounted) setState(() {});
+                      } catch (_) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(tr(
+                                '撤销失败，请重试', 'Could not revoke. Try again.'))));
+                      }
+                    },
+                    child: Text(tr('撤销授权', 'Revoke')))),
           if (mobile) Center(child: Wrap(children: actions)),
           const Divider(height: 32),
           Text(tr('备份与恢复', 'Backup & restore'),

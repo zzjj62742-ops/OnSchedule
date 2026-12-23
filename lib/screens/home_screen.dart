@@ -325,7 +325,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             inTrash
                 ? tr('已彻底删除 ${targets.length} 条任务',
                     'Permanently deleted ${targets.length} tasks')
-                : tr('已将 ${targets.length} 条任务移入垃圾桶',
+                : tr('已将 ${targets.length} 条任务移入回收站',
                     'Moved ${targets.length} tasks to Trash'),
           ),
           duration: const Duration(seconds: 2),
@@ -349,7 +349,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(tr('已从垃圾桶恢复 ${targets.length} 条任务',
+          content: Text(tr('已从回收站恢复 ${targets.length} 条任务',
               'Restored ${targets.length} tasks')),
           duration: const Duration(seconds: 2),
         ),
@@ -365,8 +365,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await openSyncSettings(context, widget.controller, page: PrefPage.data);
       return;
     }
-    final res =
-        await widget.controller.syncNow(confirm: (warning, action) async {
+    final res = await widget.controller.syncNow(
+        confirm: (warning, action, {remember}) async {
       if (!mounted) return false;
       return await showDialog<bool>(
               context: context,
@@ -377,9 +377,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
                           child: Text(tr('取消', 'Cancel'))),
-                      FilledButton(
+                      TextButton(
                           onPressed: () => Navigator.pop(ctx, true),
                           child: Text(action)),
+                      if (remember != null)
+                        FilledButton(
+                            onPressed: () {
+                              remember();
+                              Navigator.pop(ctx, true);
+                            },
+                            child: Text(tr('允许并记住', 'Allow and remember'))),
                     ],
                   )) ??
           false;
@@ -874,7 +881,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   if (inTrash) ...[
                     Expanded(
                       child: Text(
-                        tr('垃圾桶中的任务在这里删除后才会彻底清除',
+                        tr('回收站中的任务在这里删除后才会彻底清除',
                             'Deleting tasks here is permanent'),
                         style: TextStyle(
                           fontSize: 12,
@@ -890,7 +897,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ctrl.allTasks.where((t) => t.isTrashed).toList();
                           if (!await confirmRemoval(
                               context,
-                              tr('垃圾桶中的 ${trash.length} 条任务和附件将无法恢复。',
+                              tr('回收站中的 ${trash.length} 条任务和附件将无法恢复。',
                                   'Permanently remove ${trash.length} tasks and their files?'))) {
                             return;
                           }
@@ -899,7 +906,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           if (mounted && n > 0) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                  content: Text(tr('已彻底清空垃圾桶（$n 条任务）',
+                                  content: Text(tr('已彻底清空回收站（$n 条任务）',
                                       'Emptied Trash ($n tasks)'))),
                             );
                           }
@@ -910,7 +917,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           color: Colors.redAccent,
                         ),
                         label: Text(
-                          tr('清空垃圾桶', 'Empty Trash'),
+                          tr('清空回收站', 'Empty Trash'),
                           style: TextStyle(color: Colors.redAccent),
                         ),
                       ),

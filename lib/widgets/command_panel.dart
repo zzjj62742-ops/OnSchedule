@@ -31,7 +31,7 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
               tr('日历', 'Calendar'),
               tr('专注', 'Focus'),
               tr('已完成', 'Completed'),
-              tr('垃圾桶', 'Trash')
+              tr('回收站', 'Trash')
             ];
             for (final v in SmartFilter.values) {
               add(views[v.index], Icons.space_dashboard_outlined,

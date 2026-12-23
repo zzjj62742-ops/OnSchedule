@@ -22,6 +22,16 @@ class SyncHistory {
             .toString();
   final SharedPreferences prefs;
   final String scope;
+  String get _compatKey => 'compatWrite_$scope';
+  bool get allowCompatibility => prefs.getBool(_compatKey) ?? false;
+  Future<void> setCompatibility(bool enabled) async {
+    if (!await prefs.setBool(_compatKey, enabled)) {
+      await prefs.reload();
+      throw StateError(
+          tr('无法保存兼容写入设置', 'Could not save compatibility preference'));
+    }
+  }
+
   String get _base => 'base_$scope';
   bool get hasCheckpoint => prefs.containsKey(_base);
   String get _versions => 'versions_$scope';

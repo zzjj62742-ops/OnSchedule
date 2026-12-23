@@ -14,6 +14,7 @@ import 'package:onschedule/services/desktop_service.dart';
 import 'package:onschedule/services/settings_service.dart';
 import 'package:onschedule/services/storage_paths.dart';
 import 'package:onschedule/services/sync_service.dart';
+import 'package:onschedule/services/sync_history.dart';
 import 'package:onschedule/services/webdav_client.dart';
 
 void main() {
@@ -220,8 +221,8 @@ void main() {
           headers: {'etag': '"ok"'}));
       expect((await sync.syncNow(config)).success, isFalse);
       expect(await db.getAllTasks(), hasLength(1));
-      final result =
-          await sync.syncNow(config, confirm: (_, action) async => true);
+      final result = await sync.syncNow(config,
+          confirm: (_, action, {remember}) async => true);
       expect(result.success, isTrue, reason: result.message);
       expect(await db.getAllTasks(includeDeleted: true), isEmpty);
     });
@@ -241,8 +242,8 @@ void main() {
               200,
               headers: {'etag': 'W/"a"'});
         });
-        final result =
-            await sync.syncNow(config, confirm: (_, action) async => true);
+        final result = await sync.syncNow(config,
+            confirm: (_, action, {remember}) async => true);
         expect(result.success, !changed, reason: result.message);
         expect(puts, changed ? 0 : 1);
       });
@@ -270,6 +271,32 @@ void main() {
       await expectLater(
           db.changeDates([restored.first, rows.last], next), throwsStateError);
       expect((await db.getAllTasks()).every((t) => t.dueDate == now), isTrue);
+    });
+    test('compatibility consent is scoped, rechecks remote and can be revoked',
+        () async {
+      final prefs = await SharedPreferences.getInstance();
+      var puts = 0, reads = 0;
+      final sync = service((r) async {
+        if (r.method == 'PUT') puts++;
+        return http.Response(
+            ++reads == 2 ? '{"tasks":[],"changed":true}' : '{"tasks":[]}', 200);
+      });
+      await sync.syncNow(config, confirm: (_, action, {remember}) async {
+        remember!();
+        return true;
+      });
+      expect(puts, 0);
+      await prefs.reload();
+      final h = SyncHistory(prefs, config);
+      expect(h.allowCompatibility, isTrue);
+      expect(
+          SyncHistory(prefs, const WebDavConfig(username: 'other'))
+              .allowCompatibility,
+          isFalse);
+      expect((await sync.syncNow(config)).success, isTrue);
+      expect(puts, 1);
+      await h.setCompatibility(false);
+      expect(SyncHistory(prefs, config).allowCompatibility, isFalse);
     });
     test('missing ETag does not allow blind overwrite', () async {
       var puts = 0;
