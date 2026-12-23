@@ -36,7 +36,7 @@ String prefLabel(PrefPage p) => [
       tr('日期与时间', 'Date & time'),
       tr('声音、提醒与通知', 'Sound & alerts'),
       tr('更多设置', 'More settings'),
-      tr('数据管理', 'Data management'),
+      tr('同步与数据管理', 'Sync & data management'),
       tr('检查更新', 'Updates'),
       tr('关于', 'About')
     ][p.index];
@@ -238,7 +238,9 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
 
   Future<void> _save() async {
     final cfg = _buildConfig();
-    if (_changed && !WebDavConfig.safeEndpoint(cfg.serverUrl)) {
+    if (widget.page == PrefPage.data &&
+        _changed &&
+        !WebDavConfig.safeEndpoint(cfg.serverUrl)) {
       setState(() {
         _statusIsError = true;
         _statusText =
@@ -252,8 +254,11 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       _statusText = null;
     });
     try {
-      if (_changed) await widget.controller.saveWebDavConfig(cfg);
-      await widget.controller.profile(name.trim(), image);
+      if (widget.page == PrefPage.account) {
+        await widget.controller.profile(name.trim(), image);
+      } else if (widget.page == PrefPage.data && _changed) {
+        await widget.controller.saveWebDavConfig(cfg);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {
@@ -366,9 +371,11 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     final p = widget.page;
     final mobile = widget.fullScreen;
     final actions = <Widget>[
-      if (p == PrefPage.account)
+      if (p == PrefPage.account || p == PrefPage.data)
         FilledButton(
-            onPressed: _saving || name.trim().isEmpty ? null : _save,
+            onPressed: _saving || (p == PrefPage.account && name.trim().isEmpty)
+                ? null
+                : _save,
             child: Text(tr('保存设置', 'Save settings')))
     ];
     final feedback = <Widget>[
@@ -402,11 +409,13 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               onChanged: (v) => setState(() => name = v),
               decoration: InputDecoration(labelText: tr('昵称', 'Nickname'))),
           const SizedBox(height: 16),
-          if (mobile)
-            Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(tr('云同步', 'Sync'),
-                    style: Theme.of(context).textTheme.titleMedium)),
+          if (mobile) Center(child: Wrap(children: actions))
+        ],
+        if (p == PrefPage.data) ...[
+          Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(tr('云同步', 'Sync'),
+                  style: Theme.of(context).textTheme.titleMedium)),
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -470,7 +479,10 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             value: _autoSync,
             onChanged: _saving ? null : (v) => setState(() => _autoSync = v),
           ),
-          if (mobile) Center(child: Wrap(children: actions))
+          if (mobile) Center(child: Wrap(children: actions)),
+          const Divider(height: 32),
+          Text(tr('备份与恢复', 'Backup & restore'),
+              style: Theme.of(context).textTheme.titleMedium),
         ],
         if (p == PrefPage.language)
           DropdownButtonFormField<String>(
@@ -702,7 +714,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               OutlinedButton.icon(
                 onPressed: _saving ? null : _importBackup,
                 icon: const Icon(Icons.upload_outlined, size: 18),
-                label: Text(tr('从备份恢复', 'Restore backup')),
+                label: Text(tr('导入备份并恢复', 'Import and restore')),
               ),
             ],
           ),

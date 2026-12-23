@@ -91,7 +91,31 @@ void main() {
         await tester.tap(find.text('关闭'));
       }
       await tester.pumpAndSettle();
-      expect(find.text('数据管理'), findsOneWidget);
+      final data = find.text('同步与数据管理');
+      await tester.ensureVisible(data);
+      await tester.pumpAndSettle();
+      await tester.tap(data);
+      await tester.pumpAndSettle();
+      expect(find.text('WebDAV 服务器地址'), findsOneWidget);
+      expect(find.text('昵称'), findsNothing);
+      expect(find.text('保存设置'), findsOneWidget);
+      expect(find.text('导出本地备份'), findsOneWidget);
+      expect(find.text('导入备份并恢复'), findsOneWidget);
+      if (mobile) {
+        await tester.pageBack();
+      } else {
+        await tester.tap(find.text('关闭'));
+      }
+      await tester.pumpAndSettle();
+      final profile = find.byType(ProfileIcon);
+      await tester.scrollUntilVisible(profile, -200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(profile);
+      await tester.pumpAndSettle();
+      expect(find.text('昵称'), findsOneWidget);
+      expect(find.text('保存设置'), findsOneWidget);
+      expect(find.text('WebDAV 服务器地址'), findsNothing);
     });
   }
 }

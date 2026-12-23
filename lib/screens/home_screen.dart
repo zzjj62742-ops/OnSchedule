@@ -364,8 +364,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _triggerSync() async {
     if (!widget.controller.webDavConfig.isConfigured) {
-      await openSyncSettings(context, widget.controller,
-          page: PrefPage.account);
+      await openSyncSettings(context, widget.controller, page: PrefPage.data);
       return;
     }
     final res =
