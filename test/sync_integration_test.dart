@@ -231,6 +231,7 @@ void main() {
         var reads = 0;
         var puts = 0;
         final sync = service((r) async {
+          if (r.method == 'LOCK') return http.Response('', 405);
           if (r.method == 'PUT') {
             puts++;
             expect(r.headers['If-Match'], isNull);
@@ -277,6 +278,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       var puts = 0, reads = 0;
       final sync = service((r) async {
+        if (r.method == 'LOCK') return http.Response('', 405);
         if (r.method == 'PUT') puts++;
         return http.Response(
             ++reads == 2 ? '{"tasks":[],"changed":true}' : '{"tasks":[]}', 200);
@@ -298,9 +300,48 @@ void main() {
       await h.setCompatibility(false);
       expect(SyncHistory(prefs, config).allowCompatibility, isFalse);
     });
+    for (final mode in ['ok', 'changed', 'busy', 'invalid', 'failed']) {
+      test('exclusive WebDAV lock: $mode', () async {
+        var locks = 0, unlocks = 0, puts = 0, reads = 0;
+        final sync = service((r) async {
+          switch (r.method) {
+            case 'LOCK':
+              locks++;
+              if (mode == 'busy' && locks == 1) return http.Response('', 423);
+              if (mode == 'invalid') return http.Response('', 200);
+              return http.Response('', 200,
+                  headers: {'lock-token': '<opaquelocktoken:abc>'});
+            case 'UNLOCK':
+              expect(r.headers['Lock-Token'], '<opaquelocktoken:abc>');
+              unlocks++;
+              return http.Response('', 204);
+            case 'PUT':
+              puts++;
+              expect(r.headers['If'], '(<opaquelocktoken:abc>)');
+              return http.Response('', mode == 'failed' ? 500 : 204);
+            case 'GET':
+              reads++;
+              return http.Response(
+                  mode == 'changed' && reads > 1
+                      ? '{"tasks":[],"changed":true}'
+                      : '{"tasks":[]}',
+                  200);
+            default:
+              return http.Response('', 201);
+          }
+        });
+        final result = await sync.syncNow(config);
+        expect(result.success, mode != 'failed' && mode != 'invalid',
+            reason: result.message);
+        expect(locks, mode == 'busy' || mode == 'changed' ? 2 : 1);
+        expect(puts, mode == 'invalid' ? 0 : 1);
+        expect(unlocks, mode == 'changed' ? 2 : puts);
+      });
+    }
     test('missing ETag does not allow blind overwrite', () async {
       var puts = 0;
       final sync = service((r) async {
+        if (r.method == 'LOCK') return http.Response('', 405);
         if (r.method == 'PUT') puts++;
         return http.Response('{"tasks":[]}', 200);
       });

@@ -24,18 +24,23 @@ Future<bool> confirmDownload(BuildContext context, UpdateAsset asset) async {
               ],
               const SizedBox(height: 12),
               Text(
-                  tr('下载后需确认安装。选择暂不更新后，此版本不会在后台下载。',
-                      'Installation requires confirmation. Later skips background downloads for this version.'),
+                  Platform.isWindows
+                      ? tr('请先保存编辑并结束专注计时。安装包校验通过后，应用将自动更新并重启。',
+                          'Save edits and finish focus sessions first. The app will update and restart after verification.')
+                      : tr('校验通过后将打开系统安装界面，请按提示确认安装。',
+                          'After verification, confirm installation in Android.'),
                   style: Theme.of(ctx).textTheme.bodySmall),
             ],
           )),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: Text(tr('暂不更新', 'Later'))),
+                child: Text(tr('暂缓更新', 'Later'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(tr('立即下载', 'Download now'))),
+                child: Text(Platform.isWindows
+                    ? tr('更新并重启', 'Update and restart')
+                    : tr('安装更新', 'Install update'))),
           ],
         ),
       ) ??
@@ -44,46 +49,47 @@ Future<bool> confirmDownload(BuildContext context, UpdateAsset asset) async {
 
 Future<void> confirmUpdate(BuildContext context, AppController ctrl) async {
   final updates = UpdateService.instance;
-  final asset = updates.ready;
-  if (asset == null || updates.busy) return;
-  final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-              title: Text(
-                  tr('更新到 ${asset.version}', 'Update to ${asset.version}')),
-              content: SingleChildScrollView(
-                  child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    if (asset.notes.isNotEmpty) ...[
-                      Text(tr('本次更新', 'What’s new'),
-                          style: Theme.of(ctx).textTheme.titleSmall),
-                      const SizedBox(height: 8),
-                      Text(asset.notes, style: const TextStyle(height: 1.5)),
-                      const Divider(height: 28),
-                    ],
-                    Text(
-                        Platform.isWindows
-                            ? tr('如期清单将关闭并重新打开。请先保存未提交的编辑并结束专注计时。',
-                                'OnSchedule will restart. Save edits and finish focus sessions first.')
-                            : tr('将打开系统安装界面，请确认安装。若系统提示需要允许此来源，请按系统提示操作后重试。',
-                                'Confirm installation in Android. Allow installs from this source if prompted.'),
-                        style: Theme.of(ctx).textTheme.bodySmall),
-                  ])),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: Text(tr('稍后', 'Later'))),
-                FilledButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: Text(Platform.isWindows
-                        ? tr('重启更新', 'Restart & update')
-                        : tr('安装更新', 'Install update'))),
-              ]));
+  if (updates.busy) return;
+  UpdateAsset? accepted;
+  final ready = updates.ready;
+  if (ready == null) {
+    final nav = Navigator.of(context, rootNavigator: true);
+    DialogRoute<void>? progress;
+    try {
+      await updates.check((asset) async {
+        if (!await confirmDownload(context, asset)) return false;
+        if (!context.mounted) return false;
+        accepted = asset;
+        progress = DialogRoute<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => PopScope(
+                canPop: false,
+                child: ListenableBuilder(
+                    listenable: updates,
+                    builder: (_, child) => AlertDialog(
+                            content: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                              Text(updates.message),
+                              const SizedBox(height: 16),
+                              const LinearProgressIndicator()
+                            ])))));
+        nav.push(progress!);
+        return true;
+      });
+    } finally {
+      final route = progress;
+      if (route != null && route.isActive && nav.mounted) {
+        nav.removeRoute(route);
+      }
+    }
+  } else if (await confirmDownload(context, ready)) {
+    accepted = ready;
+  }
   if (!context.mounted ||
-      ok != true ||
-      updates.ready != asset ||
+      accepted == null ||
+      !identical(accepted, updates.ready) ||
       updates.busy) {
     return;
   }
@@ -200,14 +206,11 @@ class UpdatePanel extends StatelessWidget {
                       TextButton(
                           onPressed: updates.busy || updates.current.isEmpty
                               ? null
-                              : updates.ready == null
-                                  ? () => updates.check((asset) =>
-                                      confirmDownload(context, asset))
-                                  : () => confirmUpdate(context, controller),
+                              : () => confirmUpdate(context, controller),
                           child: Text(updates.ready == null
                               ? tr('检查更新', 'Check for updates')
                               : Platform.isWindows
-                                  ? tr('重启更新', 'Restart & update')
+                                  ? tr('查看更新', 'View update')
                                   : tr('安装更新', 'Install update')))
                     ])
             ]));

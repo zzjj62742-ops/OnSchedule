@@ -112,7 +112,11 @@ class SyncService {
     }
     // Retry once on HTTP 412 (optimistic lock conflict when two devices sync simultaneously)
     final first = await _syncOnce(config, confirm);
-    if (!first.success && first.statusCode == 412) {
+    if (!first.success &&
+        (first.statusCode == 412 || first.statusCode == 423)) {
+      if (first.statusCode == 423) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
       return _syncOnce(config, confirm);
     }
     return first;
@@ -462,51 +466,59 @@ class SyncService {
         final tag = downloadRes.etag?.trim();
         final fallback = hasRemoteSnapshot &&
             (tag == null || !RegExp(r'^"[^"\x00-\x20\x7f]*"$').hasMatch(tag));
-        if (fallback) {
-          final warning = tr(
-              '网盘未提供可靠的版本标识。兼容写入会先复查云端内容，但多台设备同时同步仍可能覆盖修改。请错开同步时间。记住选择后，本机对此账号和目录的自动同步也会使用兼容写入。',
-              'Strong ETag unavailable. A recheck cannot prevent concurrent overwrites. Avoid simultaneous sync. Remembering applies to background sync for this account and folder on this device.');
-          if (!history.allowCompatibility) {
-            var saveChoice = false;
-            if (confirm == null ||
-                !await confirm(warning, tr('仅本次兼容写入', 'Allow once'),
-                    remember: () {
-                  saveChoice = true;
-                })) {
-              throw WebDavException(warning);
+        final lock = fallback ? await client.lockExisting(dataFile) : null;
+        try {
+          if (fallback) {
+            final warning = tr(
+                '网盘未提供可靠的版本标识。兼容写入会先复查云端内容，但多台设备同时同步仍可能覆盖修改。请错开同步时间。记住选择后，本机对此账号和目录的自动同步也会使用兼容写入。',
+                'Strong ETag unavailable. A recheck cannot prevent concurrent overwrites. Avoid simultaneous sync. Remembering applies to background sync for this account and folder on this device.');
+            if (lock == null && !history.allowCompatibility) {
+              var saveChoice = false;
+              if (confirm == null ||
+                  !await confirm(warning, tr('仅本次兼容写入', 'Allow once'),
+                      remember: () {
+                    saveChoice = true;
+                  })) {
+                throw WebDavException(warning);
+              }
+              if (saveChoice) await history.setCompatibility(true);
             }
-            if (saveChoice) await history.setCompatibility(true);
+            final fresh = await client.downloadBytesConditional(dataFile);
+            if (fresh.bytes == null ||
+                sha256.convert(fresh.bytes!) != sha256.convert(remoteBytes!)) {
+              throw WebDavException(
+                  tr('云端已变化，已取消写入，请重新同步', 'Remote changed. Sync again.'),
+                  statusCode: lock == null ? null : 412);
+            }
+            await db.verifySnapshot(expected);
           }
-          final fresh = await client.downloadBytesConditional(dataFile);
-          if (fresh.bytes == null ||
-              sha256.convert(fresh.bytes!) != sha256.convert(remoteBytes!)) {
-            throw WebDavException(
-                tr('云端已变化，已取消写入，请重新同步', 'Remote changed. Sync again.'));
-          }
-          await db.verifySnapshot(expected);
+          final payload = {
+            'retiredIds': retired.toList()..sort(),
+            'attachmentSha256': {
+              for (final a in prunedAttachments)
+                if (hashes.containsKey(a.remoteName))
+                  a.remoteName: hashes[a.remoteName]
+            },
+            'version': 1,
+            'syncedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+            'lists': prunedLists.map((e) => e.toJson()).toList(),
+            'tasks': prunedTasks.map((e) => e.toJson()).toList(),
+            'subtasks': prunedSubtasks.map((e) => e.toJson()).toList(),
+            'attachments': prunedAttachments.map((e) => e.toJson()).toList(),
+          };
+          final jsonBytes =
+              Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+          finalEtag = await client.uploadBytes(
+            dataFile,
+            jsonBytes,
+            contentType: 'application/json; charset=utf-8',
+            createOnly: !hasRemoteSnapshot,
+            ifMatch: hasRemoteSnapshot && !fallback ? tag : null,
+            lockToken: lock,
+          );
+        } finally {
+          if (lock != null) await client.releaseLock(dataFile, lock);
         }
-        final payload = {
-          'retiredIds': retired.toList()..sort(),
-          'attachmentSha256': {
-            for (final a in prunedAttachments)
-              if (hashes.containsKey(a.remoteName))
-                a.remoteName: hashes[a.remoteName]
-          },
-          'version': 1,
-          'syncedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
-          'lists': prunedLists.map((e) => e.toJson()).toList(),
-          'tasks': prunedTasks.map((e) => e.toJson()).toList(),
-          'subtasks': prunedSubtasks.map((e) => e.toJson()).toList(),
-          'attachments': prunedAttachments.map((e) => e.toJson()).toList(),
-        };
-        final jsonBytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
-        finalEtag = await client.uploadBytes(
-          dataFile,
-          jsonBytes,
-          contentType: 'application/json; charset=utf-8',
-          createOnly: !hasRemoteSnapshot,
-          ifMatch: hasRemoteSnapshot && !fallback ? tag : null,
-        );
       }
 
       // Recheck all four tables inside the write transaction after network I/O.

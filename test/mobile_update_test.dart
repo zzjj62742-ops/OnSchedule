@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,8 @@ void main() {
           UpdateAsset('4.0.0', '', Uri(), 1048576, notes: '新版说明'));
       await tester.pumpAndSettle();
       expect(find.text('新版说明'), findsOneWidget);
-      await tester.tap(find.text(accept ? '立即下载' : '暂不更新'));
+      await tester.tap(
+          find.text(accept ? (Platform.isWindows ? '更新并重启' : '安装更新') : '暂缓更新'));
       await tester.pumpAndSettle();
       expect(await result, accept);
     }
@@ -69,11 +71,11 @@ void main() {
     expect(find.text('新版 4.1.0 已下载'), findsOneWidget);
     await tester.tap(find.text('安装'));
     await tester.pumpAndSettle();
-    expect(find.text('更新到 4.1.0'), findsOneWidget);
-    expect(find.text('本次更新'), findsOneWidget);
+    expect(find.text('发现新版 4.1.0'), findsOneWidget);
+    expect(find.text('立即下载'), findsNothing);
     expect(find.textContaining('更新说明测试'), findsOneWidget);
-    expect(find.text('稍后').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('稍后'));
+    expect(find.text('暂缓更新').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('暂缓更新'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('收起更新提示'));
     await tester.pumpAndSettle();

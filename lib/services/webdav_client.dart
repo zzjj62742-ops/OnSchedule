@@ -155,6 +155,8 @@ class WebDavClient {
   }) async {
     final headers = {
       ..._authHeaders,
+      'Accept-Encoding': 'identity',
+      'Cache-Control': 'no-cache',
       if (ifNoneMatch != null && ifNoneMatch.isNotEmpty)
         'If-None-Match': ifNoneMatch,
     };
@@ -186,16 +188,69 @@ class WebDavClient {
     );
   }
 
+  // Only an explicitly unsupported method may fall back to manual consent.
+  Future<String?> lockExisting(String path) async {
+    final req = http.Request('LOCK', _resolve(path))
+      ..followRedirects = false
+      ..headers.addAll({
+        ..._authHeaders,
+        'Depth': '0',
+        'If-Match': '*',
+        'Timeout': 'Second-180',
+        'Content-Type': 'application/xml; charset=utf-8'
+      })
+      ..body =
+          '<D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockinfo>';
+    final res = await _client.send(req).timeout(const Duration(seconds: 15));
+    await res.stream.drain<void>().timeout(const Duration(seconds: 15));
+    final status = res.statusCode;
+    if (status == 405 || status == 501) return null;
+    if (status == 423) {
+      throw WebDavException(
+          tr('其他设备正在同步，请稍后再试', 'Another device is syncing. Try again shortly.'),
+          statusCode: 423);
+    }
+    final token = res.headers['lock-token']?.trim();
+    if (token == null ||
+        !RegExp(r'^<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]+>$').hasMatch(token) ||
+        (status != 200 && status != 201)) {
+      throw WebDavException(
+          tr('无法确认网盘写入锁，已暂停上传', 'Cannot verify write lock. Upload paused.'),
+          statusCode: status);
+    }
+    if (status == 201) {
+      await releaseLock(path, token);
+      throw WebDavException(
+          tr('云端文件已变化，请检查后重试', 'Remote file changed. Check before retrying.'));
+    }
+    return token;
+  }
+
+  Future<void> releaseLock(String path, String token) async {
+    final req = http.Request('UNLOCK', _resolve(path))
+      ..followRedirects = false
+      ..headers.addAll({..._authHeaders, 'Lock-Token': token});
+    final res = await _client.send(req).timeout(const Duration(seconds: 15));
+    await res.stream.drain<void>().timeout(const Duration(seconds: 15));
+    if (res.statusCode != 204 && res.statusCode != 200) {
+      throw WebDavException(
+          tr('网盘未确认解锁，请稍后重试', 'Unlock not confirmed. Retry later.'),
+          statusCode: res.statusCode);
+    }
+  }
+
   Future<String?> uploadBytes(
     String relativePath,
     Uint8List bytes, {
     String contentType = 'application/octet-stream',
     bool createOnly = false,
     String? ifMatch,
+    String? lockToken,
   }) async {
     final headers = {
       ..._authHeaders,
       'Content-Type': contentType,
+      if (lockToken != null) 'If': '($lockToken)',
       if (createOnly) 'If-None-Match': '*',
       if (ifMatch != null && ifMatch.isNotEmpty) 'If-Match': ifMatch,
     };
