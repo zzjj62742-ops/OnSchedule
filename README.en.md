@@ -7,84 +7,73 @@
   <p>Work offline, keep files with tasks, and sync through your own WebDAV storage.</p>
 </div>
 
-Android builds with `com.onschedule.onschedule` install separately from the old app. Back up or sync first, then restore and verify your tasks before uninstalling the old app.
+[![GitHub Release](https://img.shields.io/github/v/release/zzjj62742-ops/OnSchedule?color=52669e&label=OnSchedule)](https://github.com/zzjj62742-ops/OnSchedule/releases/latest)
+
+[Download the latest release](https://github.com/zzjj62742-ops/OnSchedule/releases/latest) · [Set up sync](#sync-and-backups) · [Changelog](CHANGELOG.md)
+
+![Windows task list and details](docs/screenshots/main.png)
 
 ## Get started
 
-[Download the latest release](https://github.com/zzjj62742-ops/OnSchedule/releases/latest) · [Set up sync](#set-up-sync) · [Changelog in Chinese](CHANGELOG.md)
-
-| Platform | Download | Installation |
-| --- | --- | --- |
-| Windows x64 | OnSchedule-Windows-x64-*.zip | Extract the entire archive and run **OnSchedule.exe**. |
-| Android | OnSchedule-Android-*.apk | Open the APK and confirm installation in Android. |
-
-Choose System, 简体中文 or English under Settings & sync → Language. Chinese quick-entry phrases and older release notes remain in Chinese. You can start offline and configure sync later.
-
-![Desktop task list with sidebar and task details](docs/screenshots/main.png)
-
-## Plan your day
-
-- **Today (今日任务)** opens at startup and shows unfinished tasks due today in local time and overdue tasks. New tasks here default to today at **18:00**.
-- **All tasks (全部任务)** includes overdue, future and undated tasks. You can leave the date blank. When you pick a due date, the time defaults to **18:00**.
-- **View (视图)** switches between month (月历视图) and week (周历视图). Use the arrows to browse and **今天** to return to today.
-- **Quick entry** recognizes Chinese dates. In All tasks, enter `明天下午3点开组会` to create a task called `开组会` with a deadline and reminder for tomorrow at 15:00.
-
-Pin tasks, organize them in colored lists, add subtasks or set daily, weekday, weekly, monthly or yearly repeats. Smart sorting puts pinned items first, then prioritizes overdue tasks, today's tasks and high-priority work. You can also sort by due time or priority. Trash stays until manually emptied. Sync removes deletion markers older than 30 days after permanent deletion.
-
-<details><summary>Dark mode, calendar and phone layouts</summary>
-
-![Dark mode](docs/screenshots/dark.png)
-![Monthly calendar](docs/screenshots/calendar.png)
-
-<img src="docs/screenshots/mobile.png" width="36%" alt="Mobile tasks" />
-<img src="docs/screenshots/focus.png" width="36%" alt="Mobile focus timer" />
-
-Screenshots use sample data rendered by Flutter tests. Some labels may differ from the latest release.
-
-</details>
-
-## Focus and reminders
-
-Open **番茄钟** and choose a task or free focus (自由专注). Tap the countdown to change the default 25 minutes. Custom sessions range from one second to 180 minutes. Start, pause and resume while browsing other views. The duration is saved locally. Quitting the process ends the session.
-
-![Hourglass focus timer](docs/screenshots/focus_desktop.png)
-
-The glass outline is adapted from Playpool Studios' [hourglass_widget](https://github.com/Sewmina7/hourglass_widget/tree/620e471ef5fc6485c972e8e445de4d42ed12769b) under the [MIT license](assets/licenses/hourglass_widget.txt).
-
-Tasks with a deadline and no explicit reminder normally trigger at 08:00 on the due date. Choose 06:00, 07:00, 08:00 or off in settings. Earlier deadlines and tasks added after the morning reminder use the deadline itself. An explicit reminder takes precedence.
-
-On Android, allow exact alarms in settings for more precise reminders. Open the app once before adding the home screen widget, which shows up to four tasks. On Windows, configure startup, silent launch and minimize-to-tray separately.
-
-## Files and shortcuts
-
-Attach images or files with **+**. On Windows, drag files into a task or paste a screenshot. Open an image to zoom or browse, then press Esc to close it. Right-click attachments to copy or save them.
-
-| Windows shortcut | Action |
-| --- | --- |
-| Ctrl+N | New task |
-| Ctrl+F | Search |
-| Ctrl+R | Sync now |
-| Ctrl+V | Paste a screenshot into a task |
-
-![Image preview](docs/screenshots/image_preview.png)
-
-## Set up sync
-
-1. Create an app password with your WebDAV provider. For [Nutstore](https://www.jianguoyun.com/), go to **账户信息 → 安全选项 → 第三方应用管理 → 添加应用** and enter OnSchedule.
-2. Open **Settings & sync (设置与同步)** at the bottom of the sidebar. Enter the WebDAV URL, account and app password. Nutstore uses `https://dav.jianguoyun.com/dav/` and your account email.
-3. Use the same folder on both devices. New setups default to `OnSchedule`. Keep the existing remote folder on upgraded devices.
-4. Save your changes and tap the sync time on the home screen. Add a task on Windows, press Ctrl+R and sync on Android to check that it appears.
-
-Tasks live in local SQLite storage. Attachments sync through WebDAV and are cached locally. If both devices edit a task offline, the newer edit takes precedence. Settings shows the last 30 sync results and up to 50 local conflict versions. Restore a copy (恢复副本) creates a separate task without subtasks or attachments.
-
-**Backups** include lists, tasks, subtasks and original files in an unencrypted ZIP, limited to 128 MiB uncompressed. Sync missing attachments first. Restore checks file sizes and SHA-256 and overwrites records with matching IDs. Export your current data before restoring. Legacy JSON imports omit original files.
+- **Windows x64** — Extract the entire ZIP and run **OnSchedule.exe**. Keep the data folder and DLLs beside it.
+- **Android** — Open the APK and follow the system prompts. If the new app installs alongside a legacy package, back up or sync first. Check that the new app has your tasks before removing the old one.
 
 ## Updates
 
-Enable automatic downloads (自动下载更新) to check at launch and every six hours while running. Downloads are checked for size and SHA-256. Review release notes before installing or open 更新说明 in settings afterward.
+Starting with **v3.8.10**, both apps check for releases without downloading installers. If a previous version does not show a notice, open **Settings → Check for updates**.
 
-- Windows needs a writable application directory. Choose 重启更新 to restart and apply the update.
-- Android requires system confirmation. If you dismiss the banner, open 设置与同步 and choose 安装新版.
+| Choice | What happens |
+| --- | --- |
+| Later | Hides reminders for this release. You can still check manually. |
+| Update and install | Downloads and verifies the package. Windows installs and restarts. Android asks you to confirm in the system installer. |
+
+## Tasks and lists
+
+Open **Today** to review due and overdue tasks. The sidebar also contains completed tasks and Trash. Use **+** beside Inbox to create a list. Tasks without a chosen list go to the default list.
+
+Right-click a custom list on Windows or long-press it on Android to rename it, change its color under **Style**, or delete it. Deleting a list moves its tasks to the default list. Use the arrow on the Windows divider to collapse the sidebar. Switching pages keeps your choice.
+
+**Windows shortcuts** · Ctrl+N creates a task · Ctrl+F searches · Ctrl+R syncs · Ctrl+V pastes an image into a task. You can also drag files onto a task.
+
+### Everyday tools
+
+- **Reminders** — Choose a default reminder time under Settings or set a reminder for one task. Android may ask for exact alarm permission.
+- **Attachments** — Open an image to zoom or browse nearby images. On Windows, right-click to copy or save the file and press Esc to close the preview.
+- **Desktop** — Press Alt+Q to capture a task from another window. Configure startup and tray behavior in Windows settings.
+- **Android widget** — Open the app once before adding the OnSchedule widget to your home screen.
+- **Personalization** — Choose the language and light or dark appearance on each device.
+
+## Android
+
+<p align="center">
+<img src="docs/screenshots/mobile.png" width="31%" alt="Tasks" />
+<img src="docs/screenshots/drawer.png" width="31%" alt="Lists" />
+<img src="docs/screenshots/focus.png" width="31%" alt="Focus" />
+</p>
+
+## Focus and views
+
+Choose a task above the hourglass or start a free focus session. Select a duration, then start the timer. Pause, resume, reset or switch music while you work.
+
+<details><summary>Windows previews · focus, dark mode, calendar and attachment preview</summary>
+
+![Focus timer](docs/screenshots/focus_desktop.png)
+![Dark mode](docs/screenshots/dark.png)
+![Calendar](docs/screenshots/calendar.png)
+
+![Attachment preview](docs/screenshots/image_preview.png)
+
+</details>
+
+Previews use sample data rendered with the v3.8.10 Flutter UI. The hourglass outline adapts [hourglass_widget](https://github.com/Sewmina7/hourglass_widget) by Playpool Studios under the [MIT license](assets/licenses/hourglass_widget.txt).
+
+## Sync and backups
+
+1. Open **Settings → Sync & data management** on both devices. Enter the same WebDAV server and account. For [Jianguoyun](https://www.jianguoyun.com/), use https://dav.jianguoyun.com/dav/ and an app password generated in account security settings.
+2. Save the settings and click the cloud on the task page. Green means success, blue means syncing and yellow means failure.
+3. When a server lacks a strong version identifier, the app tries an exclusive WebDAV lock. If the server does not support locking, use compatibility writes and avoid syncing devices simultaneously. You can revoke remembered permission in sync settings.
+
+Export a ZIP backup with attachments before changing devices. If a sync conflict appears, restore a separate copy or skip it. Either choice keeps the current task.
 
 ## Build locally
 
