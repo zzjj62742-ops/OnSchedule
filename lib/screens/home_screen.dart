@@ -5,6 +5,7 @@ import 'dart:io';
 import '../services/update_service.dart';
 import '../widgets/update_panel.dart';
 import '../widgets/mobile_update_notice.dart';
+import '../widgets/drifting_cloud.dart';
 import '../widgets/focus_timer.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
@@ -583,22 +584,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ctrl.webDavConfig.lastSyncAt == null;
           return Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
-                tooltip: ctrl.lastSyncFailed
-                    ? tr('同步失败，点击重试', 'Sync failed. Retry')
-                    : tr('云同步', 'Sync'),
+                tooltip: ctrl.isSyncing
+                    ? tr('同步中', 'Syncing')
+                    : ctrl.lastSyncFailed
+                        ? tr('同步失败，点击重试', 'Sync failed. Retry')
+                        : tr('云同步', 'Sync'),
                 onPressed: ctrl.isSyncing ? null : _triggerSync,
-                icon: Icon(
-                    ctrl.isSyncing
-                        ? Icons.cloud_sync
-                        : failed
-                            ? Icons.cloud_queue
-                            : Icons.cloud_done_rounded,
-                    color: ctrl.isSyncing
-                        ? const Color(0xff4772fa)
-                        : failed
+                icon: ctrl.isSyncing
+                    ? const DriftingCloud()
+                    : Icon(
+                        failed ? Icons.cloud_queue : Icons.cloud_done_rounded,
+                        color: failed
                             ? const Color(0xffeab72d)
                             : const Color(0xff72cd9c),
-                    size: 23)),
+                        size: 23)),
             if (ctrl.activeSmartFilter != SmartFilter.calendar ||
                 ctrl.searchQuery.isNotEmpty)
               PopupMenuButton<String>(

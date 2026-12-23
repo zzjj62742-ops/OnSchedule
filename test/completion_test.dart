@@ -291,7 +291,10 @@ void main() {
         tester.getCenter(find.byTooltip('设置').last).dx);
     await tester.longPress(find.text('学习'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('修改颜色'));
+    double menuY(String name) => tester.getCenter(find.text(name)).dy;
+    expect(menuY('重命名'), lessThan(menuY('样式')));
+    expect(menuY('样式'), lessThan(menuY('删除')));
+    await tester.tap(find.text('样式'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byTooltip('默认颜色'), findsOneWidget);
@@ -301,7 +304,7 @@ void main() {
 
     await tester.longPress(find.text('学习'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('修改颜色'));
+    await tester.tap(find.text('样式'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('颜色 2'));
     await tester.pumpAndSettle();

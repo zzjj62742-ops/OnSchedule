@@ -163,28 +163,25 @@ Future<void> listMenu(BuildContext context, AppController ctrl, TaskList list,
   final pos = RelativeRect.fromRect(
       overlay.globalToLocal(point) & Size.zero, Offset.zero & overlay.size);
   final result = await showMenu<int>(context: context, position: pos, items: [
-    for (final (i, label) in [
-      tr('修改颜色', 'Change color'),
-      tr('重命名', 'Rename'),
-      tr('删除', 'Delete')
-    ].indexed)
+    for (final (i, label)
+        in [tr('重命名', 'Rename'), tr('样式', 'Style'), tr('删除', 'Delete')].indexed)
       PopupMenuItem(
           value: i,
           child: Row(children: [
-            Icon(
-                [
-                  Icons.palette_outlined,
-                  Icons.edit_outlined,
-                  Icons.delete_outline
-                ][i],
-                color: i == 2 ? Colors.red : null),
+            if (i == 1)
+              SizedBox.square(
+                  dimension: IconTheme.of(context).size ?? 24,
+                  child: _colorDot(context, 0, rainbow: true))
+            else
+              Icon(i == 0 ? Icons.edit_outlined : Icons.delete_outline,
+                  color: i == 2 ? Colors.red : const Color(0xFF4772FA)),
             const SizedBox(width: 10),
             Text(label)
           ]))
   ]);
   if (!context.mounted || result == null) return;
   if (result != 2) {
-    await showListEditor(context, ctrl, editing: list, colors: result == 0);
+    await showListEditor(context, ctrl, editing: list, colors: result == 1);
     return;
   }
   final ok = await showDialog<bool>(
