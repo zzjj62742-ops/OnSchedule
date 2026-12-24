@@ -607,6 +607,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                 label: tr('设为系统闹钟', 'System alarm'),
                 isActive: false,
                 onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
                   final target =
                       (task.reminderAt ?? task.dueDate)!.toLocal();
                   final farAhead =
@@ -650,7 +651,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                   if (!mounted) return;
                   final hh = target.hour.toString().padLeft(2, '0');
                   final mm = target.minute.toString().padLeft(2, '0');
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     SnackBar(
                       content: Text(
                         res.ok

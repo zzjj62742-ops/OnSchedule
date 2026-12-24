@@ -181,7 +181,7 @@ class LocalApiService {
     LocalApiAdapter adapter,
     String token,
   ) async {
-    final origin = req.headers.value(HttpHeaders.originHeader);
+    final origin = req.headers.value('origin');
     if (!_isAllowedOrigin(origin)) {
       await _sendJson(req.response, HttpStatus.forbidden, {
         'ok': false,

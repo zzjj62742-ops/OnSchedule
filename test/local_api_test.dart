@@ -106,7 +106,7 @@ void main() {
         Uri.parse('http://127.0.0.1:${api.port}$path'),
       );
       if (auth != null) req.headers.set(HttpHeaders.authorizationHeader, auth);
-      if (origin != null) req.headers.set(HttpHeaders.originHeader, origin);
+      if (origin != null) req.headers.set('origin', origin);
       if (body != null) {
         req.headers.contentType = ContentType.json;
         req.write(jsonEncode(body));
