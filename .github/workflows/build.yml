@@ -76,6 +76,7 @@ jobs:
               '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
               '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
               '<uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>',
+              '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
           ]
@@ -102,6 +103,12 @@ jobs:
               '<receiver android:name=".ScheduleWidget" android:exported="false">'
               '<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>'
               '<meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget"/></receiver>'
+              '        <receiver android:name=".NightlyRolloverReceiver" android:exported="false">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
+              '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
+              '            </intent-filter>\n'
+              '        </receiver>\n'
               '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />\n'
               '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">\n'
               '            <intent-filter>\n'
@@ -383,12 +390,13 @@ jobs:
         run: |
           mv dist/app-release.apk "dist/OnSchedule-Android-${TAG_NAME}.apk"
           mv dist/OnSchedule-Windows-x64.zip "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip"
+          (cd plugins && zip -r "../dist/OnSchedule-Antigravity-Plugin-${TAG_NAME}.zip" onschedule -x "onschedule/state/*" "onschedule/mcp_config.json")
           if gh release view "${TAG_NAME}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --clobber
+            gh release upload "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" "dist/OnSchedule-Antigravity-Plugin-${TAG_NAME}.zip" --repo "${{ github.repository }}" --clobber
           else
             awk -v heading="## [${TAG_NAME}]" '$0 == heading {found=1; next} found && /^## / {exit} found {print}' CHANGELOG.md > release-notes.md
             grep -q '[^[:space:]]' release-notes.md || echo '本次版本暂无更新说明。' > release-notes.md
-            gh release create "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" --repo "${{ github.repository }}" --title "如期清单 · OnSchedule ${TAG_NAME}" --notes-file release-notes.md
+            gh release create "${TAG_NAME}" "dist/OnSchedule-Android-${TAG_NAME}.apk" "dist/OnSchedule-Windows-x64-${TAG_NAME}.zip" "dist/OnSchedule-Antigravity-Plugin-${TAG_NAME}.zip" --repo "${{ github.repository }}" --title "如期清单 · OnSchedule ${TAG_NAME}" --notes-file release-notes.md
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG_NAME" --jq '{tag_name,prerelease,draft,body,assets:[.assets[] | select(.name != "latest.json") | {name,browser_download_url,digest,size}]}' > latest.json
           gh release upload "$TAG_NAME" latest.json --clobber

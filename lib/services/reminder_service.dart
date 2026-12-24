@@ -212,6 +212,12 @@ class ReminderService {
 
   bool get nightlyRolloverEnabled =>
       _prefs?.getBool(NightlyAlarmService.prefEnabled) ?? true;
+  int get nightlyRolloverHour => NightlyAlarmService.rolloverHourOf(_prefs);
+  int get nightlyRolloverMinute => NightlyAlarmService.rolloverMinuteOf(_prefs);
+  String get nightlyRolloverTimeLabel => NightlyAlarmService.formatTime(
+        nightlyRolloverHour,
+        nightlyRolloverMinute,
+      );
 
   bool consumePendingRolloverLaunch() {
     if (!_pendingRolloverLaunch) return false;
@@ -222,50 +228,89 @@ class ReminderService {
   Future<void> setNightlyRolloverEnabled(bool enabled) async {
     await _prefs?.setBool(NightlyAlarmService.prefEnabled, enabled);
     if (!Platform.isAndroid || !_initialized) return;
-    if (enabled) {
-      await scheduleNightlyRollover();
-    } else {
-      await _plugin.cancel(_rolloverId);
+    await _plugin.cancel(_rolloverId);
+  }
+
+  Future<void> setNightlyRolloverTime(int hour, int minute) async {
+    final h = hour.clamp(0, 23);
+    final m = minute.clamp(0, 59);
+    await _prefs?.setInt(NightlyAlarmService.prefRolloverHour, h);
+    await _prefs?.setInt(NightlyAlarmService.prefRolloverMinute, m);
+    if (!Platform.isAndroid || !_initialized) return;
+    await _plugin.cancel(_rolloverId);
+  }
+
+  Future<bool> canDrawOverlays() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('canDrawOverlays') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openOverlaySettings() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('openOverlaySettings') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> configureNativeNightlyRollover({
+    required bool enabled,
+    required int hour,
+    required int minute,
+    required List<ManagedAlarm> upcomingTasks,
+    List<ManagedAlarm>? managed,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await const MethodChannel('onschedule/widget')
+          .invokeMethod<bool>('configureNightlyRollover', {
+        'enabled': enabled,
+        'hour': hour,
+        'minute': minute,
+        'tasks': upcomingTasks.map((e) => e.toJson()).toList(),
+        if (managed != null) 'managed': managed.map((e) => e.toJson()).toList(),
+      });
+    } catch (e) {
+      debugPrint('configureNightlyRollover: $e');
+    }
+  }
+
+  Future<({List<ManagedAlarm> managed, String lastDate, String lastSummary})?>
+      getNativeNightlyRolloverStatus() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final res = await const MethodChannel('onschedule/widget')
+          .invokeMapMethod<String, dynamic>('getNightlyRolloverStatus');
+      if (res == null) return null;
+      final rawList = res['managed'] as List? ?? const [];
+      final managed = rawList
+          .whereType<Map>()
+          .map((e) => ManagedAlarm.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      return (
+        managed: managed,
+        lastDate: res['lastDate'] as String? ?? '',
+        lastSummary: res['lastSummary'] as String? ?? '',
+      );
+    } catch (_) {
+      return null;
     }
   }
 
   Future<void> scheduleNightlyRollover() async {
+    // Native AlarmManager (NightlyRolloverReceiver) handles scheduling directly;
+    // ensure any legacy local notification trigger is cleared to avoid duplicates.
     if (!Platform.isAndroid || !_initialized) return;
     await _plugin.cancel(_rolloverId);
-    if (!nightlyRolloverEnabled) return;
-    final next = NightlyAlarmService.nextRolloverTime(DateTime.now());
-    try {
-      await _schedule(
-        (mode) => _plugin.zonedSchedule(
-          _rolloverId,
-          tr('每晚 20:00 · 同步明日系统闹钟', '20:00 · Sync tomorrow alarms'),
-          tr(
-            '点击清理昨日如期闹钟，并按明日日程更新手机系统闹钟',
-            'Tap to clear yesterday alarms and set tomorrow alarms',
-          ),
-          tz.TZDateTime.from(next, tz.local),
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              'onschedule_rollover',
-              tr('每晚闹钟同步', 'Nightly alarm sync'),
-              channelDescription: tr(
-                '每天晚上 20:00 提醒同步明日系统闹钟',
-                'Daily 20:00 reminder to roll over system alarms',
-              ),
-              importance: Importance.high,
-              priority: Priority.high,
-            ),
-          ),
-          androidScheduleMode: mode,
-          matchDateTimeComponents: DateTimeComponents.time,
-          payload: rolloverPayload,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-        ),
-      );
-    } catch (e) {
-      debugPrint('每晚闹钟同步提醒未能设置：$e');
-    }
   }
 
   Future<void> scheduleFocus(DateTime? end, String message) async {

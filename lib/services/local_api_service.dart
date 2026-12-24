@@ -24,6 +24,7 @@ class LocalApiAdapter {
     DateTime? dueDate,
     DateTime? reminderAt,
     RepeatRule repeatRule,
+    bool isFixed,
   }) createTask;
   final Future<void> Function(TaskItem updated) updateTask;
   final Future<void> Function(TaskItem task) completeTask;
@@ -46,7 +47,48 @@ class LocalApiService {
   LocalApiService({this.discoveryFile, String? token}) : _fixedToken = token;
 
   static const discoveryFileName = 'local_api.json';
+  static const activeRemindersFileName = 'active_reminders.json';
   static const _maxBodyBytes = 1024 * 1024; // 1 MB
+
+  static Future<void> writeActiveReminders(
+    List<TaskItem> tasks,
+    DateTime? Function(TaskItem) effectiveTimeOf, {
+    File? targetFile,
+  }) async {
+    if (targetFile == null &&
+        !Platform.isWindows &&
+        !Platform.isLinux &&
+        !Platform.isMacOS) {
+      return;
+    }
+    try {
+      final file = targetFile ??
+          File(p.join(
+            (await getApplicationSupportDirectory()).path,
+            activeRemindersFileName,
+          ));
+      await file.parent.create(recursive: true);
+      final map = <String, int>{};
+      for (final t in tasks) {
+        if (t.isCompleted || t.isTrashed || t.isDeleted) continue;
+        final when = effectiveTimeOf(t);
+        if (when != null) {
+          map[t.id] = when.toUtc().millisecondsSinceEpoch;
+        }
+      }
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode({
+          'updatedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+          'tasks': map,
+        }),
+        flush: true,
+      );
+      await tmp.rename(file.path);
+    } catch (e) {
+      debugPrint('active_reminders write failed: $e');
+    }
+  }
 
   final File? discoveryFile;
   final String? _fixedToken;
@@ -230,22 +272,55 @@ class LocalApiService {
       final listId = req.uri.queryParameters['listId']?.trim();
       final search = req.uri.queryParameters['search']?.trim().toLowerCase();
       final dateRaw = req.uri.queryParameters['date']?.trim();
+      final dateFromRaw = req.uri.queryParameters['dateFrom']?.trim();
+      final dateToRaw = req.uri.queryParameters['dateTo']?.trim();
+      final includeUnscheduled =
+          req.uri.queryParameters['includeUnscheduled'] == 'true';
+
+      DateTime? parseDay(String? raw) {
+        if (raw == null || raw.isEmpty) return null;
+        final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(raw);
+        if (match == null) return null;
+        return DateTime(
+          int.parse(match.group(1)!),
+          int.parse(match.group(2)!),
+          int.parse(match.group(3)!),
+        );
+      }
 
       DateTime? targetDate;
       if (dateRaw != null && dateRaw.isNotEmpty) {
-        final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(dateRaw);
-        if (match == null) {
+        targetDate = parseDay(dateRaw);
+        if (targetDate == null) {
           await _sendJson(req.response, HttpStatus.badRequest, {
             'ok': false,
             'error': 'date must be YYYY-MM-DD',
           });
           return;
         }
-        targetDate = DateTime(
-          int.parse(match.group(1)!),
-          int.parse(match.group(2)!),
-          int.parse(match.group(3)!),
-        );
+      }
+      DateTime? rangeStart;
+      if (dateFromRaw != null && dateFromRaw.isNotEmpty) {
+        rangeStart = parseDay(dateFromRaw);
+        if (rangeStart == null) {
+          await _sendJson(req.response, HttpStatus.badRequest, {
+            'ok': false,
+            'error': 'dateFrom must be YYYY-MM-DD',
+          });
+          return;
+        }
+      }
+      DateTime? rangeEnd;
+      if (dateToRaw != null && dateToRaw.isNotEmpty) {
+        final d = parseDay(dateToRaw);
+        if (d == null) {
+          await _sendJson(req.response, HttpStatus.badRequest, {
+            'ok': false,
+            'error': 'dateTo must be YYYY-MM-DD',
+          });
+          return;
+        }
+        rangeEnd = DateTime(d.year, d.month, d.day, 23, 59, 59, 999);
       }
 
       var items = adapter.getTasks().where((t) {
@@ -257,6 +332,19 @@ class LocalApiService {
         }
         if (targetDate != null && !_matchesLocalDate(t, targetDate)) {
           return false;
+        }
+        if (rangeStart != null || rangeEnd != null) {
+          final candidate = (t.dueDate ?? t.reminderAt)?.toLocal();
+          if (candidate == null) {
+            if (!includeUnscheduled) return false;
+          } else {
+            if (rangeStart != null && candidate.isBefore(rangeStart)) {
+              return false;
+            }
+            if (rangeEnd != null && candidate.isAfter(rangeEnd)) {
+              return false;
+            }
+          }
         }
         if (search != null &&
             search.isNotEmpty &&
@@ -315,6 +403,7 @@ class LocalApiService {
           ? TaskPriority.fromValue(priorityRaw)
           : TaskPriority.none;
       final repeatRule = RepeatRule.fromCode(body['repeatRule'] as String?);
+      final isFixed = body['isFixed'] is bool ? body['isFixed'] as bool : false;
       final DateTime? dueDate;
       final DateTime? reminderAt;
       try {
@@ -342,6 +431,7 @@ class LocalApiService {
         dueDate: dueDate,
         reminderAt: reminderAt,
         repeatRule: repeatRule,
+        isFixed: isFixed,
       );
       await _sendJson(req.response, HttpStatus.created, {
         'ok': true,
@@ -427,6 +517,9 @@ class LocalApiService {
           isPinned: body['isPinned'] is bool
               ? body['isPinned'] as bool
               : existing.isPinned,
+          isFixed: body['isFixed'] is bool
+              ? body['isFixed'] as bool
+              : existing.isFixed,
           isTrashed: body['isTrashed'] is bool
               ? body['isTrashed'] as bool
               : existing.isTrashed,

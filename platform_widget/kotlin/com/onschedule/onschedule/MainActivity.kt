@@ -6,8 +6,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.provider.AlarmClock
+import android.provider.Settings
 import android.widget.RemoteViews
+import org.json.JSONArray
+import org.json.JSONObject
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -19,6 +24,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER, false)) {
+            intent.removeExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER)
+            channel?.invokeMethod("openRollover", null)
+        }
         intent.getStringExtra(TASK)?.let { channel?.invokeMethod("openTask", it) }
     }
 
@@ -31,6 +40,83 @@ class MainActivity : FlutterActivity() {
                 "initialTask" -> {
                     result.success(intent.getStringExtra(TASK))
                     intent.removeExtra(TASK)
+                }
+                "initialRollover" -> {
+                    val pending = intent.getBooleanExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER, false)
+                    intent.removeExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER)
+                    result.success(pending)
+                }
+                "canDrawOverlays" -> {
+                    val ok = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+                    result.success(ok)
+                }
+                "openOverlaySettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        try {
+                            val overlayIntent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(overlayIntent)
+                            result.success(true)
+                            return@setMethodCallHandler
+                        } catch (_: Exception) {}
+                    }
+                    result.success(false)
+                }
+                "configureNightlyRollover" -> {
+                    val prefs = getSharedPreferences(NightlyRolloverReceiver.PREFS, MODE_PRIVATE).edit()
+                    prefs.putBoolean(NightlyRolloverReceiver.KEY_ENABLED, call.argument<Boolean>("enabled") ?: true)
+                    prefs.putInt(NightlyRolloverReceiver.KEY_HOUR, call.argument<Int>("hour") ?: 20)
+                    prefs.putInt(NightlyRolloverReceiver.KEY_MINUTE, call.argument<Int>("minute") ?: 0)
+                    fun toJsonArray(raw: List<*>?): String {
+                        val arr = JSONArray()
+                        for (item in raw.orEmpty()) {
+                            val map = item as? Map<*, *> ?: continue
+                            val obj = JSONObject()
+                            obj.put("taskId", map["taskId"] as? String ?: "")
+                            obj.put("date", map["date"] as? String ?: "")
+                            obj.put("hour", (map["hour"] as? Number)?.toInt() ?: 0)
+                            obj.put("minute", (map["minute"] as? Number)?.toInt() ?: 0)
+                            obj.put("message", map["message"] as? String ?: "")
+                            arr.put(obj)
+                        }
+                        return arr.toString()
+                    }
+                    prefs.putString(NightlyRolloverReceiver.KEY_TASKS, toJsonArray(call.argument<List<*>>("tasks")))
+                    if (call.argument<List<*>>("managed") != null) {
+                        prefs.putString(NightlyRolloverReceiver.KEY_MANAGED, toJsonArray(call.argument<List<*>>("managed")))
+                    }
+                    prefs.apply()
+                    NightlyRolloverReceiver.scheduleNext(this)
+                    result.success(true)
+                }
+                "getNightlyRolloverStatus" -> {
+                    val prefs = getSharedPreferences(NightlyRolloverReceiver.PREFS, MODE_PRIVATE)
+                    val managedRaw = prefs.getString(NightlyRolloverReceiver.KEY_MANAGED, "[]") ?: "[]"
+                    val list = ArrayList<Map<String, Any>>()
+                    try {
+                        val arr = JSONArray(managedRaw)
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            list.add(
+                                mapOf(
+                                    "taskId" to o.optString("taskId"),
+                                    "date" to o.optString("date"),
+                                    "hour" to o.optInt("hour"),
+                                    "minute" to o.optInt("minute"),
+                                    "message" to o.optString("message"),
+                                ),
+                            )
+                        }
+                    } catch (_: Exception) {}
+                    result.success(
+                        mapOf(
+                            "managed" to list,
+                            "lastDate" to (prefs.getString(NightlyRolloverReceiver.KEY_LAST_DATE, null) ?: ""),
+                            "lastSummary" to (prefs.getString(NightlyRolloverReceiver.KEY_LAST_SUMMARY, null) ?: ""),
+                        ),
+                    )
                 }
                 "refresh" -> {
                     val rows = call.argument<List<*>>("rows").orEmpty().take(4)

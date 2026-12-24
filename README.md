@@ -79,6 +79,21 @@
 
 换设备前，可在 **备份与恢复** 中导出含附件的 ZIP 备份。遇到冲突时，**恢复副本** 会另建一条任务，**不恢复** 会收起该版本。两种操作都会保留当前任务。
 
+## AI 插件联动（Antigravity）
+
+从 **v4.1.0** 起，Windows 桌面端内置本机安全联动接口，可配合 Antigravity 插件实现：
+- 聊天中识别到个人待办时弹出可点击卡片，确认后先查冲突、再问闹钟提前量并写入如期清单；
+- Windows 右下角置顶闹钟弹窗（独立于系统通知权限），自带 `alarm.wav` 醒目铃声及 **「已完成 / 稍后 5 分钟 / 知道了」** 按钮，重复任务（每天/工作日/每周）真正循环响，任务完成/删除/改期后不误响；
+- 支持 `dateFrom`/`dateTo` 整周/整月查询与「固定时间」任务保护。
+
+**安装方式（Windows）**：在 Release 下载 `OnSchedule-Antigravity-Plugin-v*.zip` 并解压，在解压出的 `onschedule` 目录右键打开 PowerShell 运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+安装前提：需要 **Node.js**（离线直连 SQLite 需要 **22.13+**；旧版 Node 仍可在如期清单桌面端打开时通过实时接口使用）及 **OnSchedule v4.1.0+**。脚本会自动将插件安装到 `%USERPROFILE%\.gemini\config\plugins\onschedule` 并生成本机路径配置，不含任何个人数据。
+
 ## 获取安装包 / 自行构建
 
 1. 前往仓库右侧 **[Releases](../../releases)** 页面，直接下载最新版本的安装包（推荐，永久保存）：

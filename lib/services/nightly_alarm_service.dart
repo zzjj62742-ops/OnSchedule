@@ -74,12 +74,27 @@ class NightlyAlarmService {
   NightlyAlarmService._();
 
   static const prefEnabled = 'nightly_alarm_rollover_enabled';
+  static const prefRolloverHour = 'nightly_alarm_rollover_hour';
+  static const prefRolloverMinute = 'nightly_alarm_rollover_minute';
   static const prefRegistry = 'nightly_managed_alarms';
   static const prefLastDate = 'nightly_last_run_date';
   static const prefLastSummary = 'nightly_last_summary';
   static const labelPrefix = '如期 · ';
   static const rolloverHour = 20;
   static const rolloverMinute = 0;
+
+  static int rolloverHourOf(SharedPreferences? prefs) {
+    final v = prefs?.getInt(prefRolloverHour) ?? rolloverHour;
+    return v >= 0 && v <= 23 ? v : rolloverHour;
+  }
+
+  static int rolloverMinuteOf(SharedPreferences? prefs) {
+    final v = prefs?.getInt(prefRolloverMinute) ?? rolloverMinute;
+    return v >= 0 && v <= 59 ? v : rolloverMinute;
+  }
+
+  static String formatTime(int hour, int minute) =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
 
   static String dateKey(DateTime dt) {
     final local = dt.toLocal();
@@ -100,14 +115,18 @@ class NightlyAlarmService {
     return labeled.length <= 120 ? labeled : labeled.substring(0, 120);
   }
 
-  static DateTime nextRolloverTime(DateTime now) {
+  static DateTime nextRolloverTime(
+    DateTime now, {
+    int hour = rolloverHour,
+    int minute = rolloverMinute,
+  }) {
     final local = now.toLocal();
     final todayRun = DateTime(
       local.year,
       local.month,
       local.day,
-      rolloverHour,
-      rolloverMinute,
+      hour,
+      minute,
     );
     return local.isBefore(todayRun)
         ? todayRun
@@ -115,8 +134,8 @@ class NightlyAlarmService {
             local.year,
             local.month,
             local.day + 1,
-            rolloverHour,
-            rolloverMinute,
+            hour,
+            minute,
           );
   }
 

@@ -600,6 +600,15 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                 isActive: task.repeatRule != RepeatRule.none,
               ),
             ),
+            _SchedulePill(
+              icon: task.isFixed ? Icons.lock_rounded : Icons.lock_open_rounded,
+              label: task.isFixed
+                  ? tr('固定时间', 'Fixed')
+                  : tr('可调整', 'Flexible'),
+              isActive: task.isFixed,
+              onTap: () => widget.controller
+                  .updateTask(task.copyWith(isFixed: !task.isFixed)),
+            ),
             if (Platform.isAndroid &&
                 (task.reminderAt != null || task.dueDate != null))
               _SchedulePill(
@@ -620,8 +629,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                         title: Text(tr('任务超过 24 小时', 'More than 24 hours away')),
                         content: Text(
                           tr(
-                            'Android 系统闹钟只能设定最近 24 小时内的时:分，无法指定具体日期。建议开启「设置 → 声音、提醒与通知 → 每晚 20:00 同步明日系统闹钟」，到期前一晚会自动为你订好。\n\n仍要现在先把最近的 ${target.hour.toString().padLeft(2, "0")}:${target.minute.toString().padLeft(2, "0")} 设为系统闹钟吗？',
-                            'Android system alarms only support HH:mm within the next 24 hours. Consider enabling "Settings → Sound & alerts → Daily 20:00 alarm sync".\n\nSet the next ${target.hour.toString().padLeft(2, "0")}:${target.minute.toString().padLeft(2, "0")} alarm anyway?',
+                            'Android 系统闹钟只能设定最近 24 小时内的时:分，无法指定具体日期。建议开启「设置 → 声音、提醒与通知 → 每晚 ${widget.controller.nightlyRolloverTimeLabel} 同步明日系统闹钟」，到期前一晚会自动为你订好。\n\n仍要现在先把最近的 ${target.hour.toString().padLeft(2, "0")}:${target.minute.toString().padLeft(2, "0")} 设为系统闹钟吗？',
+                            'Android system alarms only support HH:mm within the next 24 hours. Consider enabling "Settings → Sound & alerts → Daily ${widget.controller.nightlyRolloverTimeLabel} alarm sync".\n\nSet the next ${target.hour.toString().padLeft(2, "0")}:${target.minute.toString().padLeft(2, "0")} alarm anyway?',
                           ),
                         ),
                         actions: [

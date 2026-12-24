@@ -117,6 +117,7 @@ class DatabaseService {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL,
           is_pinned INTEGER NOT NULL DEFAULT 0,
+          is_fixed INTEGER NOT NULL DEFAULT 0,
           is_trashed INTEGER NOT NULL DEFAULT 0,
           is_deleted INTEGER NOT NULL DEFAULT 0
         )
@@ -186,7 +187,7 @@ class DatabaseService {
       final columns = (await db.rawQuery('PRAGMA table_info(tasks)'))
           .map((row) => row['name'])
           .toSet();
-      for (final column in ['is_trashed', 'is_pinned']) {
+      for (final column in ['is_trashed', 'is_pinned', 'is_fixed']) {
         if (!columns.contains(column)) {
           await db.execute(
               'ALTER TABLE tasks ADD COLUMN $column INTEGER NOT NULL DEFAULT 0');
@@ -196,7 +197,7 @@ class DatabaseService {
 
     return factory.openDatabase(dbPath,
         options: OpenDatabaseOptions(
-            version: 3, onCreate: onCreate, onUpgrade: onUpgrade));
+            version: 4, onCreate: onCreate, onUpgrade: onUpgrade));
   }
 
   // ---------- Task Lists ----------

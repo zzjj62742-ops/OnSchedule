@@ -58,14 +58,79 @@ class AppController extends ChangeNotifier {
   bool _rollingOver = false;
   bool get nightlyRolloverEnabled =>
       ReminderService.instance.nightlyRolloverEnabled;
+  int get nightlyRolloverHour => ReminderService.instance.nightlyRolloverHour;
+  int get nightlyRolloverMinute =>
+      ReminderService.instance.nightlyRolloverMinute;
+  String get nightlyRolloverTimeLabel =>
+      ReminderService.instance.nightlyRolloverTimeLabel;
   String? get nightlyLastDate =>
       _prefs?.getString(NightlyAlarmService.prefLastDate);
   String? get nightlyLastSummary =>
       _prefs?.getString(NightlyAlarmService.prefLastSummary);
   int get nightlyManagedCount => NightlyAlarmService.loadRegistry(_prefs).length;
 
+  List<ManagedAlarm> _upcomingNativeAlarms() {
+    final now = DateTime.now().toLocal();
+    final cutoff = DateTime(now.year, now.month, now.day + 14);
+    final out = <ManagedAlarm>[];
+    for (final t in _tasks) {
+      if (t.isCompleted || t.isTrashed || t.isDeleted) continue;
+      final when = ReminderService.instance.effectiveTime(t)?.toLocal();
+      if (when == null || when.isAfter(cutoff)) continue;
+      out.add(ManagedAlarm(
+        taskId: t.id,
+        date: NightlyAlarmService.dateKey(when),
+        hour: when.hour,
+        minute: when.minute,
+        message: NightlyAlarmService.formatLabel(t),
+      ));
+    }
+    return out;
+  }
+
+  Future<void> _persistAlarmSnapshots({List<ManagedAlarm>? managed}) async {
+    if (enableLocalApi &&
+        (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      await LocalApiService.writeActiveReminders(
+        _tasks,
+        ReminderService.instance.effectiveTime,
+      );
+    }
+    if (Platform.isAndroid) {
+      await ReminderService.instance.configureNativeNightlyRollover(
+        enabled: nightlyRolloverEnabled,
+        hour: nightlyRolloverHour,
+        minute: nightlyRolloverMinute,
+        upcomingTasks: _upcomingNativeAlarms(),
+        managed: managed,
+      );
+    }
+  }
+
+  Future<void> refreshNightlyStatusFromNative() async {
+    if (!Platform.isAndroid) return;
+    final st = await ReminderService.instance.getNativeNightlyRolloverStatus();
+    if (st == null) return;
+    await NightlyAlarmService.saveRegistry(_prefs, st.managed);
+    if (st.lastDate.isNotEmpty) {
+      await _prefs?.setString(NightlyAlarmService.prefLastDate, st.lastDate);
+    }
+    if (st.lastSummary.isNotEmpty) {
+      await _prefs?.setString(
+          NightlyAlarmService.prefLastSummary, st.lastSummary);
+    }
+    notifyListeners();
+  }
+
   Future<void> setNightlyRolloverEnabled(bool enabled) async {
     await ReminderService.instance.setNightlyRolloverEnabled(enabled);
+    await _persistAlarmSnapshots();
+    notifyListeners();
+  }
+
+  Future<void> setNightlyRolloverTime(int hour, int minute) async {
+    await ReminderService.instance.setNightlyRolloverTime(hour, minute);
+    await _persistAlarmSnapshots();
     notifyListeners();
   }
 
@@ -74,6 +139,7 @@ class AppController extends ChangeNotifier {
     DateTime when,
     String message,
   ) async {
+    await refreshNightlyStatusFromNative();
     await NightlyAlarmService.recordManualAlarm(
       _prefs,
       ManagedAlarm(
@@ -83,6 +149,9 @@ class AppController extends ChangeNotifier {
         minute: when.toLocal().minute,
         message: message,
       ),
+    );
+    await _persistAlarmSnapshots(
+      managed: NightlyAlarmService.loadRegistry(_prefs),
     );
     notifyListeners();
   }
@@ -102,6 +171,7 @@ class AppController extends ChangeNotifier {
     _rollingOver = true;
     try {
       final refNow = now ?? DateTime.now();
+      await refreshNightlyStatusFromNative();
       final existing = NightlyAlarmService.loadRegistry(_prefs);
       final plan = NightlyAlarmService.planRollover(
         now: refNow,
@@ -172,6 +242,7 @@ class AppController extends ChangeNotifier {
         NightlyAlarmService.dateKey(refNow),
       );
       await _prefs?.setString(NightlyAlarmService.prefLastSummary, summary);
+      await _persistAlarmSnapshots(managed: nextRegistry);
       notifyListeners();
       return RolloverResult(
         tomorrowKey: plan.tomorrowKey,
@@ -705,6 +776,7 @@ class AppController extends ChangeNotifier {
     if (rescheduleReminders) {
       await ReminderService.instance.rescheduleAll(_tasks);
     }
+    unawaited(_persistAlarmSnapshots());
   }
 
   void selectSmartFilter(SmartFilter filter) {
@@ -845,6 +917,7 @@ class AppController extends ChangeNotifier {
     DateTime? dueDate,
     DateTime? reminderAt,
     RepeatRule repeatRule = RepeatRule.none,
+    bool isFixed = false,
   }) async {
     final now = DateTime.now().toUtc();
     final targetListId = listId ?? _activeListId ?? TaskList.inboxId;
@@ -857,6 +930,7 @@ class AppController extends ChangeNotifier {
       dueDate: dueDate?.toUtc(),
       reminderAt: reminderAt?.toUtc(),
       repeatRule: repeatRule,
+      isFixed: isFixed,
       createdAt: now,
       updatedAt: now,
     );
@@ -1287,6 +1361,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _scheduleAutoSync() {
+    unawaited(_persistAlarmSnapshots());
     if (!_webDavConfig.isConfigured || !_webDavConfig.autoSync) return;
     _autoSyncDebounce?.cancel();
     _autoSyncDebounce = Timer(const Duration(seconds: 4), () {

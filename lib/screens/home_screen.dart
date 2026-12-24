@@ -195,9 +195,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _widgetChannel.setMethodCallHandler((call) async {
         if (call.method == 'openTask') {
           _queueWidgetTask(call.arguments as String);
+        } else if (call.method == 'openRollover') {
+          _queueNightlyRollover();
         }
       });
       _takeInitialTask();
+      _widgetChannel.invokeMethod<bool>('initialRollover').then((pending) {
+        if (pending == true && mounted) _queueNightlyRollover();
+      }).catchError((_) {});
       if (ReminderService.instance.consumePendingRolloverLaunch()) {
         _queueNightlyRollover();
       }
@@ -290,6 +295,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _clock.tick(DateTime.now());
       widget.controller.refreshDay();
+      if (Platform.isAndroid) {
+        unawaited(widget.controller.refreshNightlyStatusFromNative());
+      }
       UpdateService.instance.poll();
       widget.controller.syncIfDue();
     }

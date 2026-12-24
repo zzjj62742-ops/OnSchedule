@@ -27,6 +27,39 @@ void main() {
       NightlyAlarmService.nextRolloverTime(DateTime(2026, 12, 25, 20, 0)),
       DateTime(2026, 12, 26, 20, 0),
     );
+    expect(
+      NightlyAlarmService.nextRolloverTime(
+        DateTime(2026, 12, 25, 21, 0),
+        hour: 22,
+        minute: 30,
+      ),
+      DateTime(2026, 12, 25, 22, 30),
+    );
+    expect(
+      NightlyAlarmService.nextRolloverTime(
+        DateTime(2026, 12, 25, 22, 30),
+        hour: 22,
+        minute: 30,
+      ),
+      DateTime(2026, 12, 26, 22, 30),
+    );
+  });
+
+  test('rollover time prefs default to 20:00 and clamp invalid values',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    expect(NightlyAlarmService.rolloverHourOf(prefs), 20);
+    expect(NightlyAlarmService.rolloverMinuteOf(prefs), 0);
+    await prefs.setInt(NightlyAlarmService.prefRolloverHour, 22);
+    await prefs.setInt(NightlyAlarmService.prefRolloverMinute, 15);
+    expect(NightlyAlarmService.rolloverHourOf(prefs), 22);
+    expect(NightlyAlarmService.rolloverMinuteOf(prefs), 15);
+    expect(NightlyAlarmService.formatTime(22, 15), '22:15');
+    await prefs.setInt(NightlyAlarmService.prefRolloverHour, 99);
+    await prefs.setInt(NightlyAlarmService.prefRolloverMinute, -5);
+    expect(NightlyAlarmService.rolloverHourOf(prefs), 20);
+    expect(NightlyAlarmService.rolloverMinuteOf(prefs), 0);
   });
 
   test('planRollover dismisses stale alarms, keeps unchanged, sets new', () {

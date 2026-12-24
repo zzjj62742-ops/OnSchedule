@@ -5,6 +5,7 @@ import 'package:onschedule/language.dart';
 import '../services/backup.dart';
 import '../services/sync_history.dart';
 import '../services/attachment_service.dart';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -209,6 +210,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   String? _alarmMessage;
   bool _runningRollover = false;
   String? _rolloverMessage;
+  bool _canOverlay = false;
 
   bool _statusIsError = false;
   bool _resolving = false;
@@ -253,6 +255,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     _autoStart = DesktopService.instance.autoStart;
     _silentStart = DesktopService.instance.silentStart;
     _minimizeToTray = DesktopService.instance.minimizeToTray;
+    if (Platform.isAndroid && widget.page == PrefPage.alerts) {
+      unawaited(widget.controller.refreshNightlyStatusFromNative());
+      unawaited(ReminderService.instance.canDrawOverlays().then((ok) {
+        if (mounted) setState(() => _canOverlay = ok);
+      }));
+    }
   }
 
   @override
@@ -635,16 +643,72 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             const Divider(height: 20),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(tr('每晚 20:00 同步明日系统闹钟',
-                  'Daily 20:00 system alarm sync')),
+              title: Text(tr(
+                  '每晚 ${widget.controller.nightlyRolloverTimeLabel} 同步明日系统闹钟',
+                  'Daily ${widget.controller.nightlyRolloverTimeLabel} system alarm sync')),
               subtitle: Text(tr(
-                '每天 20:00 提醒清理昨日由如期清单设定的系统闹钟，并按明日日程更新闹钟（仅处理带“如期 · ”标记的闹钟）。',
-                'Daily 20:00 prompt to clear yesterday\'s OnSchedule alarms and set tomorrow\'s.',
+                '每天定时提醒清理昨日由如期清单设定的系统闹钟，并按明日日程更新闹钟（仅处理带“如期 · ”标记的闹钟）。',
+                'Daily prompt to clear yesterday\'s OnSchedule alarms and set tomorrow\'s.',
               )),
               value: widget.controller.nightlyRolloverEnabled,
               onChanged: (v) async {
                 await widget.controller.setNightlyRolloverEnabled(v);
                 if (mounted) setState(() {});
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              enabled: widget.controller.nightlyRolloverEnabled,
+              title: Text(tr('每晚同步时间', 'Daily sync time')),
+              subtitle: Text(tr(
+                '默认 20:00，点击可改成 21:00、22:00 或任意时刻',
+                'Default 20:00. Tap to pick any time.',
+              )),
+              trailing: Text(
+                widget.controller.nightlyRolloverTimeLabel,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: widget.controller.nightlyRolloverEnabled
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.outline,
+                    ),
+              ),
+              onTap: () async {
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay(
+                    hour: widget.controller.nightlyRolloverHour,
+                    minute: widget.controller.nightlyRolloverMinute,
+                  ),
+                );
+                if (picked == null) return;
+                await widget.controller
+                    .setNightlyRolloverTime(picked.hour, picked.minute);
+                if (mounted) setState(() {});
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('后台自动设置权限', 'Background alarm permission')),
+              subtitle: Text(
+                _canOverlay
+                    ? tr(
+                        '已开启：到点将直接在后台清理旧闹钟并设定明日系统闹钟（无需点击通知）。',
+                        'Enabled: system alarms roll over automatically in the background.',
+                      )
+                    : tr(
+                        '未开启：Android 10+ 会拦截后台拉起系统闹钟。点此开启「显示在其他应用上层」即可全自动执行。',
+                        'Off: tap to allow overlay permission so alarms roll over automatically without tapping notifications.',
+                      ),
+              ),
+              trailing: Icon(
+                _canOverlay ? Icons.check_circle_outline : Icons.open_in_new,
+                color: _canOverlay ? Colors.green : null,
+              ),
+              onTap: () async {
+                await ReminderService.instance.openOverlaySettings();
+                await Future<void>.delayed(const Duration(milliseconds: 600));
+                final ok = await ReminderService.instance.canDrawOverlays();
+                if (mounted) setState(() => _canOverlay = ok);
               },
             ),
             ListTile(
@@ -691,7 +755,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         ],
         if (p == PrefPage.update) UpdatePanel(widget.controller),
         if (p == PrefPage.about) ...[
-          Text('如期清单 · OnSchedule 4.0.0'),
+          Text('如期清单 · OnSchedule 4.1.0'),
           Align(
               alignment: Alignment.centerLeft,
               child: TextButton(

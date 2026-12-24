@@ -1,0 +1,12 @@
+{
+  "name": "onschedule",
+  "displayName": "如期清单 · OnSchedule",
+  "version": "1.0.0",
+  "description": "连接本地如期清单（OnSchedule）：聊天时轻量识别待办并询问闹钟提前量，自动规划日程、避免冲突，并触发醒目的 Windows 弹窗铃声提醒。",
+  "logo": "assets/app_icon.png",
+  "suggestedPrompts": [
+    "帮我看看今天如期清单里有哪些任务",
+    "明天下午两点有组会，帮我安排日程并设闹钟",
+    "帮我检查一下目前有哪些待响的闹钟提醒"
+  ]
+}

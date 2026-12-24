@@ -52,6 +52,7 @@ void main() {
           DateTime? dueDate,
           DateTime? reminderAt,
           RepeatRule repeatRule = RepeatRule.none,
+          bool isFixed = false,
         }) async {
           final t = TaskItem(
             id: 't-${tasks.length + 1}',
@@ -62,6 +63,7 @@ void main() {
             dueDate: dueDate,
             reminderAt: reminderAt,
             repeatRule: repeatRule,
+            isFixed: isFixed,
             createdAt: now,
             updatedAt: now,
           );
@@ -179,5 +181,56 @@ void main() {
     final (delCode, _) = await call('DELETE', '/tasks/$id');
     expect(delCode, 200);
     expect(tasks.single.isTrashed, isTrue);
+  });
+
+  test('supports isFixed, date range queries, and active_reminders snapshot',
+      () async {
+    await call(
+      'POST',
+      '/tasks',
+      body: {
+        'title': '固定组会',
+        'dueDate': DateTime(2026, 12, 26, 14, 0).toUtc().toIso8601String(),
+        'reminderAt': DateTime(2026, 12, 26, 13, 30).toUtc().toIso8601String(),
+        'isFixed': true,
+      },
+    );
+    await call(
+      'POST',
+      '/tasks',
+      body: {
+        'title': '弹性任务',
+        'dueDate': DateTime(2026, 12, 28, 10, 0).toUtc().toIso8601String(),
+      },
+    );
+    await call('POST', '/tasks', body: {'title': '未排期任务'});
+
+    final (rCode, rBody) = await call(
+      'GET',
+      '/tasks?dateFrom=2026-12-26&dateTo=2026-12-30',
+    );
+    expect(rCode, 200);
+    final ranged = rBody['tasks'] as List;
+    expect(ranged.length, 2);
+    expect(
+      (ranged.firstWhere((e) => (e as Map)['title'] == '固定组会')
+          as Map)['isFixed'],
+      isTrue,
+    );
+
+    final (_, uBody) = await call(
+      'GET',
+      '/tasks?dateFrom=2026-12-26&dateTo=2026-12-30&includeUnscheduled=true',
+    );
+    expect((uBody['tasks'] as List).length, 3);
+
+    final snap = File('${tempDir.path}/active_reminders.json');
+    await LocalApiService.writeActiveReminders(
+      tasks,
+      (t) => t.reminderAt,
+      targetFile: snap,
+    );
+    final decoded = jsonDecode(await snap.readAsString()) as Map;
+    expect((decoded['tasks'] as Map).length, 1);
   });
 }
