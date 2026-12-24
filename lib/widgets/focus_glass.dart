@@ -1,301 +1,314 @@
-import 'package:onschedule/language.dart';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+/// Replacement for the FocusGlass slot in OnSchedule 3.8.10.
+/// Both platforms use the approved in-plane flip. The app owns the timer.
 class FocusGlass extends StatefulWidget {
   final double progress;
   final double Function() sample;
-  final bool flowing, started;
+  final bool flowing, started, forwardFlip;
   final int turns;
+  final String label;
+  final Duration flipDuration;
   const FocusGlass(
       {super.key,
       required this.progress,
       required this.sample,
       required this.flowing,
       required this.started,
-      required this.turns});
-
+      required this.turns,
+      this.forwardFlip = false,
+      this.label = '沙漏',
+      this.flipDuration = const Duration(milliseconds: 780)});
   @override
   State<FocusGlass> createState() => _FocusGlassState();
 }
 
-class _FocusGlassState extends State<FocusGlass> with TickerProviderStateMixin {
-  late final flip = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 780),
-      value: widget.started ? 1 : 0);
-  late final flow = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1200));
+class _FocusGlassState extends State<FocusGlass>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController clock =
+      AnimationController(vsync: this, duration: widget.flipDuration);
+  bool flipping = false;
+  bool reduced = false;
   @override
   void initState() {
     super.initState();
-    if (widget.flowing) flow.repeat();
+    clock.addStatusListener((s) {
+      if (s == AnimationStatus.completed && flipping) {
+        setState(() => flipping = false);
+        _sync();
+      }
+    });
   }
 
   @override
-  void didUpdateWidget(FocusGlass oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.turns != oldWidget.turns) {
-      flip.forward(from: 0);
-    } else if (!widget.started) {
-      flip.value = 0;
-    } else if (!flip.isAnimating) {
-      flip.value = 1;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reduced = MediaQuery.disableAnimationsOf(context);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(FocusGlass old) {
+    super.didUpdateWidget(old);
+    final turn = widget.turns != old.turns ||
+        (!old.started && widget.started && widget.progress == 0);
+    if (turn && widget.started && !reduced) {
+      flipping = true;
+      clock.stop();
+      clock.duration = widget.flipDuration;
+      clock.forward(from: 0);
     }
-    if (widget.flowing != oldWidget.flowing) {
-      if (widget.flowing) {
-        flow.repeat();
-      } else {
-        flow.stop();
+    _sync();
+  }
+
+  void _sync() {
+    if (!widget.started || reduced) {
+      clock.stop();
+      flipping = false;
+    } else if (!flipping) {
+      if (widget.flowing && !clock.isAnimating) {
+        clock.duration = const Duration(seconds: 3);
+        if (clock.value >= 1) clock.value = 0;
+        clock.repeat();
+      } else if (!widget.flowing && clock.isAnimating) {
+        clock.stop();
+      }
+    }
+    if (!widget.started && clock.value != 0) clock.value = 0;
+  }
+
+  @override
+  void dispose() {
+    clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mobile = widget.forwardFlip;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final f = widget.progress.clamp(0.0, 1.0).toDouble();
+    final layer = !widget.started
+        ? Image.asset('assets/idle.webp',
+            fit: BoxFit.contain, filterQuality: FilterQuality.medium)
+        : _Clip(
+            key: ValueKey((widget.turns, flipping)),
+            name: flipping ? 'flip' : 'flow',
+            clock: clock,
+            frozen: reduced,
+            frames: flipping ? 20 : 72);
+    return Semantics(
+        label: widget.label,
+        value: '${(100 * f).round()}%',
+        child: RepaintBoundary(
+            child: CustomPaint(
+                painter: _Atmosphere(f, mobile, dark, clock,
+                    widget.flowing && !reduced ? widget.sample : null),
+                child: Center(
+                    child: FractionallySizedBox(
+                        widthFactor: mobile ? .992 : .868,
+                        heightFactor: mobile ? .992 : .868,
+                        child: ExcludeSemantics(child: layer))))));
+  }
+}
+
+/// Stream composited WebP frames in order. No list of 72 decoded images.
+class _Clip extends StatefulWidget {
+  final String name;
+  final AnimationController clock;
+  final bool frozen;
+  final int frames;
+  const _Clip(
+      {super.key,
+      required this.name,
+      required this.clock,
+      required this.frozen,
+      required this.frames});
+  @override
+  State<_Clip> createState() => _ClipState();
+}
+
+class _ClipState extends State<_Clip> {
+  ui.Codec? codec;
+  ui.Image? visible;
+  int shown = -1;
+  bool reading = false, failed = false;
+  int get target => widget.frozen
+      ? 0
+      : math.min(
+          widget.frames - 1, (widget.clock.value * widget.frames).floor());
+  @override
+  void initState() {
+    super.initState();
+    widget.clock.addListener(_tick);
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      final data = await rootBundle.load('assets/${widget.name}.webp');
+      final c = await ui.instantiateImageCodec(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      if (!mounted) {
+        c.dispose();
+        return;
+      }
+      if (c.frameCount != widget.frames) {
+        c.dispose();
+        throw StateError('Unexpected frame count');
+      }
+      codec = c;
+      _tick();
+    } catch (e) {
+      _error(e);
+    }
+  }
+
+  void _error(Object e) {
+    if (!mounted) return;
+    debugPrint('FocusGlass: $e');
+    setState(() => failed = true);
+  }
+
+  @override
+  void didUpdateWidget(_Clip old) {
+    super.didUpdateWidget(old);
+    _tick();
+  }
+
+  Future<void> _tick() async {
+    final c = codec;
+    if (reading || failed || c == null || shown == target) return;
+    reading = true;
+    try {
+      // An animated WebP stores delta frames. Decode skipped frames too,
+      // but cap synchronous catch-up per tick so resuming from background
+      // never stalls the UI thread.
+      final goal = target;
+      int steps = 0;
+      while (mounted && shown != goal && steps < 12) {
+        final frame = await c.getNextFrame();
+        if (!mounted) {
+          frame.image.dispose();
+          break;
+        }
+        shown = (shown + 1) % widget.frames;
+        steps++;
+        if (shown == goal || steps == 12) {
+          final prev = visible;
+          setState(() => visible = frame.image);
+          if (prev != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              prev.dispose();
+            });
+          }
+        } else {
+          frame.image.dispose();
+        }
+      }
+    } catch (e) {
+      _error(e);
+    } finally {
+      reading = false;
+      if (!mounted) {
+        c.dispose();
+      } else if (!failed && shown != target) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _tick();
+        });
       }
     }
   }
 
   @override
   void dispose() {
-    flip.dispose();
-    flow.dispose();
+    widget.clock.removeListener(_tick);
+    if (!reading) codec?.dispose();
+    visible?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    return RepaintBoundary(
-        child: Semantics(
-            label: tr('沙漏', 'Hourglass'),
-            value: tr('已完成 ${(100 * widget.progress).round()}%',
-                '${(100 * widget.progress).round()}% complete'),
-            child: CustomPaint(
-                painter: _GlassPainter(flip, flow, widget.progress,
-                    widget.started, dark, reduce, widget.sample))));
+    if (visible == null || failed) {
+      return Image.asset(
+          widget.name == 'flip' ? 'assets/idle.webp' : 'assets/ready.webp',
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium);
+    }
+    return RawImage(
+        image: visible,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium);
   }
 }
 
-class _GlassPainter extends CustomPainter {
-  final Animation<double> flip, flow;
-  final double progress;
-  final bool started, dark, reduce;
-  final double Function() sample;
-  _GlassPainter(this.flip, this.flow, this.progress, this.started, this.dark,
-      this.reduce, this.sample)
-      : super(repaint: reduce ? null : Listenable.merge([flip, flow]));
+class _Atmosphere extends CustomPainter {
+  _Atmosphere(
+      this.p, this.mobile, this.dark, Animation<double> animation, this.sample)
+      : super(repaint: sample == null || mobile ? null : animation);
+  final double Function()? sample;
+  final double p;
+  final bool mobile, dark;
 
-  static final bowl = Path()
-    ..moveTo(16, 18)
-    ..lineTo(164, 18)
-    ..cubicTo(172, 100, 99, 100, 99, 130)
-    ..cubicTo(99, 160, 172, 160, 164, 242)
-    ..lineTo(16, 242)
-    ..cubicTo(8, 160, 81, 160, 81, 130)
-    ..cubicTo(81, 100, 8, 100, 16, 18)
-    ..close();
-
-  static Path star(double x, double y, double r, {int points = 4}) {
-    final path = Path();
-    for (int i = 0; i < points * 2; i++) {
-      final a = math.pi * i / points;
-      final d = i.isEven ? r : r * (points == 4 ? 0.32 : .52);
-      final p = Offset(x + math.sin(a) * d, y - math.cos(a) * d);
-      if (i == 0) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
-    }
-    return path..close();
-  }
-
-  static final _random = math.Random(7);
-  static final grains = List.generate(
-      260,
-      (_) => Offset(
-          10 + _random.nextDouble() * 160, 10 + _random.nextDouble() * 240));
   @override
-  void paint(Canvas canvas, Size size) {
-    final elapsed = reduce ? progress : sample();
-    final scale = math.min(size.width, size.height) / 360;
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.scale(scale);
-    const ink = Color(0xff38366d);
-    const accent = Color(0xffffb240);
-    const gold = Color(0xffffdc72);
-    const sky = Color(0xff94baff);
-    Paint fill(Color c) => Paint()..color = c;
-    Paint line(Color c, double width) => fill(c)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(Offset.zero, 156,
-        fill(dark ? const Color(0xff282949) : const Color(0xffebefff)));
-    canvas.drawCircle(Offset.zero, 164, line(sky.withAlpha(84), 1.4));
-    if (elapsed > 0) {
-      canvas.drawArc(const Rect.fromLTWH(-164, -164, 328, 328), -math.pi / 2,
-          2 * math.pi * elapsed, false, line(const Color(0xff8283eb), 3));
-    }
-    for (final (x, y, r, c) in const [
-      (-121.0, -64.0, 13.0, accent),
-      (123.0, 57.0, 12.0, accent),
-      (111.0, -90.0, 8.0, sky),
-      (-106.0, 94.0, 8.0, sky),
-      (-97.0, -46.0, 5.0, sky),
-      (101.0, 39.0, 5.0, sky),
-      (136.0, -32.0, 5.0, gold),
-      (-134.0, 32.0, 5.0, gold)
-    ]) {
-      canvas.drawPath(star(x, y, r), fill(c));
-    }
-    canvas.drawOval(
-        const Rect.fromLTWH(-85, 128, 170, 12), fill(sky.withAlpha(72)));
-    final turn = reduce
-        ? (started ? 1.0 : 0.0)
-        : Curves.easeInOutCubic.transform(flip.value);
-    canvas.rotate((turn - 1) * math.pi);
-    canvas.translate(-90, -130);
-    canvas.drawPath(
-        bowl, fill(dark ? const Color(0xff505680) : const Color(0xffadd7ff)));
-    canvas.save();
-    canvas.clipPath(bowl);
-    canvas.drawPath(
-        Path()
-          ..moveTo(25, 20)
-          ..cubicTo(20, 100, 88, 97, 88, 130)
-          ..cubicTo(88, 163, 20, 160, 25, 240)
-          ..lineTo(145, 240)
-          ..cubicTo(159, 162, 94, 164, 94, 130)
-          ..cubicTo(94, 96, 159, 98, 145, 20)
-          ..close(),
-        fill(dark ? const Color(0xff656e9c) : const Color(0xffe1f6ff)));
-    for (int i = 0; i < 2; i++) {
-      canvas.drawPath(
-          Path()
-            ..moveTo(0, 16)
-            ..lineTo(180, 16)
-            ..lineTo(180, 40)
-            ..quadraticBezierTo(88, 28, 0, 40)
-            ..close(),
-          fill(const Color(0x445f70dd)));
-      canvas.translate(180, 260);
-      canvas.rotate(math.pi);
-    }
-    final amount = elapsed.clamp(0.0, 1.0);
-    final surface = 130 - 103 * math.sqrt(1 - amount);
-    final floor = 236 - 74 * (1 - math.sqrt(1 - amount));
-    final pile = math.min(26.0, math.sqrt(amount) * 61);
-    final top = Path()
-      ..moveTo(0, surface)
-      ..quadraticBezierTo(90, surface + 7 * (1 - amount), 180, surface)
-      ..lineTo(180, 130)
-      ..lineTo(0, 130)
-      ..close();
-    final bottom = Path()
-      ..moveTo(0, floor)
-      ..cubicTo(58, floor, 77, floor - pile, 90, floor - pile)
-      ..cubicTo(103, floor - pile, 122, floor, 180, floor)
-      ..lineTo(180, 260)
-      ..lineTo(0, 260)
-      ..close();
-    final dust = Paint();
-    void drawSand(Path path) {
-      canvas.drawPath(path, fill(const Color(0xffffb348)));
-      canvas.save();
-      canvas.clipPath(path);
-      canvas.drawPath(path, line(const Color(0xffffe68b), 19));
-      canvas.drawPath(bowl, line(const Color(0x9bf47942), 29));
-      for (final p in grains) {
-        canvas.drawCircle(
-            p,
-            p.dx.floor() % 3 == 0 ? 1.45 : .85,
-            dust
-              ..color = p.dx.floor().isEven
-                  ? const Color(0xffef8840)
-                  : const Color(0xffffec99));
-      }
-      for (final p in const [
-        Offset(63, 65),
-        Offset(106, 86),
-        Offset(122, 51),
-        Offset(117, 195),
-        Offset(74, 174),
-        Offset(58, 209)
-      ]) {
-        canvas.drawPath(star(p.dx, p.dy, 5), fill(Colors.white));
-      }
-      canvas.restore();
-    }
-
-    if (amount < 1) drawSand(top);
-    if (amount > 0) drawSand(bottom);
-    if (started && turn > .985 && amount < 1) {
-      final length = floor - pile - 129;
-      canvas.drawLine(
-          const Offset(90, 128),
-          Offset(90, floor - pile + 1),
+  void paint(Canvas c, Size s) {
+    final k = math.min(s.width, s.height) / (mobile ? 320 : 340);
+    c.save();
+    c.translate(s.width / 2, s.height / 2);
+    c.scale(k);
+    final gold = dark ? const Color(0xFFEFB95E) : const Color(0xFFF1B64D);
+    if (!mobile) {
+      const center = Offset(0, 10);
+      c.drawCircle(
+          center,
+          145,
           Paint()
-            ..strokeWidth = .85
-            ..color = accent.withAlpha(155));
-      for (int i = 0; i < 32; i++) {
-        final age = (i / 32 + flow.value * 3) % 1;
-        canvas.drawCircle(
-            Offset(90 + math.sin(i * 12.3) * (.7 + age * 1.4),
-                129 + length * age * age),
-            .6 + (i % 3) * .23,
-            dust
-              ..color =
-                  i.isEven ? accent : Color.lerp(accent, Colors.white, .45)!);
+            ..shader = RadialGradient(
+                    colors: [gold.withAlpha(dark ? 22 : 20), gold.withAlpha(0)])
+                .createShader(Rect.fromCircle(center: center, radius: 145)));
+      c.drawCircle(
+          Offset.zero,
+          152,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8
+            ..color = dark ? const Color(0x1AFFFFFF) : const Color(0x242A385C));
+      final elapsed = (sample?.call() ?? p).clamp(0.0, 1.0).toDouble();
+      if (elapsed > 0) {
+        c.drawArc(
+            const Rect.fromLTWH(-152, -152, 304, 304),
+            -math.pi / 2,
+            2 * math.pi * elapsed,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = 2.4
+              ..color = gold.withAlpha(dark ? 230 : 220));
       }
     }
-    for (int i = 0; i < 2; i++) {
-      canvas.drawPath(
-          Path()
-            ..moveTo(33, 45)
-            ..quadraticBezierTo(35, 67, 52, 80),
-          line(Colors.white.withAlpha(220), 7));
-      canvas.drawCircle(const Offset(61, 87), 3, fill(Colors.white));
-      canvas.drawPath(star(125, 66, 8), fill(Colors.white));
-      canvas.translate(180, 260);
-      canvas.rotate(math.pi);
-    }
-    canvas.restore();
-    canvas.drawPath(bowl, line(ink, 3.5));
-    for (int i = 0; i < 2; i++) {
-      void bar(double x, double y, double width, double height, Color c,
-          double stroke) {
-        final rect = RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, y, width, height), Radius.circular(height / 2));
-        canvas.drawRRect(rect, fill(c));
-        if (stroke > 0) {
-          canvas.drawRRect(rect, line(ink, stroke));
-        }
-      }
-
-      bar(11, 14, 158, 12, gold, 3);
-      bar(1, 1, 178, 20, const Color(0xff5b59ac), 3.5);
-      bar(3, 3, 174, 11, const Color(0xff929bfa), 0);
-      canvas.drawLine(const Offset(14, 7), const Offset(46, 7),
-          line(const Color(0xffe3e6ff), 3));
-      for (final x in [65.0, 115.0]) {
-        canvas.drawPath(star(x, 11, 5), fill(Colors.white));
-      }
-      canvas.drawCircle(const Offset(90, 12), 15, fill(gold));
-      canvas.drawCircle(const Offset(90, 12), 15, line(ink, 3));
-      canvas.drawPath(
-          star(90, 12, 10, points: 5), fill(const Color(0xfff59038)));
-      canvas.drawPath(
-          star(90, 12, 7, points: 5), fill(const Color(0xfffffae2)));
-      canvas.translate(180, 260);
-      canvas.rotate(math.pi);
-    }
-    canvas.restore();
+    // Keep the ground shadow separate from the PNG so it never rotates.
+    c.translate(-5, mobile ? 133 : 124);
+    c.scale(1, .114);
+    final area = Rect.fromCircle(center: Offset.zero, radius: mobile ? 85 : 78);
+    c.drawOval(
+        area,
+        Paint()
+          ..shader = RadialGradient(colors: [
+            dark ? const Color(0x73000000) : const Color(0x3829314B),
+            const Color(0x0029314B)
+          ]).createShader(area));
+    c.restore();
   }
 
   @override
-  bool shouldRepaint(_GlassPainter old) =>
-      progress != old.progress ||
-      started != old.started ||
-      dark != old.dark ||
-      reduce != old.reduce;
+  bool shouldRepaint(_Atmosphere old) =>
+      old.p != p ||
+      old.mobile != mobile ||
+      old.dark != dark ||
+      (old.sample == null) != (sample == null);
 }

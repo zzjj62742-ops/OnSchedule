@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:onschedule/language.dart';
 import 'dart:async';
@@ -267,13 +268,24 @@ class FocusPage extends StatelessWidget {
     seconds.dispose();
   }
 
+  bool get android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   Widget controls(BuildContext context, bool compact, Widget glass) {
     final cs = Theme.of(context).colorScheme;
     final active = clock.started;
     final tasks = controller.widgetTasks;
     final task = tasks.where((t) => t.id == clock.taskId).firstOrNull;
-    final title =
-        active ? clock.title : task?.title ?? tr('自由专注', 'Free focus');
+    final title = active
+        ? clock.title
+        : task?.title ??
+            (android ? tr('选择任务', 'Choose task') : tr('自由专注', 'Free focus'));
+    void begin() {
+      if (clock.started) return;
+      if (task == null && clock.taskId != null) clock.choose(null);
+      clock.begin();
+    }
+
     const presets = [15, 25, 45];
     final minutes = presets
         .where((m) => Duration(minutes: m) == clock.duration)
@@ -329,7 +341,10 @@ class FocusPage extends StatelessWidget {
                                         size: 18, color: cs.onSurfaceVariant)
                                   ]))))),
           const SizedBox(height: 12),
-          glass,
+          if (android)
+            _SwipeGlass(onStart: active ? null : begin, child: glass)
+          else
+            glass,
           const SizedBox(height: 10),
           if (active)
             time
@@ -356,62 +371,61 @@ class FocusPage extends StatelessWidget {
               key: const ValueKey('focusActions'),
               width: 196,
               height: 50,
-              child: active
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                          IconButton.outlined(
-                              tooltip: tr('音乐', 'Music'),
-                              onPressed: clock.toggleMusic,
-                              icon: Icon(clock.music
-                                  ? Icons.music_note
-                                  : Icons.music_off_outlined)),
-                          IconButton.filled(
-                              tooltip: clock.running
-                                  ? tr('暂停', 'Pause')
-                                  : tr('继续', 'Resume'),
-                              onPressed: clock.turning ? null : clock.toggle,
-                              iconSize: 28,
-                              padding: const EdgeInsets.all(10),
-                              icon: Icon(clock.running
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded)),
-                          IconButton.outlined(
-                              tooltip: tr('重置', 'Reset'),
-                              icon: const Icon(Icons.restart_alt_rounded),
-                              onPressed: () async {
-                                final ok = await showDialog<bool>(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                            title: Text(tr('重置本次专注？',
-                                                'Reset this session?')),
-                                            actions: [
-                                              TextButton(
-                                                  onPressed: () =>
-                                                      Navigator.pop(ctx),
-                                                  child:
-                                                      Text(tr('取消', 'Cancel'))),
-                                              FilledButton(
-                                                  onPressed: () =>
-                                                      Navigator.pop(ctx, true),
-                                                  child:
-                                                      Text(tr('重置', 'Reset')))
-                                            ]));
-                                if (ok == true && context.mounted) {
-                                  clock.reset();
-                                }
-                              })
-                        ])
-                  : FilledButton(
-                      onPressed: () {
-                        if (task == null && clock.taskId != null) {
-                          clock.choose(null);
-                        }
-                        clock.begin();
-                      },
-                      child: Text(tr('开始', 'Start'),
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w600)))),
+              child: android && (!active || clock.turning)
+                  ? null
+                  : active
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                              IconButton.outlined(
+                                  tooltip: tr('音乐', 'Music'),
+                                  onPressed: clock.toggleMusic,
+                                  icon: Icon(clock.music
+                                      ? Icons.music_note
+                                      : Icons.music_off_outlined)),
+                              IconButton.filled(
+                                  tooltip: clock.running
+                                      ? tr('暂停', 'Pause')
+                                      : tr('继续', 'Resume'),
+                                  onPressed:
+                                      clock.turning ? null : clock.toggle,
+                                  iconSize: 28,
+                                  padding: const EdgeInsets.all(10),
+                                  icon: Icon(clock.running
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded)),
+                              IconButton.outlined(
+                                  tooltip: tr('重置', 'Reset'),
+                                  icon: const Icon(Icons.restart_alt_rounded),
+                                  onPressed: () async {
+                                    final ok = await showDialog<bool>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                                title: Text(tr('重置本次专注？',
+                                                    'Reset this session?')),
+                                                actions: [
+                                                  TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.pop(ctx),
+                                                      child: Text(
+                                                          tr('取消', 'Cancel'))),
+                                                  FilledButton(
+                                                      onPressed: () =>
+                                                          Navigator.pop(
+                                                              ctx, true),
+                                                      child: Text(
+                                                          tr('重置', 'Reset')))
+                                                ]));
+                                    if (ok == true && context.mounted) {
+                                      clock.reset();
+                                    }
+                                  })
+                            ])
+                      : FilledButton(
+                          onPressed: begin,
+                          child: Text(tr('开始', 'Start'),
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)))),
         ]));
   }
 
@@ -450,6 +464,9 @@ class FocusPage extends StatelessWidget {
                                   final glass = SizedBox.square(
                                       dimension: size,
                                       child: FocusGlass(
+                                          forwardFlip: android,
+                                          label: tr('沙漏', 'Hourglass'),
+                                          flipDuration: FocusClock.flipTime,
                                           progress: clock.progress,
                                           sample: clock.sample,
                                           started: clock.started,
@@ -459,5 +476,38 @@ class FocusPage extends StatelessWidget {
                                 })))));
           }))
         ]));
+  }
+}
+
+class _SwipeGlass extends StatefulWidget {
+  const _SwipeGlass({required this.onStart, required this.child});
+  final VoidCallback? onStart;
+  final Widget child;
+  @override
+  State<_SwipeGlass> createState() => _SwipeGlassState();
+}
+
+class _SwipeGlassState extends State<_SwipeGlass> {
+  double dy = 0;
+  @override
+  Widget build(BuildContext context) {
+    final start = widget.onStart;
+    return Semantics(
+        hint: start == null
+            ? null
+            : tr('向上滑动沙漏开始专注', 'Swipe up to start focusing'),
+        onTap: start,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onVerticalDragStart: start == null ? null : (_) => dy = 0,
+          onVerticalDragUpdate: start == null ? null : (d) => dy += d.delta.dy,
+          onVerticalDragEnd: start == null
+              ? null
+              : (_) {
+                  if (dy <= -30) start();
+                },
+          child: widget.child,
+        ));
   }
 }
