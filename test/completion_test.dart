@@ -271,6 +271,11 @@ void main() {
     expect(railColor('任务'), isNot(Colors.transparent));
     final toggle = tester.getCenter(find.byTooltip('收起侧栏'));
     final tasks = tester.getCenter(find.byTooltip('任务'));
+    final settings = find.byTooltip('设置');
+    expect(settings, findsOneWidget);
+    final gear = tester.getCenter(settings);
+    expect(gear.dx, tasks.dx);
+    expect(gear.dy, greaterThan(730));
     expect(toggle.dx, greaterThan(tasks.dx));
     await tester.tap(find.byTooltip('收起侧栏'));
     await tester.pumpAndSettle();
@@ -279,6 +284,7 @@ void main() {
       await tester.tap(find.byTooltip(tab));
       await tester.pumpAndSettle();
       expect(find.byTooltip('展开侧边栏'), findsOneWidget);
+      expect(tester.getCenter(settings), gear);
       expect(find.text('默认清单'), findsNothing);
     }
     expect(tester.getCenter(find.byTooltip('展开侧边栏')).dx, lessThan(toggle.dx));
@@ -291,8 +297,9 @@ void main() {
     expect(find.text('新版本 9.0.0'), findsNothing);
     expect(find.byTooltip('云同步'), findsOneWidget);
     expect(find.text('默认清单'), findsOneWidget);
+    expect(tester.getCenter(settings), gear);
     expect(tester.getCenter(find.byTooltip('新建清单')).dx,
-        tester.getCenter(find.byTooltip('设置').last).dx);
+        tester.getCenter(find.byTooltip('搜索')).dx);
     await tester.longPress(find.text('学习'));
     await tester.pumpAndSettle();
     double menuY(String name) => tester.getCenter(find.text(name)).dy;

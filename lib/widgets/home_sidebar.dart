@@ -102,10 +102,12 @@ class HomeSidebar extends StatelessWidget {
                             tooltip: tr('搜索', 'Search'),
                             icon: const Icon(Icons.search_rounded, size: 21),
                             onPressed: () => go(onSearch))),
-                        last(IconButton(
-                            tooltip: tr('设置', 'Settings'),
-                            icon: const Icon(Icons.settings_outlined, size: 20),
-                            onPressed: () => go(onSettings)))
+                        if (inDrawer)
+                          last(IconButton(
+                              tooltip: tr('设置', 'Settings'),
+                              icon:
+                                  const Icon(Icons.settings_outlined, size: 20),
+                              onPressed: () => go(onSettings)))
                       ]),
                       const SizedBox(height: 16),
                       Expanded(

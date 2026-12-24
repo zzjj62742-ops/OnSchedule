@@ -478,7 +478,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               width: 56,
               child: Column(children: [
                 const SizedBox(height: 12),
-                for (var i = 0; i < (_showDesktopSidebar ? 3 : 4); i++) ...[
+                for (var i = 0; i < icons.length; i++) ...[
                   if (i == 3) const Spacer(),
                   IconButton(
                       tooltip: labels[i],
