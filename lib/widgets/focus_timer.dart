@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'focus_glass.dart';
+
 import 'package:flutter/material.dart';
 import '../models/task_item.dart';
 import '../services/reminder_service.dart';
@@ -16,19 +16,15 @@ class FocusClock extends ChangeNotifier {
   bool _picked = false;
   Duration duration = const Duration(minutes: 25);
   bool get running => deadline != null;
-  bool turning = false;
-  int turns = 0;
-  Timer? _turn;
-  bool get started => turning || running || left != duration;
-  void begin() {
-    if (started) return;
-    turning = true;
-    turns++;
+  bool? dim;
+  void setDim(bool value) {
+    dim = value;
     notifyListeners();
-    _turn = Timer(flipTime, () {
-      turning = false;
-      toggle();
-    });
+  }
+
+  bool get started => running || left != duration;
+  void begin() {
+    if (!started) toggle();
   }
 
   double get progress =>
@@ -42,7 +38,6 @@ class FocusClock extends ChangeNotifier {
         .clamp(0, 1);
   }
 
-  static const flipTime = Duration(milliseconds: 780);
   void suggest(TaskItem? task) {
     if (!started &&
         !_picked &&
@@ -162,8 +157,6 @@ class FocusClock extends ChangeNotifier {
     _timer?.cancel();
     unawaited(ReminderService.instance.scheduleFocus(null, ''));
     deadline = null;
-    _turn?.cancel();
-    turning = false;
     unawaited(sound());
     left = duration;
     notifyListeners();
@@ -173,7 +166,6 @@ class FocusClock extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_music?.dispose());
-    _turn?.cancel();
     _timer?.cancel();
     super.dispose();
   }
@@ -190,12 +182,14 @@ class FocusPage extends StatelessWidget {
   final FocusClock clock;
   final AppController controller;
   final bool wide;
+  final VoidCallback? onClose;
 
   const FocusPage({
     super.key,
     required this.clock,
     required this.controller,
     required this.wide,
+    this.onClose,
   });
 
   Future<void> editTime(BuildContext context) async {
@@ -271,231 +265,374 @@ class FocusPage extends StatelessWidget {
   bool get android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  Widget controls(BuildContext context, bool compact, Widget glass) {
-    final cs = Theme.of(context).colorScheme;
-    final active = clock.started;
-    final tasks = controller.widgetTasks;
-    final task = tasks.where((t) => t.id == clock.taskId).firstOrNull;
-    final title = active
-        ? clock.title
-        : task?.title ??
-            (android ? tr('选择任务', 'Choose task') : tr('自由专注', 'Free focus'));
-    void begin() {
-      if (clock.started) return;
-      if (task == null && clock.taskId != null) clock.choose(null);
-      clock.begin();
-    }
+  Future<void> resetSession(BuildContext context) async {
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: Text(tr('重置本次专注？', 'Reset this session?')),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(tr('取消', 'Cancel'))),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(tr('重置', 'Reset')))
+                ]));
+    if (ok == true && context.mounted && clock.started) clock.reset();
+  }
 
-    const presets = [15, 25, 45];
-    final minutes = presets
-        .where((m) => Duration(minutes: m) == clock.duration)
-        .firstOrNull;
-    final time = FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(clock.label,
+  Widget durationMenu(BuildContext context, Widget child) =>
+      PopupMenuButton<int>(
+          tooltip: tr('设置时长', 'Duration'),
+          onSelected: (m) {
+            if (clock.started) return;
+            if (m == 0) {
+              editTime(context);
+            } else {
+              clock.configure(Duration(minutes: m));
+            }
+          },
+          itemBuilder: (_) => [
+                for (final m in [15, 25, 45])
+                  PopupMenuItem(value: m, child: Text(tr('$m 分', '$m min'))),
+                PopupMenuItem(value: 0, child: Text(tr('自定义', 'Custom')))
+              ],
+          child: child);
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: clock,
+      builder: (context, _) {
+        final dark =
+            clock.dim ?? Theme.of(context).brightness == Brightness.dark;
+        final bg = dark ? const Color(0xff171a22) : const Color(0xfff3f4fa);
+        final ink = dark ? const Color(0xfff1f3fa) : const Color(0xff191b20);
+        final muted = dark ? const Color(0xffa6abbb) : const Color(0xff777b86);
+        final blue = dark ? const Color(0xff7195ff) : const Color(0xff4772fa);
+        final active = clock.started;
+        final tasks = controller.widgetTasks;
+        final task = tasks.where((t) => t.id == clock.taskId).firstOrNull;
+        final title = clock.taskId == null
+            ? tr('专注', 'Focus')
+            : active
+                ? clock.title
+                : task?.title ?? tr('专注', 'Focus');
+        void begin() {
+          if (active) return;
+          if (task == null && clock.taskId != null) clock.choose(null);
+          clock.begin();
+        }
+
+        final taskText = Text(title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: compact ? 36 : 46,
-                height: 1.15,
-                letterSpacing: -1,
-                fontWeight: FontWeight.w600,
-                color: cs.onSurface,
-                fontFeatures: const [FontFeature.tabularFigures()])));
-    return SizedBox(
-        width: double.infinity,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SizedBox(
-              height: 48,
-              child: Center(
-                  child: active
-                      ? Text(title,
-                          maxLines: 1, overflow: TextOverflow.ellipsis)
-                      : PopupMenuButton<String>(
-                          tooltip: tr('选择任务', 'Choose task'),
-                          initialValue: task?.id ?? '',
-                          onSelected: (id) => clock.choose(
-                              tasks.where((t) => t.id == id).firstOrNull),
+                fontSize: 18, color: ink, fontWeight: FontWeight.w500));
+        final selector = active
+            ? taskText
+            : PopupMenuButton<String>(
+                tooltip: tr('选择任务', 'Choose task'),
+                initialValue: task?.id ?? '',
+                onSelected: (id) =>
+                    clock.choose(tasks.where((t) => t.id == id).firstOrNull),
+                itemBuilder: (_) => [
+                      PopupMenuItem(
+                          value: '', child: Text(tr('自由专注', 'Free focus'))),
+                      for (final t in tasks)
+                        PopupMenuItem(
+                            value: t.id,
+                            child: Text(t.title,
+                                maxLines: 2, overflow: TextOverflow.ellipsis))
+                    ],
+                child: SizedBox(
+                    height: 48,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const SizedBox(width: 22),
+                      Flexible(child: taskText),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 22, color: muted.withAlpha(105))
+                    ])));
+        return Material(
+            color: bg,
+            child: SafeArea(
+                child: Column(children: [
+              Padding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal: wide ? 18 : 6, vertical: 4),
+                  child: Row(children: [
+                    if (wide)
+                      Text(tr('番茄钟', 'Focus'),
+                          style: TextStyle(
+                              color: ink,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w600))
+                    else
+                      IconButton(
+                          onPressed: onClose,
+                          tooltip: tr('收起', 'Collapse'),
+                          icon: Icon(Icons.keyboard_arrow_down_rounded,
+                              size: 31, color: ink)),
+                    const Spacer(),
+                    IconButton(
+                        tooltip: dark
+                            ? tr('浅色模式', 'Light mode')
+                            : tr('深色模式', 'Dark mode'),
+                        icon: Icon(
+                            dark
+                                ? Icons.dark_mode_outlined
+                                : Icons.wb_sunny_outlined,
+                            color: ink),
+                        onPressed: () => clock.setDim(!dark)),
+                    if (!active)
+                      durationMenu(
+                          context,
+                          SizedBox.square(
+                              dimension: 46,
+                              child: Icon(Icons.more_vert_rounded, color: ink)))
+                    else
+                      PopupMenuButton<int>(
+                          tooltip: tr('更多', 'More'),
+                          icon: Icon(Icons.more_vert_rounded, color: ink),
+                          onSelected: (i) {
+                            if (i == 0) {
+                              clock.toggleMusic();
+                            } else {
+                              resetSession(context);
+                            }
+                          },
                           itemBuilder: (_) => [
                                 PopupMenuItem(
-                                    value: '',
-                                    child: Text(tr('自由专注', 'Free focus'))),
-                                for (final t in tasks)
-                                  PopupMenuItem(
-                                      value: t.id,
-                                      child: Text(t.title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis))
-                              ],
-                          child: SizedBox(
+                                    value: 0,
+                                    child: Text(clock.music
+                                        ? tr('关闭音乐', 'Mute music')
+                                        : tr('开启音乐', 'Play music'))),
+                                PopupMenuItem(
+                                    value: 1, child: Text(tr('重置', 'Reset')))
+                              ])
+                  ])),
+              Expanded(child: LayoutBuilder(builder: (ctx, box) {
+                final h = math.max(320.0, box.maxHeight);
+                final size = math.min(
+                    410.0,
+                    math.min(box.maxWidth * (wide ? .82 : .72),
+                        math.min(h * .52, h - 164)));
+                final main = (size * .25).clamp(56.0, 76.0);
+                final side = main * .76;
+                final time = SizedBox(
+                    width: size * .72,
+                    height: size * .235,
+                    child: Center(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(clock.label,
+                                style: TextStyle(
+                                    color: ink,
+                                    fontSize: size * .17,
+                                    height: 1,
+                                    fontWeight: FontWeight.w400,
+                                    letterSpacing: -size * .005,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ])))));
+                final ring = SizedBox.square(
+                    key: const ValueKey('focusRing'),
+                    dimension: size,
+                    child: Stack(alignment: Alignment.center, children: [
+                      Positioned.fill(
+                          child: _ProgressRing(
+                              clock: clock,
+                              blue: blue,
+                              track: dark
+                                  ? const Color(0xff343945)
+                                  : const Color(0xffe5e7ee))),
+                      active ? time : durationMenu(context, time),
+                      if (active && !clock.running)
+                        Align(
+                            alignment: const Alignment(0, .32),
+                            child: Text(tr('已暂停', 'Paused'),
+                                style: TextStyle(
+                                    color: muted,
+                                    fontSize: (size * .052).clamp(13.0, 17.0))))
+                    ]));
+                Widget small(String tip, IconData icon, VoidCallback? action,
+                    {bool selected = false}) {
+                  final color = selected
+                      ? blue
+                      : muted.withAlpha(action == null ? 100 : 175);
+                  return IconButton.outlined(
+                      tooltip: tip,
+                      icon: Icon(icon),
+                      onPressed: action,
+                      style: IconButton.styleFrom(
+                          fixedSize: Size.square(side),
+                          minimumSize: Size.square(side),
+                          padding: EdgeInsets.zero,
+                          foregroundColor: color,
+                          disabledForegroundColor: color,
+                          side: BorderSide(color: color, width: 1.25)),
+                      iconSize: side * .47);
+                }
+
+                return SingleChildScrollView(
+                    child: SizedBox(
+                        height: h,
+                        width: box.maxWidth,
+                        child: Column(children: [
+                          const Spacer(flex: 5),
+                          SizedBox(
                               height: 48,
+                              child: Center(
+                                  child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 24),
+                                      child: selector))),
+                          const Spacer(flex: 5),
+                          if (android)
+                            _SwipeStart(
+                                onStart: active ? null : begin, child: ring)
+                          else
+                            ring,
+                          const Spacer(flex: 8),
+                          SizedBox(
+                              key: const ValueKey('focusActions'),
+                              width: math.min(box.maxWidth - 12, main * 3.32),
+                              height: main,
                               child: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Flexible(
-                                        child: Text(title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                                fontSize: 14,
-                                                color: cs.onSurfaceVariant))),
-                                    Icon(Icons.keyboard_arrow_down_rounded,
-                                        size: 18, color: cs.onSurfaceVariant)
-                                  ]))))),
-          const SizedBox(height: 12),
-          if (android)
-            _SwipeGlass(onStart: active ? null : begin, child: glass)
-          else
-            glass,
-          const SizedBox(height: 10),
-          if (active)
-            time
-          else
-            PopupMenuButton<int>(
-                tooltip: tr('设置时长', 'Duration'),
-                initialValue: minutes ?? 0,
-                onSelected: (m) {
-                  if (m == 0) {
-                    editTime(context);
-                  } else {
-                    clock.configure(Duration(minutes: m));
-                  }
-                },
-                itemBuilder: (_) => [
-                      for (final m in presets)
-                        PopupMenuItem(
-                            value: m, child: Text(tr('$m 分', '$m min'))),
-                      PopupMenuItem(value: 0, child: Text(tr('自定义', 'Custom')))
-                    ],
-                child: time),
-          SizedBox(height: compact ? 8 : 16),
-          SizedBox(
-              key: const ValueKey('focusActions'),
-              width: 196,
-              height: 50,
-              child: android && (!active || clock.turning)
-                  ? null
-                  : active
-                      ? Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                              IconButton.outlined(
-                                  tooltip: tr('音乐', 'Music'),
-                                  onPressed: clock.toggleMusic,
-                                  icon: Icon(clock.music
-                                      ? Icons.music_note
-                                      : Icons.music_off_outlined)),
-                              IconButton.filled(
-                                  tooltip: clock.running
-                                      ? tr('暂停', 'Pause')
-                                      : tr('继续', 'Resume'),
-                                  onPressed:
-                                      clock.turning ? null : clock.toggle,
-                                  iconSize: 28,
-                                  padding: const EdgeInsets.all(10),
-                                  icon: Icon(clock.running
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded)),
-                              IconButton.outlined(
-                                  tooltip: tr('重置', 'Reset'),
-                                  icon: const Icon(Icons.restart_alt_rounded),
-                                  onPressed: () async {
-                                    final ok = await showDialog<bool>(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                                title: Text(tr('重置本次专注？',
-                                                    'Reset this session?')),
-                                                actions: [
-                                                  TextButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(ctx),
-                                                      child: Text(
-                                                          tr('取消', 'Cancel'))),
-                                                  FilledButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                              ctx, true),
-                                                      child: Text(
-                                                          tr('重置', 'Reset')))
-                                                ]));
-                                    if (ok == true && context.mounted) {
-                                      clock.reset();
-                                    }
-                                  })
-                            ])
-                      : FilledButton(
-                          onPressed: begin,
-                          child: Text(tr('开始', 'Start'),
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w600)))),
-        ]));
+                                    small(
+                                        tr('音乐', 'Music'),
+                                        clock.music
+                                            ? Icons.music_note_rounded
+                                            : Icons.music_off_rounded,
+                                        clock.toggleMusic,
+                                        selected: clock.music),
+                                    IconButton.filled(
+                                        tooltip: !active
+                                            ? tr('开始', 'Start')
+                                            : clock.running
+                                                ? tr('暂停', 'Pause')
+                                                : tr('继续', 'Resume'),
+                                        onPressed:
+                                            active ? clock.toggle : begin,
+                                        iconSize: main * .61,
+                                        style: IconButton.styleFrom(
+                                            fixedSize: Size.square(main),
+                                            padding: EdgeInsets.zero,
+                                            backgroundColor: blue,
+                                            foregroundColor: Colors.white),
+                                        icon: Icon(clock.running
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded)),
+                                    small(
+                                        tr('重置', 'Reset'),
+                                        Icons.stop_rounded,
+                                        active
+                                            ? () => resetSession(context)
+                                            : null)
+                                  ])),
+                          const Spacer(flex: 8),
+                        ])));
+              }))
+            ])));
+      });
+}
+
+class _ProgressRing extends StatefulWidget {
+  final FocusClock clock;
+  final Color track, blue;
+  const _ProgressRing(
+      {required this.clock, required this.track, required this.blue});
+  @override
+  State<_ProgressRing> createState() => _ProgressRingState();
+}
+
+class _ProgressRingState extends State<_ProgressRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController pulse =
+      AnimationController(vsync: this, duration: const Duration(seconds: 1));
+  void sync() {
+    if (widget.clock.running && !MediaQuery.disableAnimationsOf(context)) {
+      if (!pulse.isAnimating) pulse.repeat();
+    } else {
+      pulse.stop();
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ColoredBox(
-        color: cs.surface,
-        child: Column(children: [
-          if (wide)
-            Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                child: Row(children: [
-                  Text(tr('番茄钟', 'Focus'),
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w600)),
-                ])),
-          Expanded(child: LayoutBuilder(builder: (context, box) {
-            final compact = box.maxHeight < 570;
-            final size = math.min(
-                box.maxWidth - 36,
-                (box.maxHeight - (compact ? 190.0 : 228.0))
-                    .clamp(132.0, 490.0));
-            return SingleChildScrollView(
-                child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: box.maxHeight),
-                    child: Center(
-                        child: Padding(
-                            padding: EdgeInsets.symmetric(
-                                horizontal: 18, vertical: 8),
-                            child: ListenableBuilder(
-                                listenable: clock,
-                                builder: (context, _) {
-                                  final glass = SizedBox.square(
-                                      dimension: size,
-                                      child: FocusGlass(
-                                          forwardFlip: android,
-                                          label: tr('沙漏', 'Hourglass'),
-                                          flipDuration: FocusClock.flipTime,
-                                          progress: clock.progress,
-                                          sample: clock.sample,
-                                          started: clock.started,
-                                          flowing: clock.running,
-                                          turns: clock.turns));
-                                  return controls(context, compact, glass);
-                                })))));
-          }))
-        ]));
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    sync();
   }
+
+  @override
+  void didUpdateWidget(_ProgressRing old) {
+    super.didUpdateWidget(old);
+    sync();
+  }
+
+  @override
+  void dispose() {
+    pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+      child: CustomPaint(
+          painter: _Arc(widget.clock, widget.track, widget.blue, pulse)));
 }
 
-class _SwipeGlass extends StatefulWidget {
-  const _SwipeGlass({required this.onStart, required this.child});
+class _Arc extends CustomPainter {
+  final FocusClock clock;
+  final Color track, blue;
+  final double progress;
+  _Arc(this.clock, this.track, this.blue, Listenable pulse)
+      : progress = clock.progress,
+        super(repaint: pulse);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final width = (size.width * .011).clamp(2.5, 4.0);
+    final rect = (Offset.zero & size).deflate(width / 2);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = track
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    canvas.drawOval(rect, paint);
+    canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        math.max(.0001, math.pi * 2 * clock.sample()),
+        false,
+        paint..color = blue);
+  }
+
+  @override
+  bool shouldRepaint(_Arc old) =>
+      old.track != track ||
+      old.blue != blue ||
+      old.progress != progress ||
+      old.clock != clock;
+}
+
+class _SwipeStart extends StatefulWidget {
+  const _SwipeStart({required this.onStart, required this.child});
   final VoidCallback? onStart;
   final Widget child;
   @override
-  State<_SwipeGlass> createState() => _SwipeGlassState();
+  State<_SwipeStart> createState() => _SwipeStartState();
 }
 
-class _SwipeGlassState extends State<_SwipeGlass> {
+class _SwipeStartState extends State<_SwipeStart> {
   double dy = 0;
   @override
   Widget build(BuildContext context) {
     final start = widget.onStart;
     return Semantics(
-        hint: start == null
-            ? null
-            : tr('向上滑动沙漏开始专注', 'Swipe up to start focusing'),
+        hint:
+            start == null ? null : tr('向上滑动开始专注', 'Swipe up to start focusing'),
         onTap: start,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

@@ -459,7 +459,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final icons = [
       Icons.check_box_outlined,
       Icons.calendar_month_outlined,
-      Icons.hourglass_bottom_rounded,
+      Icons.timer_outlined,
       Icons.settings_outlined
     ];
     final cs = Theme.of(context).colorScheme;
@@ -984,7 +984,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
         final focus = ctrl.activeSmartFilter == SmartFilter.focus;
-        final page = FocusPage(clock: _clock, controller: ctrl, wide: isWide);
+        final page = FocusPage(
+            clock: _clock,
+            controller: ctrl,
+            wide: isWide,
+            onClose: () => _navigate(0));
         final immersive = focus && _clock.started && !_settings;
         final fab = !isWide &&
             !_settings &&
@@ -1013,7 +1017,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: const Icon(Icons.add, size: 32))
               : null,
           drawer: isWide ? null : Drawer(child: _buildSidebar(inDrawer: true)),
-          appBar: isWide
+          appBar: isWide || (focus && !_settings)
               ? null
               : AppBar(
                   leading: Platform.isAndroid

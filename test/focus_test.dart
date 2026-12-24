@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:onschedule/state/app_controller.dart';
 import 'package:onschedule/widgets/focus_timer.dart';
-import 'package:onschedule/widgets/focus_glass.dart';
 
 void main() {
   test('duration persists and invalid values have no effect', () async {
@@ -23,7 +22,7 @@ void main() {
     expect(next.label, '32:15');
     expect(next.started, isFalse);
   });
-  testWidgets('turn, pause, resume and reset in phone and desktop layouts',
+  testWidgets('start, pause, resume and reset in phone and desktop layouts',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -39,22 +38,18 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
             body: FocusPage(clock: clock, controller: ctrl, wide: false))));
-    expect(find.byType(FocusGlass), findsOneWidget);
+    expect(find.byKey(const ValueKey('focusRing')), findsOneWidget);
     Rect actionBounds() {
       final bounds = tester.getRect(find.byKey(const ValueKey('focusActions')));
-      expect(bounds.center.dx, tester.getCenter(find.byType(FocusGlass)).dx);
+      expect(bounds.center.dx,
+          tester.getCenter(find.byKey(const ValueKey('focusRing'))).dx);
       expect(bounds.center.dx, tester.getCenter(find.text(clock.label)).dx);
       final label = clock.running
           ? '暂停'
           : clock.started
               ? '继续'
               : '开始';
-      expect(
-          tester
-              .getCenter(
-                  clock.started ? find.byTooltip(label) : find.text(label))
-              .dx,
-          bounds.center.dx);
+      expect(tester.getCenter(find.byTooltip(label)).dx, bounds.center.dx);
       return bounds;
     }
 
@@ -64,9 +59,9 @@ void main() {
     expect(find.text('自定义'), findsNothing);
     expect(find.text('重置'), findsNothing);
     expect(find.byTooltip('计时设置'), findsNothing);
-    expect(tester.getCenter(find.text('自由专注')).dy,
+    expect(tester.getCenter(find.text('专注')).dy,
         lessThan(tester.getCenter(find.text('25:00')).dy));
-    await tester.tap(find.text('自由专注'));
+    await tester.tap(find.text('专注'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('自由专注').last);
     await tester.pumpAndSettle();
@@ -87,18 +82,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
     expect(clock.label, '00:12');
-    await tester.tap(find.text('开始'));
+    await tester.tap(find.byTooltip('开始'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 390));
-    expect(clock.turning, true);
-    expect(clock.deadline, isNull);
-    await tester.pump(const Duration(milliseconds: 410));
+    expect(clock.deadline, isNotNull);
     expect(clock.running, true);
-    expect(clock.turns, 1);
+
     expect(actionBounds(), idle);
     await tester.tap(find.byTooltip('暂停'));
     await tester.pumpAndSettle();
     expect(actionBounds(), idle);
+    expect(find.text('已暂停'), findsOneWidget);
     final left = clock.left;
     await tester.pump(const Duration(seconds: 3));
     expect(clock.left, left);
@@ -107,7 +100,7 @@ void main() {
     final desktop = actionBounds();
     await tester.tap(find.byTooltip('继续'));
     await tester.pump();
-    expect(clock.turns, 1);
+
     expect(clock.running, true);
     expect(actionBounds(), desktop);
     await tester.tap(find.byTooltip('重置'));
@@ -120,7 +113,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     debugDefaultTargetPlatformOverride = null;
   });
-  testWidgets('Android starts only on upward swipe and uses buttons after flip',
+  testWidgets('Android shows controls and supports upward swipe',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final clock = FocusClock();
@@ -134,42 +127,39 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
             body: FocusPage(clock: clock, controller: ctrl, wide: false))));
-    final glass = find.byType(FocusGlass);
-    expect(find.text('开始'), findsNothing);
-    expect(find.text('选择任务'), findsOneWidget);
-    expect(find.byTooltip('音乐'), findsNothing);
+    final ring = find.byKey(const ValueKey('focusRing'));
+    expect(find.byTooltip('开始'), findsOneWidget);
+    expect(find.text('专注'), findsOneWidget);
+    expect(find.byTooltip('音乐'), findsOneWidget);
     for (final d in [
       const Offset(0, 100),
       const Offset(130, 0),
       const Offset(0, -17)
     ]) {
-      await tester.drag(glass, d);
+      await tester.dragFrom(tester.getCenter(ring) + const Offset(0, -75), d);
       await tester.pumpAndSettle();
       expect(clock.started, isFalse);
     }
-    await tester.drag(glass, const Offset(0, -130));
+    await tester.drag(ring, const Offset(0, -130));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 390));
-    expect(clock.turning, isTrue);
-    expect(find.byTooltip('音乐'), findsNothing);
-    await tester.pump(const Duration(milliseconds: 410));
+    expect(clock.deadline, isNotNull);
     expect(clock.running, isTrue);
     expect(find.byTooltip('音乐'), findsOneWidget);
-    await tester.drag(glass, const Offset(0, 130));
+    await tester.drag(ring, const Offset(0, 130));
     expect(clock.running, isTrue);
     await tester.tap(find.byTooltip('暂停'));
     await tester.pumpAndSettle();
     expect(clock.running, isFalse);
     await tester.tap(find.byTooltip('继续'));
     await tester.pump();
-    expect(clock.turns, 1);
+
     await tester.tap(find.byTooltip('重置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.text('重置'));
     await tester.pumpAndSettle();
     expect(clock.started, isFalse);
-    expect(find.byTooltip('音乐'), findsNothing);
+    expect(find.byTooltip('音乐'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
