@@ -1,0 +1,560 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../models/subtask_item.dart';
+import '../models/task_item.dart';
+import '../models/task_list.dart';
+import 'storage_paths.dart';
+
+class LocalApiAdapter {
+  final List<TaskList> Function() getLists;
+  final List<TaskItem> Function() getTasks;
+  final List<SubtaskItem> Function(String taskId) getSubtasks;
+  final Future<TaskItem> Function({
+    required String title,
+    String? listId,
+    String notes,
+    TaskPriority priority,
+    DateTime? dueDate,
+    DateTime? reminderAt,
+    RepeatRule repeatRule,
+  }) createTask;
+  final Future<void> Function(TaskItem updated) updateTask;
+  final Future<void> Function(TaskItem task) completeTask;
+  final Future<void> Function()? syncNow;
+  final Future<void> Function()? showWindow;
+
+  const LocalApiAdapter({
+    required this.getLists,
+    required this.getTasks,
+    required this.getSubtasks,
+    required this.createTask,
+    required this.updateTask,
+    required this.completeTask,
+    this.syncNow,
+    this.showWindow,
+  });
+}
+
+class LocalApiService {
+  LocalApiService({this.discoveryFile, String? token}) : _fixedToken = token;
+
+  static const discoveryFileName = 'local_api.json';
+  static const _maxBodyBytes = 1024 * 1024; // 1 MB
+
+  final File? discoveryFile;
+  final String? _fixedToken;
+
+  HttpServer? _server;
+  File? _activeDiscoveryFile;
+  String? _token;
+  int? get port => _server?.port;
+  String? get token => _token;
+  bool get isRunning => _server != null;
+
+  static String _generateToken() {
+    final rng = Random.secure();
+    return List.generate(
+      16,
+      (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  static bool _secureEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
+
+  static bool _isAllowedOrigin(String? origin) {
+    if (origin == null || origin.trim().isEmpty) return true;
+    final uri = Uri.tryParse(origin.trim());
+    if (uri == null) return false;
+    return const {'127.0.0.1', 'localhost', '::1'}.contains(uri.host);
+  }
+
+  static DateTime? parseTimestamp(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is int) {
+      return DateTime.fromMillisecondsSinceEpoch(raw, isUtc: true);
+    }
+    if (raw is double) {
+      return DateTime.fromMillisecondsSinceEpoch(raw.round(), isUtc: true);
+    }
+    if (raw is String) {
+      final text = raw.trim();
+      if (text.isEmpty) return null;
+      final asInt = int.tryParse(text);
+      if (asInt != null) {
+        return DateTime.fromMillisecondsSinceEpoch(asInt, isUtc: true);
+      }
+      final parsed = DateTime.tryParse(text);
+      if (parsed == null) {
+        throw FormatException('Invalid timestamp: $text');
+      }
+      return parsed.toUtc();
+    }
+    throw const FormatException('Invalid timestamp type');
+  }
+
+  static bool _matchesLocalDate(TaskItem task, DateTime targetLocalDay) {
+    final candidate = (task.dueDate ?? task.reminderAt)?.toLocal();
+    if (candidate == null) return false;
+    return candidate.year == targetLocalDay.year &&
+        candidate.month == targetLocalDay.month &&
+        candidate.day == targetLocalDay.day;
+  }
+
+  Future<void> start(LocalApiAdapter adapter, {int bindPort = 0}) async {
+    if (_server != null) return;
+    final token = _fixedToken ?? _generateToken();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, bindPort);
+    _server = server;
+    _token = token;
+
+    String? dbPath;
+    final file = discoveryFile ?? await _defaultDiscoveryFile();
+    if (file != null) {
+      try {
+        await file.parent.create(recursive: true);
+        dbPath = p.join(file.parent.path, databaseFileName);
+        final meta = {
+          'version': 1,
+          'host': '127.0.0.1',
+          'port': server.port,
+          'token': token,
+          'pid': pid,
+          'dbPath': dbPath,
+          'startedAt': DateTime.now().toUtc().toIso8601String(),
+        };
+        final tmp = File('${file.path}.tmp');
+        await tmp.writeAsString(jsonEncode(meta), flush: true);
+        await tmp.rename(file.path);
+        _activeDiscoveryFile = file;
+      } catch (e) {
+        debugPrint('LocalApi discovery write failed: $e');
+      }
+    }
+
+    unawaited(_serve(server, adapter, token));
+  }
+
+  Future<File?> _defaultDiscoveryFile() async {
+    if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
+      return null;
+    }
+    final dir = await getApplicationSupportDirectory();
+    return File(p.join(dir.path, discoveryFileName));
+  }
+
+  Future<void> _serve(
+    HttpServer server,
+    LocalApiAdapter adapter,
+    String token,
+  ) async {
+    await for (final req in server) {
+      try {
+        await _handle(req, adapter, token);
+      } catch (e) {
+        debugPrint('LocalApi request error: $e');
+        await _sendJson(req.response, HttpStatus.internalServerError, {
+          'ok': false,
+          'error': 'Internal server error',
+        });
+      }
+    }
+  }
+
+  Future<void> _handle(
+    HttpRequest req,
+    LocalApiAdapter adapter,
+    String token,
+  ) async {
+    final origin = req.headers.value(HttpHeaders.originHeader);
+    if (!_isAllowedOrigin(origin)) {
+      await _sendJson(req.response, HttpStatus.forbidden, {
+        'ok': false,
+        'error': 'Origin not allowed',
+      });
+      return;
+    }
+
+    final segments = req.uri.pathSegments;
+    final method = req.method.toUpperCase();
+
+    if (method == 'GET' && segments.length == 1 && segments[0] == 'health') {
+      await _sendJson(req.response, HttpStatus.ok, {
+        'ok': true,
+        'app': 'OnSchedule',
+        'version': 1,
+        'pid': pid,
+      });
+      return;
+    }
+
+    final auth = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
+    const prefix = 'Bearer ';
+    if (!auth.startsWith(prefix) ||
+        !_secureEquals(auth.substring(prefix.length).trim(), token)) {
+      await _sendJson(req.response, HttpStatus.unauthorized, {
+        'ok': false,
+        'error': 'Unauthorized',
+      });
+      return;
+    }
+
+    if (method == 'GET' && segments.length == 1 && segments[0] == 'lists') {
+      final lists = adapter.getLists().where((l) => !l.isDeleted).toList();
+      await _sendJson(req.response, HttpStatus.ok, {
+        'ok': true,
+        'lists': lists.map((l) => l.toJson()).toList(),
+      });
+      return;
+    }
+
+    if (method == 'GET' && segments.length == 1 && segments[0] == 'tasks') {
+      final includeCompleted =
+          req.uri.queryParameters['includeCompleted'] == 'true';
+      final includeTrashed = req.uri.queryParameters['includeTrashed'] == 'true';
+      final listId = req.uri.queryParameters['listId']?.trim();
+      final search = req.uri.queryParameters['search']?.trim().toLowerCase();
+      final dateRaw = req.uri.queryParameters['date']?.trim();
+
+      DateTime? targetDate;
+      if (dateRaw != null && dateRaw.isNotEmpty) {
+        final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(dateRaw);
+        if (match == null) {
+          await _sendJson(req.response, HttpStatus.badRequest, {
+            'ok': false,
+            'error': 'date must be YYYY-MM-DD',
+          });
+          return;
+        }
+        targetDate = DateTime(
+          int.parse(match.group(1)!),
+          int.parse(match.group(2)!),
+          int.parse(match.group(3)!),
+        );
+      }
+
+      var items = adapter.getTasks().where((t) {
+        if (t.isDeleted) return false;
+        if (!includeTrashed && t.isTrashed) return false;
+        if (!includeCompleted && t.isCompleted) return false;
+        if (listId != null && listId.isNotEmpty && t.listId != listId) {
+          return false;
+        }
+        if (targetDate != null && !_matchesLocalDate(t, targetDate)) {
+          return false;
+        }
+        if (search != null &&
+            search.isNotEmpty &&
+            !t.title.toLowerCase().contains(search) &&
+            !t.notes.toLowerCase().contains(search)) {
+          return false;
+        }
+        return true;
+      }).toList();
+
+      items.sort((a, b) {
+        final ad = a.dueDate ?? a.reminderAt;
+        final bd = b.dueDate ?? b.reminderAt;
+        if (ad == null && bd != null) return 1;
+        if (ad != null && bd == null) return -1;
+        if (ad != null && bd != null) {
+          final cmp = ad.compareTo(bd);
+          if (cmp != 0) return cmp;
+        }
+        return b.priority.value.compareTo(a.priority.value);
+      });
+
+      final payload = items
+          .map((t) => {
+                ...t.toJson(),
+                'subtasks': adapter
+                    .getSubtasks(t.id)
+                    .where((s) => !s.isDeleted)
+                    .map((s) => s.toJson())
+                    .toList(),
+              })
+          .toList();
+
+      await _sendJson(req.response, HttpStatus.ok, {
+        'ok': true,
+        'tasks': payload,
+      });
+      return;
+    }
+
+    if (method == 'POST' && segments.length == 1 && segments[0] == 'tasks') {
+      final body = await _readJsonBody(req);
+      if (body == null) return;
+      final title = (body['title'] as String?)?.trim() ?? '';
+      if (title.isEmpty) {
+        await _sendJson(req.response, HttpStatus.badRequest, {
+          'ok': false,
+          'error': 'title is required',
+        });
+        return;
+      }
+      final listId = (body['listId'] as String?)?.trim();
+      final notes = body['notes'] as String? ?? '';
+      final priorityRaw = body['priority'];
+      final priority = priorityRaw is int
+          ? TaskPriority.fromValue(priorityRaw)
+          : TaskPriority.none;
+      final repeatRule = RepeatRule.fromCode(body['repeatRule'] as String?);
+      final DateTime? dueDate;
+      final DateTime? reminderAt;
+      try {
+        dueDate = parseTimestamp(body['dueDate']);
+        reminderAt = parseTimestamp(body['reminderAt']);
+      } on FormatException catch (e) {
+        await _sendJson(req.response, HttpStatus.badRequest, {
+          'ok': false,
+          'error': e.message,
+        });
+        return;
+      }
+
+      final validListId = (listId != null &&
+              listId.isNotEmpty &&
+              adapter.getLists().any((l) => !l.isDeleted && l.id == listId))
+          ? listId
+          : TaskList.inboxId;
+
+      final task = await adapter.createTask(
+        title: title,
+        listId: validListId,
+        notes: notes,
+        priority: priority,
+        dueDate: dueDate,
+        reminderAt: reminderAt,
+        repeatRule: repeatRule,
+      );
+      await _sendJson(req.response, HttpStatus.created, {
+        'ok': true,
+        'task': task.toJson(),
+      });
+      return;
+    }
+
+    if (segments.length >= 2 && segments[0] == 'tasks') {
+      final taskId = segments[1];
+      TaskItem? existing;
+      for (final t in adapter.getTasks()) {
+        if (!t.isDeleted && t.id == taskId) {
+          existing = t;
+          break;
+        }
+      }
+      if (existing == null) {
+        await _sendJson(req.response, HttpStatus.notFound, {
+          'ok': false,
+          'error': 'Task not found',
+        });
+        return;
+      }
+
+      if (method == 'PATCH' && segments.length == 2) {
+        final body = await _readJsonBody(req);
+        if (body == null) return;
+        final DateTime? dueDate;
+        final DateTime? reminderAt;
+        try {
+          dueDate = body.containsKey('dueDate')
+              ? parseTimestamp(body['dueDate'])
+              : existing.dueDate;
+          reminderAt = body.containsKey('reminderAt')
+              ? parseTimestamp(body['reminderAt'])
+              : existing.reminderAt;
+        } on FormatException catch (e) {
+          await _sendJson(req.response, HttpStatus.badRequest, {
+            'ok': false,
+            'error': e.message,
+          });
+          return;
+        }
+
+        final nextTitle = body.containsKey('title')
+            ? ((body['title'] as String?)?.trim() ?? '')
+            : existing.title;
+        if (nextTitle.isEmpty) {
+          await _sendJson(req.response, HttpStatus.badRequest, {
+            'ok': false,
+            'error': 'title cannot be empty',
+          });
+          return;
+        }
+
+        final rawListId = body.containsKey('listId')
+            ? (body['listId'] as String?)?.trim()
+            : existing.listId;
+        final nextListId = (rawListId != null &&
+                rawListId.isNotEmpty &&
+                adapter.getLists().any((l) => !l.isDeleted && l.id == rawListId))
+            ? rawListId
+            : existing.listId;
+
+        final updated = existing.copyWith(
+          title: nextTitle,
+          listId: nextListId,
+          notes: body.containsKey('notes')
+              ? (body['notes'] as String? ?? '')
+              : existing.notes,
+          priority: body['priority'] is int
+              ? TaskPriority.fromValue(body['priority'] as int)
+              : existing.priority,
+          dueDate: dueDate,
+          clearDueDate: body.containsKey('dueDate') && dueDate == null,
+          reminderAt: reminderAt,
+          clearReminderAt:
+              body.containsKey('reminderAt') && reminderAt == null,
+          repeatRule: body.containsKey('repeatRule')
+              ? RepeatRule.fromCode(body['repeatRule'] as String?)
+              : existing.repeatRule,
+          isPinned: body['isPinned'] is bool
+              ? body['isPinned'] as bool
+              : existing.isPinned,
+          isTrashed: body['isTrashed'] is bool
+              ? body['isTrashed'] as bool
+              : existing.isTrashed,
+          updatedAt: DateTime.now().toUtc(),
+        );
+        await adapter.updateTask(updated);
+        TaskItem saved = updated;
+        for (final t in adapter.getTasks()) {
+          if (t.id == existing.id) {
+            saved = t;
+            break;
+          }
+        }
+        await _sendJson(req.response, HttpStatus.ok, {
+          'ok': true,
+          'task': saved.toJson(),
+        });
+        return;
+      }
+
+      if (method == 'POST' && segments.length == 3 && segments[2] == 'complete') {
+        if (!existing.isCompleted) {
+          await adapter.completeTask(existing);
+        }
+        await _sendJson(req.response, HttpStatus.ok, {
+          'ok': true,
+          'id': existing.id,
+        });
+        return;
+      }
+
+      if (method == 'DELETE' && segments.length == 2) {
+        final trashed = existing.copyWith(
+          isTrashed: true,
+          updatedAt: DateTime.now().toUtc(),
+        );
+        await adapter.updateTask(trashed);
+        await _sendJson(req.response, HttpStatus.ok, {
+          'ok': true,
+          'id': existing.id,
+          'isTrashed': true,
+        });
+        return;
+      }
+    }
+
+    if (method == 'POST' && segments.length == 1 && segments[0] == 'sync') {
+      if (adapter.syncNow != null) {
+        unawaited(adapter.syncNow!());
+      }
+      await _sendJson(req.response, HttpStatus.ok, {'ok': true});
+      return;
+    }
+
+    if (method == 'POST' && segments.length == 1 && segments[0] == 'show') {
+      if (adapter.showWindow != null) {
+        await adapter.showWindow!();
+      }
+      await _sendJson(req.response, HttpStatus.ok, {'ok': true});
+      return;
+    }
+
+    await _sendJson(req.response, HttpStatus.notFound, {
+      'ok': false,
+      'error': 'Not found',
+    });
+  }
+
+  Future<Map<String, dynamic>?> _readJsonBody(HttpRequest req) async {
+    final chunks = <int>[];
+    await for (final chunk in req) {
+      chunks.addAll(chunk);
+      if (chunks.length > _maxBodyBytes) {
+        await _sendJson(req.response, HttpStatus.requestEntityTooLarge, {
+          'ok': false,
+          'error': 'Request body too large',
+        });
+        return null;
+      }
+    }
+    if (chunks.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(utf8.decode(chunks));
+      if (decoded is! Map<String, dynamic>) {
+        await _sendJson(req.response, HttpStatus.badRequest, {
+          'ok': false,
+          'error': 'JSON object required',
+        });
+        return null;
+      }
+      return decoded;
+    } catch (_) {
+      await _sendJson(req.response, HttpStatus.badRequest, {
+        'ok': false,
+        'error': 'Invalid JSON',
+      });
+      return null;
+    }
+  }
+
+  Future<void> _sendJson(
+    HttpResponse response,
+    int statusCode,
+    Map<String, dynamic> body,
+  ) async {
+    response.statusCode = statusCode;
+    response.headers.contentType = ContentType.json;
+    response.write(jsonEncode(body));
+    await response.close();
+  }
+
+  Future<void> stop() async {
+    final server = _server;
+    _server = null;
+    _token = null;
+    final file = _activeDiscoveryFile;
+    _activeDiscoveryFile = null;
+    if (file != null) {
+      try {
+        if (await file.exists()) {
+          final raw = await file.readAsString();
+          final parsed = jsonDecode(raw);
+          if (parsed is Map && parsed['pid'] == pid) {
+            await file.delete();
+          }
+        }
+      } catch (_) {}
+    }
+    await server?.close(force: true);
+  }
+}

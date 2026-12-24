@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.provider.AlarmClock
 import android.widget.RemoteViews
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -45,6 +46,60 @@ class MainActivity : FlutterActivity() {
                     ScheduleWidget().onUpdate(this, manager,
                         manager.getAppWidgetIds(ComponentName(this, ScheduleWidget::class.java)))
                     result.success(null)
+                }
+                "setSystemAlarm" -> {
+                    val hour = call.argument<Int>("hour")
+                    val minute = call.argument<Int>("minute")
+                    val message = call.argument<String>("message")?.trim().orEmpty()
+                    val skipUi = call.argument<Boolean>("skipUi") ?: false
+                    if (hour == null || minute == null || hour !in 0..23 || minute !in 0..59) {
+                        result.success(mapOf("ok" to false, "error" to "Invalid alarm time"))
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val alarmIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                            putExtra(AlarmClock.EXTRA_HOUR, hour)
+                            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                            if (message.isNotEmpty()) {
+                                putExtra(AlarmClock.EXTRA_MESSAGE, message.take(120))
+                            }
+                            putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (alarmIntent.resolveActivity(packageManager) == null) {
+                            result.success(mapOf("ok" to false, "error" to "No clock app available"))
+                        } else {
+                            startActivity(alarmIntent)
+                            result.success(mapOf("ok" to true))
+                        }
+                    } catch (e: Exception) {
+                        result.success(mapOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)))
+                    }
+                }
+                "dismissSystemAlarm" -> {
+                    val message = call.argument<String>("message")?.trim().orEmpty()
+                    if (message.isEmpty()) {
+                        result.success(mapOf("ok" to false, "error" to "Empty alarm label"))
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val dismissIntent = Intent(AlarmClock.ACTION_DISMISS_ALARM).apply {
+                            putExtra(
+                                AlarmClock.EXTRA_ALARM_SEARCH_MODE,
+                                AlarmClock.ALARM_SEARCH_MODE_LABEL,
+                            )
+                            putExtra(AlarmClock.EXTRA_MESSAGE, message.take(120))
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (dismissIntent.resolveActivity(packageManager) == null) {
+                            result.success(mapOf("ok" to false, "error" to "No clock app available"))
+                        } else {
+                            startActivity(dismissIntent)
+                            result.success(mapOf("ok" to true))
+                        }
+                    } catch (e: Exception) {
+                        result.success(mapOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)))
+                    }
                 }
                 else -> result.notImplemented()
             }

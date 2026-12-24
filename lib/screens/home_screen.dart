@@ -129,6 +129,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openPendingTask();
   }
 
+  bool _pendingRollover = false;
+  void _queueNightlyRollover() {
+    _pendingRollover = true;
+    widget.controller.removeListener(_runPendingRollover);
+    widget.controller.addListener(_runPendingRollover);
+    _runPendingRollover();
+  }
+
+  void _runPendingRollover() {
+    final ctrl = widget.controller;
+    if (ctrl.isLoading || !_pendingRollover) return;
+    ctrl.removeListener(_runPendingRollover);
+    _pendingRollover = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final res = await ctrl.runNightlyRollover();
+      if (!mounted) return;
+      final text = res.errors.isEmpty
+          ? tr(
+              '明日（${res.tomorrowKey}）系统闹钟已同步：清理 ${res.dismissed} 个，新设 ${res.created} 个（保留 ${res.skippedExisting} 个）',
+              'Synced alarms for ${res.tomorrowKey}: cleared ${res.dismissed}, set ${res.created} (${res.skippedExisting} kept)',
+            )
+          : tr(
+              '已清理 ${res.dismissed} 个，新设 ${res.created} 个，${res.errors.length} 个未完成',
+              'Cleared ${res.dismissed}, set ${res.created}, ${res.errors.length} failed',
+            );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(text), duration: const Duration(seconds: 5)),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _openPendingTask() {
     final ctrl = widget.controller;
     if (ctrl.isLoading || _pendingTask == null) return;
@@ -157,12 +190,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _clock.onEnd = () => announceFocus(context, _clock);
     widget.controller.completionNotice = _completed;
     if (Platform.isAndroid) {
+      ReminderService.instance.onNightlyRolloverRequested =
+          _queueNightlyRollover;
       _widgetChannel.setMethodCallHandler((call) async {
         if (call.method == 'openTask') {
           _queueWidgetTask(call.arguments as String);
         }
       });
       _takeInitialTask();
+      if (ReminderService.instance.consumePendingRolloverLaunch()) {
+        _queueNightlyRollover();
+      }
     }
     if (Platform.isWindows) _register();
     WidgetsBinding.instance.addObserver(this);
@@ -259,7 +297,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    if (Platform.isAndroid) _widgetChannel.setMethodCallHandler(null);
+    if (Platform.isAndroid) {
+      _widgetChannel.setMethodCallHandler(null);
+      if (ReminderService.instance.onNightlyRolloverRequested ==
+          _queueNightlyRollover) {
+        ReminderService.instance.onNightlyRolloverRequested = null;
+      }
+    }
+    widget.controller.removeListener(_runPendingRollover);
     widget.controller.removeListener(_openPendingTask);
     widget.controller.completionNotice = null;
     _dueRefresh?.cancel();

@@ -1,4 +1,5 @@
 import '../models/planning.dart';
+import 'nightly_alarm_service.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -24,6 +25,9 @@ class ReminderService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   Timer? _desktopTimer;
+  VoidCallback? onWindowsAlarm;
+  VoidCallback? onNightlyRolloverRequested;
+  bool _pendingRolloverLaunch = false;
   final Set<String> _firedKeys = {};
   SharedPreferences? _prefs;
   int defaultHour = 8;
@@ -72,7 +76,19 @@ class ReminderService {
         const androidInit =
             AndroidInitializationSettings('@mipmap/ic_launcher');
         const initSettings = InitializationSettings(android: androidInit);
-        await _plugin.initialize(initSettings);
+        await _plugin.initialize(
+          initSettings,
+          onDidReceiveNotificationResponse: (response) {
+            if (response.payload == rolloverPayload) {
+              onNightlyRolloverRequested?.call();
+            }
+          },
+        );
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        if (launch?.didNotificationLaunchApp == true &&
+            launch?.notificationResponse?.payload == rolloverPayload) {
+          _pendingRolloverLaunch = true;
+        }
 
         final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
@@ -142,7 +158,7 @@ class ReminderService {
     final bytes = sha256.convert(utf8.encode(taskId)).bytes;
     return 1 +
         (((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) %
-            (_focusId - 1));
+            (_rolloverId - 1));
   }
 
   Future<void> scheduleForTask(TaskItem task) async {
@@ -154,11 +170,14 @@ class ReminderService {
     if (Platform.isAndroid) {
       final scheduledDate = tz.TZDateTime.from(localTime, tz.local);
       final androidDetails = AndroidNotificationDetails(
-        'onschedule_reminders',
-        tr('任务提醒', 'Task reminder'),
-        channelDescription: tr('如期清单的任务到期提醒通知', 'OnSchedule due reminders'),
+        'onschedule_alarms_v2',
+        tr('任务闹钟提醒', 'Task alarm reminder'),
+        channelDescription:
+            tr('如期清单的任务到期与闹钟提醒通知', 'OnSchedule due and alarm reminders'),
         importance: Importance.max,
-        priority: Priority.high,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.alarm,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
       );
       final details = NotificationDetails(android: androidDetails);
 
@@ -188,6 +207,67 @@ class ReminderService {
   DateTime? _focusEnd;
   String _focusMessage = '';
   static const _focusId = 0x7fffffff;
+  static const _rolloverId = 0x7ffffffd;
+  static const rolloverPayload = 'nightly_alarm_rollover';
+
+  bool get nightlyRolloverEnabled =>
+      _prefs?.getBool(NightlyAlarmService.prefEnabled) ?? true;
+
+  bool consumePendingRolloverLaunch() {
+    if (!_pendingRolloverLaunch) return false;
+    _pendingRolloverLaunch = false;
+    return true;
+  }
+
+  Future<void> setNightlyRolloverEnabled(bool enabled) async {
+    await _prefs?.setBool(NightlyAlarmService.prefEnabled, enabled);
+    if (!Platform.isAndroid || !_initialized) return;
+    if (enabled) {
+      await scheduleNightlyRollover();
+    } else {
+      await _plugin.cancel(_rolloverId);
+    }
+  }
+
+  Future<void> scheduleNightlyRollover() async {
+    if (!Platform.isAndroid || !_initialized) return;
+    await _plugin.cancel(_rolloverId);
+    if (!nightlyRolloverEnabled) return;
+    final next = NightlyAlarmService.nextRolloverTime(DateTime.now());
+    try {
+      await _schedule(
+        (mode) => _plugin.zonedSchedule(
+          _rolloverId,
+          tr('每晚 20:00 · 同步明日系统闹钟', '20:00 · Sync tomorrow alarms'),
+          tr(
+            '点击清理昨日如期闹钟，并按明日日程更新手机系统闹钟',
+            'Tap to clear yesterday alarms and set tomorrow alarms',
+          ),
+          tz.TZDateTime.from(next, tz.local),
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              'onschedule_rollover',
+              tr('每晚闹钟同步', 'Nightly alarm sync'),
+              channelDescription: tr(
+                '每天晚上 20:00 提醒同步明日系统闹钟',
+                'Daily 20:00 reminder to roll over system alarms',
+              ),
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
+          ),
+          androidScheduleMode: mode,
+          matchDateTimeComponents: DateTimeComponents.time,
+          payload: rolloverPayload,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+        ),
+      );
+    } catch (e) {
+      debugPrint('每晚闹钟同步提醒未能设置：$e');
+    }
+  }
+
   Future<void> scheduleFocus(DateTime? end, String message) async {
     if (!Platform.isAndroid || !_initialized) return;
     _focusEnd = end;
@@ -218,10 +298,75 @@ class ReminderService {
     if (!Platform.isAndroid || !_initialized) return;
     await _plugin.cancelAll();
     if (_focusEnd != null) await scheduleFocus(_focusEnd, _focusMessage);
+    if (nightlyRolloverEnabled) await scheduleNightlyRollover();
     for (final task in tasks) {
       if (effectiveTime(task) != null) {
         await scheduleForTask(task);
       }
+    }
+  }
+
+  static String alarmLabel(TaskItem task) =>
+      NightlyAlarmService.formatLabel(task);
+
+  Future<({bool ok, String? error})> dismissAndroidSystemAlarm({
+    required String message,
+  }) async {
+    if (!Platform.isAndroid) {
+      return (ok: false, error: tr('仅支持 Android 手机端', 'Android only'));
+    }
+    try {
+      final result = await const MethodChannel('onschedule/widget')
+          .invokeMapMethod<String, dynamic>('dismissSystemAlarm', {
+        'message': message.trim(),
+      });
+      if (result?['ok'] == true) {
+        return (ok: true, error: null);
+      }
+      return (
+        ok: false,
+        error: result?['error'] as String? ??
+            tr('无法清理系统闹钟', 'Could not dismiss system alarm'),
+      );
+    } on PlatformException catch (e) {
+      return (ok: false, error: e.message ?? e.code);
+    } on MissingPluginException {
+      return (
+        ok: false,
+        error: tr('当前版本不支持清理系统闹钟', 'Clock dismiss bridge unavailable'),
+      );
+    }
+  }
+
+  Future<({bool ok, String? error})> setAndroidSystemAlarm({
+    required DateTime when,
+    required String message,
+    bool skipUi = true,
+  }) async {
+    if (!Platform.isAndroid) {
+      return (ok: false, error: tr('仅支持 Android 手机端', 'Android only'));
+    }
+    final local = when.toLocal();
+    try {
+      final result = await const MethodChannel('onschedule/widget')
+          .invokeMapMethod<String, dynamic>('setSystemAlarm', {
+        'hour': local.hour,
+        'minute': local.minute,
+        'message': message.trim(),
+        'skipUi': skipUi,
+      });
+      if (result?['ok'] == true) {
+        return (ok: true, error: null);
+      }
+      return (
+        ok: false,
+        error: result?['error'] as String? ??
+            tr('无法调用系统闹钟', 'Could not open system clock'),
+      );
+    } on PlatformException catch (e) {
+      return (ok: false, error: e.message ?? e.code);
+    } on MissingPluginException {
+      return (ok: false, error: tr('当前版本不支持系统闹钟桥接', 'Clock bridge unavailable'));
     }
   }
 
@@ -294,6 +439,7 @@ class ReminderService {
           today.subtract(const Duration(days: 1)).millisecondsSinceEpoch);
       unawaited(_prefs?.setStringList('remindersSent', _firedKeys.toList()));
       if (Platform.isWindows) {
+        onWindowsAlarm?.call();
         final first = pending.first;
         unawaited(showWindowsToast(
             pending.length == 1

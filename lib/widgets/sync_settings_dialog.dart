@@ -145,7 +145,23 @@ class SettingsHub extends StatelessWidget {
                         'https://github.com/zzjj62742-ops/OnSchedule/issues'))),
                 link(PrefPage.update, Icons.system_update_alt),
                 link(PrefPage.about, Icons.info_outline)
-              ])
+              ]),
+              if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 8),
+                  child: Center(
+                    child: Text(
+                      ctrl.localApiRunning
+                          ? tr('AI 本地联动：已就绪（端口 ${ctrl.localApiPort}）',
+                              'AI local link: Ready (port ${ctrl.localApiPort})')
+                          : tr('AI 本地联动：未启动', 'AI local link: Offline'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.outline),
+                    ),
+                  ),
+                ),
             ])));
   }
 }
@@ -191,6 +207,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   }
 
   String? _alarmMessage;
+  bool _runningRollover = false;
+  String? _rolloverMessage;
 
   bool _statusIsError = false;
   bool _resolving = false;
@@ -595,7 +613,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 widget.controller.setSound(v);
                 setState(() {});
               }),
-          if (mobile && Theme.of(context).platform == TargetPlatform.android)
+          if (mobile && Theme.of(context).platform == TargetPlatform.android) ...[
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(tr('精确提醒', 'Exact alarms')),
@@ -614,10 +632,66 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 });
               },
             ),
+            const Divider(height: 20),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('每晚 20:00 同步明日系统闹钟',
+                  'Daily 20:00 system alarm sync')),
+              subtitle: Text(tr(
+                '每天 20:00 提醒清理昨日由如期清单设定的系统闹钟，并按明日日程更新闹钟（仅处理带“如期 · ”标记的闹钟）。',
+                'Daily 20:00 prompt to clear yesterday\'s OnSchedule alarms and set tomorrow\'s.',
+              )),
+              value: widget.controller.nightlyRolloverEnabled,
+              onChanged: (v) async {
+                await widget.controller.setNightlyRolloverEnabled(v);
+                if (mounted) setState(() {});
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              enabled: !_runningRollover,
+              title: Text(tr('立即同步明日系统闹钟', 'Sync tomorrow alarms now')),
+              subtitle: Text(
+                _rolloverMessage ??
+                    widget.controller.nightlyLastSummary ??
+                    tr(
+                      '当前托管 ${widget.controller.nightlyManagedCount} 个闹钟',
+                      '${widget.controller.nightlyManagedCount} managed alarms',
+                    ),
+              ),
+              trailing: _runningRollover
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync),
+              onTap: () async {
+                setState(() => _runningRollover = true);
+                try {
+                  final res = await widget.controller.runNightlyRollover();
+                  if (!mounted) return;
+                  setState(() {
+                    _rolloverMessage = res.errors.isEmpty
+                        ? tr(
+                            '已清理 ${res.dismissed} 个旧闹钟，新设 ${res.created} 个明日闹钟（保留 ${res.skippedExisting} 个）',
+                            'Cleared ${res.dismissed}, set ${res.created} (${res.skippedExisting} kept)',
+                          )
+                        : tr(
+                            '已清理 ${res.dismissed} 个，新设 ${res.created} 个，${res.errors.length} 个未完成',
+                            'Cleared ${res.dismissed}, set ${res.created}, ${res.errors.length} failed',
+                          );
+                  });
+                } finally {
+                  if (mounted) setState(() => _runningRollover = false);
+                }
+              },
+            ),
+          ],
         ],
         if (p == PrefPage.update) UpdatePanel(widget.controller),
         if (p == PrefPage.about) ...[
-          Text('如期清单 · OnSchedule 3.8.0'),
+          Text('如期清单 · OnSchedule 4.0.0'),
           Align(
               alignment: Alignment.centerLeft,
               child: TextButton(

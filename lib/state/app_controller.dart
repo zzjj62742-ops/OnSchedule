@@ -16,6 +16,9 @@ import '../models/task_list.dart';
 import '../services/attachment_service.dart';
 import '../services/backup.dart';
 import '../services/database_service.dart';
+import '../services/desktop_service.dart';
+import '../services/local_api_service.dart';
+import '../services/nightly_alarm_service.dart';
 import '../services/reminder_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
@@ -47,7 +50,141 @@ class AppController extends ChangeNotifier {
 
   final _uuid = const Uuid();
   final DatabaseService _db;
-  final VoidCallback? onCompleted, onFinish;
+  final VoidCallback? onCompleted, onFinish, onAlarm;
+  final bool enableLocalApi;
+  LocalApiService? _localApi;
+  bool get localApiRunning => _localApi?.isRunning ?? false;
+  int? get localApiPort => _localApi?.port;
+  bool _rollingOver = false;
+  bool get nightlyRolloverEnabled =>
+      ReminderService.instance.nightlyRolloverEnabled;
+  String? get nightlyLastDate =>
+      _prefs?.getString(NightlyAlarmService.prefLastDate);
+  String? get nightlyLastSummary =>
+      _prefs?.getString(NightlyAlarmService.prefLastSummary);
+  int get nightlyManagedCount => NightlyAlarmService.loadRegistry(_prefs).length;
+
+  Future<void> setNightlyRolloverEnabled(bool enabled) async {
+    await ReminderService.instance.setNightlyRolloverEnabled(enabled);
+    notifyListeners();
+  }
+
+  Future<void> recordManualSystemAlarm(
+    TaskItem task,
+    DateTime when,
+    String message,
+  ) async {
+    await NightlyAlarmService.recordManualAlarm(
+      _prefs,
+      ManagedAlarm(
+        taskId: task.id,
+        date: NightlyAlarmService.dateKey(when),
+        hour: when.toLocal().hour,
+        minute: when.toLocal().minute,
+        message: message,
+      ),
+    );
+    notifyListeners();
+  }
+
+  Future<RolloverResult> runNightlyRollover({DateTime? now}) async {
+    if (_rollingOver) {
+      return RolloverResult(
+        tomorrowKey: NightlyAlarmService.dateKey(
+          (now ?? DateTime.now()).add(const Duration(days: 1)),
+        ),
+        dismissed: 0,
+        created: 0,
+        skippedExisting: 0,
+        errors: [tr('正在同步闹钟，请稍候', 'Alarm sync already running')],
+      );
+    }
+    _rollingOver = true;
+    try {
+      final refNow = now ?? DateTime.now();
+      final existing = NightlyAlarmService.loadRegistry(_prefs);
+      final plan = NightlyAlarmService.planRollover(
+        now: refNow,
+        tasks: _tasks,
+        existing: existing,
+        effectiveTimeOf: ReminderService.instance.effectiveTime,
+      );
+
+      final nextRegistry = <ManagedAlarm>[...plan.keep];
+      var dismissed = 0;
+      var created = 0;
+      final errors = <String>[];
+
+      for (final old in plan.toDismiss) {
+        final res = await ReminderService.instance
+            .dismissAndroidSystemAlarm(message: old.message);
+        if (res.ok) {
+          dismissed++;
+        } else {
+          nextRegistry.add(old);
+          errors.add(
+            tr('未清理「${old.message}」：${res.error ?? "失败"}',
+                'Could not dismiss "${old.message}": ${res.error ?? "error"}'),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+
+      final tLocal = refNow.toLocal();
+      final tomorrowBase = DateTime(tLocal.year, tLocal.month, tLocal.day + 1);
+      for (final item in plan.toSet) {
+        final when = DateTime(
+          tomorrowBase.year,
+          tomorrowBase.month,
+          tomorrowBase.day,
+          item.hour,
+          item.minute,
+        );
+        final res = await ReminderService.instance.setAndroidSystemAlarm(
+          when: when,
+          message: item.message,
+          skipUi: true,
+        );
+        if (res.ok) {
+          created++;
+          nextRegistry.add(item);
+        } else {
+          errors.add(
+            tr('未设置「${item.formattedTime} ${item.message}」：${res.error ?? "失败"}',
+                'Could not set "${item.formattedTime} ${item.message}": ${res.error ?? "error"}'),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+
+      await NightlyAlarmService.saveRegistry(_prefs, nextRegistry);
+      final summary = errors.isEmpty
+          ? tr(
+              '已清理 $dismissed 个旧闹钟，新设 $created 个明日闹钟（保留 ${plan.keep.length} 个未变动）',
+              'Cleared $dismissed old alarms, set $created for tomorrow (${plan.keep.length} unchanged)',
+            )
+          : tr(
+              '已清理 $dismissed 个，新设 $created 个，${errors.length} 个失败',
+              'Cleared $dismissed, set $created, ${errors.length} failed',
+            );
+      await _prefs?.setString(
+        NightlyAlarmService.prefLastDate,
+        NightlyAlarmService.dateKey(refNow),
+      );
+      await _prefs?.setString(NightlyAlarmService.prefLastSummary, summary);
+      notifyListeners();
+      return RolloverResult(
+        tomorrowKey: plan.tomorrowKey,
+        dismissed: dismissed,
+        created: created,
+        skippedExisting: plan.keep.length,
+        errors: errors,
+      );
+    } finally {
+      _rollingOver = false;
+    }
+  }
+
   void Function(bool, Future<bool> Function())? completionNotice;
   SharedPreferences? _prefs;
   final _recent = <String, Timer>{};
@@ -75,8 +212,13 @@ class AppController extends ChangeNotifier {
   final _savingCompletion = <String>{};
   final _completionTimers = <String, Timer>{};
 
-  AppController({DatabaseService? database, this.onCompleted, this.onFinish})
-      : _db = database ?? DatabaseService.instance;
+  AppController({
+    DatabaseService? database,
+    this.onCompleted,
+    this.onFinish,
+    this.onAlarm,
+    this.enableLocalApi = false,
+  }) : _db = database ?? DatabaseService.instance;
 
   bool isCompleting(String id) => _completionTimers.containsKey(id);
 
@@ -440,6 +582,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      ReminderService.instance.onWindowsAlarm = onAlarm;
       await ReminderService.instance.init();
       _prefs = await SharedPreferences.getInstance();
       theme.value = ThemeMode.values
@@ -481,6 +624,28 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     if (loadError != null) return;
+    if (enableLocalApi &&
+        (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      _localApi ??= LocalApiService();
+      unawaited(_localApi!
+          .start(
+            LocalApiAdapter(
+              getLists: () => _lists,
+              getTasks: () => _tasks,
+              getSubtasks: subtasksForTask,
+              createTask: createTask,
+              updateTask: updateTask,
+              completeTask: toggleTaskCompleted,
+              syncNow: () => syncNow(silent: true),
+              showWindow: () => DesktopService.instance.showWindow(),
+            ),
+          )
+          .then((_) {
+        if (!_disposed) notifyListeners();
+      }).catchError((Object e) {
+        debugPrint('LocalApi start failed: $e');
+      }));
+    }
     _startPeriodicSync();
     if (_webDavConfig.isConfigured && _webDavConfig.autoSync) {
       unawaited(syncNow(silent: true));
@@ -1257,6 +1422,11 @@ class AppController extends ChangeNotifier {
     _completionTimers.clear();
     _autoSyncDebounce?.cancel();
     _periodicSyncTimer?.cancel();
+    unawaited(_localApi?.stop());
+    _localApi = null;
+    if (ReminderService.instance.onWindowsAlarm == onAlarm) {
+      ReminderService.instance.onWindowsAlarm = null;
+    }
     ReminderService.instance.dispose();
     syncChanges.dispose();
     theme.dispose();

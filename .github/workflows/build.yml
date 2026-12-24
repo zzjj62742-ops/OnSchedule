@@ -75,10 +75,23 @@ jobs:
               '<uses-permission android:name="android.permission.INTERNET"/>',
               '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
               '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
+              '<uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
           ]
           inject = "\n    ".join(p for p in perms if p not in manifest)
+          queries = (
+              '    <queries>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.SET_ALARM"/>\n'
+              '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.DISMISS_ALARM"/>\n'
+              '        </intent>\n'
+              '    </queries>\n'
+          )
+          if "android.intent.action.SET_ALARM" not in manifest:
+              inject = f"{inject}\n{queries}" if inject else queries
           if inject:
               manifest = manifest.replace(
                   "<application",
