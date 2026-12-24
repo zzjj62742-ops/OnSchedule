@@ -3,8 +3,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Replacement for the FocusGlass slot in OnSchedule 3.8.10.
-/// Both platforms use the approved in-plane flip. The app owns the timer.
+/// Blender 5.3.1 Cycles OptiX hourglass for OnSchedule.
+/// Displays 25 real ray-traced sand-drain stages (assets/drain.webp) synced
+/// to timer progress, with zero outer ring or background tint circle.
 class FocusGlass extends StatefulWidget {
   final double progress;
   final double Function() sample;
@@ -22,184 +23,192 @@ class FocusGlass extends StatefulWidget {
       this.forwardFlip = false,
       this.label = '沙漏',
       this.flipDuration = const Duration(milliseconds: 780)});
+
   @override
   State<FocusGlass> createState() => _FocusGlassState();
 }
 
-class _FocusGlassState extends State<FocusGlass>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController clock =
-      AnimationController(vsync: this, duration: widget.flipDuration);
-  bool flipping = false;
+class _FocusGlassState extends State<FocusGlass> with TickerProviderStateMixin {
+  late final AnimationController flip = AnimationController(
+      vsync: this,
+      duration: widget.flipDuration,
+      value: widget.started ? 1 : 0);
+  late final AnimationController shimmer = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1100));
+
   bool reduced = false;
+
   @override
   void initState() {
     super.initState();
-    clock.addStatusListener((s) {
-      if (s == AnimationStatus.completed && flipping) {
-        setState(() => flipping = false);
-        _sync();
-      }
-    });
+    if (widget.flowing) shimmer.repeat();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     reduced = MediaQuery.disableAnimationsOf(context);
-    _sync();
+    _syncShimmer();
   }
 
   @override
   void didUpdateWidget(FocusGlass old) {
     super.didUpdateWidget(old);
-    final turn = widget.turns != old.turns ||
+    final shouldFlip = widget.turns != old.turns ||
         (!old.started && widget.started && widget.progress == 0);
-    if (turn && widget.started && !reduced) {
-      flipping = true;
-      clock.stop();
-      clock.duration = widget.flipDuration;
-      clock.forward(from: 0);
+    if (shouldFlip && widget.started && !reduced) {
+      flip.duration = widget.flipDuration;
+      flip.forward(from: 0);
+    } else if (!widget.started) {
+      flip.value = 0;
+    } else if (!flip.isAnimating) {
+      flip.value = 1;
     }
-    _sync();
+    _syncShimmer();
   }
 
-  void _sync() {
-    if (!widget.started || reduced) {
-      clock.stop();
-      flipping = false;
-    } else if (!flipping) {
-      if (widget.flowing && !clock.isAnimating) {
-        clock.duration = const Duration(seconds: 3);
-        if (clock.value >= 1) clock.value = 0;
-        clock.repeat();
-      } else if (!widget.flowing && clock.isAnimating) {
-        clock.stop();
-      }
+  void _syncShimmer() {
+    if (widget.flowing && !reduced && widget.progress < 1.0) {
+      if (!shimmer.isAnimating) shimmer.repeat();
+    } else if (shimmer.isAnimating) {
+      shimmer.stop();
     }
-    if (!widget.started && clock.value != 0) clock.value = 0;
   }
 
   @override
   void dispose() {
-    clock.dispose();
+    flip.dispose();
+    shimmer.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final mobile = widget.forwardFlip;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final f = widget.progress.clamp(0.0, 1.0).toDouble();
-    final layer = !widget.started
-        ? Image.asset('assets/idle.webp',
-            fit: BoxFit.contain, filterQuality: FilterQuality.medium)
-        : _Clip(
-            key: ValueKey((widget.turns, flipping)),
-            name: flipping ? 'flip' : 'flow',
-            clock: clock,
-            frozen: reduced,
-            frames: flipping ? 20 : 72);
+    final p = widget.progress.clamp(0.0, 1.0).toDouble();
+    final frameIndex = widget.started ? (p * 24).round().clamp(0, 24) : 0;
+
     return Semantics(
-        label: widget.label,
-        value: '${(100 * f).round()}%',
-        child: RepaintBoundary(
-            child: CustomPaint(
-                painter: _Atmosphere(f, mobile, dark, clock,
-                    widget.flowing && !reduced ? widget.sample : null),
-                child: Center(
-                    child: FractionallySizedBox(
-                        widthFactor: mobile ? .992 : .868,
-                        heightFactor: mobile ? .992 : .868,
-                        child: ExcludeSemantics(child: layer))))));
+      label: widget.label,
+      value: '${(100 * p).round()}%',
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _GroundShadow(dark),
+          child: AnimatedBuilder(
+            animation: flip,
+            builder: (context, child) {
+              final t = reduced
+                  ? 1.0
+                  : Curves.easeInOutCubic.transform(flip.value);
+              return Transform.rotate(
+                angle: widget.started ? (t - 1.0) * math.pi : 0.0,
+                child: child,
+              );
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ExcludeSemantics(
+                  child: !widget.started
+                      ? Image.asset(
+                          'assets/idle.webp',
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                        )
+                      : _DrainFrame(
+                          targetFrame: frameIndex,
+                          fallback: 'assets/idle.webp',
+                        ),
+                ),
+                if (widget.started && widget.flowing && p < 0.995 && !reduced)
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: _StreamShimmer(shimmer, p),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
-/// Stream composited WebP frames in order. No list of 72 decoded images.
-class _Clip extends StatefulWidget {
-  final String name;
-  final AnimationController clock;
-  final bool frozen;
-  final int frames;
-  const _Clip(
-      {super.key,
-      required this.name,
-      required this.clock,
-      required this.frozen,
-      required this.frames});
+/// Streams real Blender sand-drain frames from assets/drain.webp (25 frames).
+/// Keeps only one decoded ui.Image alive and disposes previous frames after paint.
+class _DrainFrame extends StatefulWidget {
+  final int targetFrame;
+  final String fallback;
+  const _DrainFrame({required this.targetFrame, required this.fallback});
+
   @override
-  State<_Clip> createState() => _ClipState();
+  State<_DrainFrame> createState() => _DrainFrameState();
 }
 
-class _ClipState extends State<_Clip> {
-  ui.Codec? codec;
-  ui.Image? visible;
-  int shown = -1;
-  bool reading = false, failed = false;
-  int get target => widget.frozen
-      ? 0
-      : math.min(
-          widget.frames - 1, (widget.clock.value * widget.frames).floor());
+class _DrainFrameState extends State<_DrainFrame> {
+  static const int _totalFrames = 25;
+  ui.Codec? _codec;
+  ui.Image? _visible;
+  int _shown = -1;
+  bool _reading = false;
+  bool _failed = false;
+
   @override
   void initState() {
     super.initState();
-    widget.clock.addListener(_tick);
     _open();
   }
 
   Future<void> _open() async {
     try {
-      final data = await rootBundle.load('assets/${widget.name}.webp');
-      final c = await ui.instantiateImageCodec(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      final data = await rootBundle.load('assets/drain.webp');
+      final codec = await ui.instantiateImageCodec(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
       if (!mounted) {
-        c.dispose();
+        codec.dispose();
         return;
       }
-      if (c.frameCount != widget.frames) {
-        c.dispose();
-        throw StateError('Unexpected frame count');
+      if (codec.frameCount != _totalFrames) {
+        codec.dispose();
+        throw StateError('Unexpected drain.webp frame count: ${codec.frameCount}');
       }
-      codec = c;
-      _tick();
+      _codec = codec;
+      _seek();
     } catch (e) {
-      _error(e);
+      if (!mounted) return;
+      debugPrint('FocusGlass drain.webp: $e');
+      setState(() => _failed = true);
     }
   }
 
-  void _error(Object e) {
-    if (!mounted) return;
-    debugPrint('FocusGlass: $e');
-    setState(() => failed = true);
-  }
-
   @override
-  void didUpdateWidget(_Clip old) {
+  void didUpdateWidget(_DrainFrame old) {
     super.didUpdateWidget(old);
-    _tick();
+    if (widget.targetFrame != old.targetFrame) {
+      _seek();
+    }
   }
 
-  Future<void> _tick() async {
-    final c = codec;
-    if (reading || failed || c == null || shown == target) return;
-    reading = true;
+  Future<void> _seek() async {
+    final c = _codec;
+    final goal = widget.targetFrame.clamp(0, _totalFrames - 1);
+    if (_reading || _failed || c == null || _shown == goal) return;
+    _reading = true;
     try {
-      // An animated WebP stores delta frames. Decode skipped frames too,
-      // but cap synchronous catch-up per tick so resuming from background
-      // never stalls the UI thread.
-      final goal = target;
       int steps = 0;
-      while (mounted && shown != goal && steps < 12) {
+      while (mounted && _shown != goal && steps < 12) {
         final frame = await c.getNextFrame();
         if (!mounted) {
           frame.image.dispose();
           break;
         }
-        shown = (shown + 1) % widget.frames;
+        _shown = (_shown + 1) % _totalFrames;
         steps++;
-        if (shown == goal || steps == 12) {
-          final prev = visible;
-          setState(() => visible = frame.image);
+        if (_shown == goal || steps == 12) {
+          final prev = _visible;
+          setState(() => _visible = frame.image);
           if (prev != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               prev.dispose();
@@ -210,14 +219,16 @@ class _ClipState extends State<_Clip> {
         }
       }
     } catch (e) {
-      _error(e);
+      if (!mounted) return;
+      debugPrint('FocusGlass decode: $e');
+      setState(() => _failed = true);
     } finally {
-      reading = false;
+      _reading = false;
       if (!mounted) {
         c.dispose();
-      } else if (!failed && shown != target) {
+      } else if (!_failed && _shown != widget.targetFrame) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _tick();
+          if (mounted) _seek();
         });
       }
     }
@@ -225,90 +236,83 @@ class _ClipState extends State<_Clip> {
 
   @override
   void dispose() {
-    widget.clock.removeListener(_tick);
-    if (!reading) codec?.dispose();
-    visible?.dispose();
+    if (!_reading) _codec?.dispose();
+    _visible?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (visible == null || failed) {
+    if (_visible == null || _failed) {
       return Image.asset(
-          widget.name == 'flip' ? 'assets/idle.webp' : 'assets/ready.webp',
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.medium);
+        widget.fallback,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+      );
     }
     return RawImage(
-        image: visible,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium);
+      image: _visible,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+    );
   }
 }
 
-class _Atmosphere extends CustomPainter {
-  _Atmosphere(
-      this.p, this.mobile, this.dark, Animation<double> animation, this.sample)
-      : super(repaint: sample == null || mobile ? null : animation);
-  final double Function()? sample;
-  final double p;
-  final bool mobile, dark;
+/// Delicate falling sand shimmer inside the glass neck so motion stays alive
+/// smoothly between the 25 real Blender drain keyframes.
+class _StreamShimmer extends CustomPainter {
+  final Animation<double> anim;
+  final double progress;
+  _StreamShimmer(this.anim, this.progress) : super(repaint: anim);
 
   @override
-  void paint(Canvas c, Size s) {
-    final k = math.min(s.width, s.height) / (mobile ? 320 : 340);
-    c.save();
-    c.translate(s.width / 2, s.height / 2);
-    c.scale(k);
-    final gold = dark ? const Color(0xFFEFB95E) : const Color(0xFFF1B64D);
-    if (!mobile) {
-      const center = Offset(0, 10);
-      c.drawCircle(
-          center,
-          145,
-          Paint()
-            ..shader = RadialGradient(
-                    colors: [gold.withAlpha(dark ? 22 : 20), gold.withAlpha(0)])
-                .createShader(Rect.fromCircle(center: center, radius: 145)));
-      c.drawCircle(
-          Offset.zero,
-          152,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.8
-            ..color = dark ? const Color(0x1AFFFFFF) : const Color(0x242A385C));
-      final elapsed = (sample?.call() ?? p).clamp(0.0, 1.0).toDouble();
-      if (elapsed > 0) {
-        c.drawArc(
-            const Rect.fromLTWH(-152, -152, 304, 304),
-            -math.pi / 2,
-            2 * math.pi * elapsed,
-            false,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = 2.4
-              ..color = gold.withAlpha(dark ? 230 : 220));
-      }
+  void paint(Canvas canvas, Size size) {
+    final dim = math.min(size.width, size.height);
+    final cx = size.width / 2;
+    final topY = size.height / 2 - dim * 0.012;
+    // Lower dune tip rises smoothly with progress
+    final bottomY = size.height / 2 + dim * (0.31 - progress * 0.14);
+    final span = math.max(0.0, bottomY - topY);
+    final p = Paint()..strokeCap = StrokeCap.round;
+
+    for (int i = 0; i < 8; i++) {
+      final age = (i / 8 + anim.value) % 1.0;
+      final y = topY + span * age * age;
+      final x = cx + math.sin(i * 7.1 + anim.value * 6.283) * (dim * 0.0022);
+      p.color = const Color(0xfff5c97a).withAlpha((155 * (1 - age * 0.35)).round());
+      canvas.drawCircle(Offset(x, y), math.max(0.8, dim * 0.0028), p);
     }
-    // Keep the ground shadow separate from the PNG so it never rotates.
-    c.translate(-5, mobile ? 133 : 124);
-    c.scale(1, .114);
-    final area = Rect.fromCircle(center: Offset.zero, radius: mobile ? 85 : 78);
-    c.drawOval(
-        area,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            dark ? const Color(0x73000000) : const Color(0x3829314B),
-            const Color(0x0029314B)
-          ]).createShader(area));
-    c.restore();
   }
 
   @override
-  bool shouldRepaint(_Atmosphere old) =>
-      old.p != p ||
-      old.mobile != mobile ||
-      old.dark != dark ||
-      (old.sample == null) != (sample == null);
+  bool shouldRepaint(_StreamShimmer old) => old.progress != progress;
+}
+
+/// Subtle contact shadow underneath the walnut base (no outer ring or halo).
+class _GroundShadow extends CustomPainter {
+  const _GroundShadow(this.dark);
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dim = math.min(size.width, size.height);
+    final rect = Rect.fromCenter(
+      center: Offset(size.width / 2, size.height / 2 + dim * 0.445),
+      width: dim * 0.50,
+      height: dim * 0.055,
+    );
+    canvas.drawOval(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            dark ? const Color(0x70000000) : const Color(0x2829314B),
+            const Color(0x0029314B),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GroundShadow old) => old.dark != dark;
 }
