@@ -996,6 +996,31 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> _cleanupAlarmsForTasks(Iterable<String> taskIds) async {
+    final ids = taskIds.where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) return;
+    if (enableLocalApi && Platform.isWindows) {
+      unawaited(LocalApiService.cancelWindowsTaskAlarms(ids));
+    }
+    if (Platform.isAndroid) {
+      await refreshNightlyStatusFromNative();
+      final existing = NightlyAlarmService.loadRegistry(_prefs);
+      final toDismiss = existing.where((m) => ids.contains(m.taskId)).toList();
+      if (toDismiss.isEmpty) return;
+      final remaining = existing.where((m) => !ids.contains(m.taskId)).toList();
+      for (final m in toDismiss) {
+        final res = await ReminderService.instance
+            .dismissAndroidSystemAlarm(message: m.message);
+        if (!res.ok) {
+          remaining.add(m);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      await NightlyAlarmService.saveRegistry(_prefs, remaining);
+      await _persistAlarmSnapshots(managed: remaining);
+    }
+  }
+
   Future<void> updateTask(TaskItem updated) async {
     await _writes;
     final latest = _tasks.where((t) => t.id == updated.id).firstOrNull;
@@ -1009,6 +1034,9 @@ class AppController extends ChangeNotifier {
     unawaited(_refreshWidget());
     notifyListeners();
     _scheduleAutoSync();
+    if (saved.isCompleted || saved.isTrashed || saved.isDeleted) {
+      unawaited(_cleanupAlarmsForTasks([saved.id]));
+    }
   }
 
   Future<void> toggleTaskPinned(TaskItem task) async {
@@ -1039,6 +1067,7 @@ class AppController extends ChangeNotifier {
       task = _tasks.where((t) => t.id == task.id).firstOrNull ?? task;
       final next = await _saveCompletion(task);
       if (!task.isCompleted) {
+        unawaited(_cleanupAlarmsForTasks([task.id]));
         final finish = today && !_tasks.any(dueToday) && !_celebrated;
         if (finish) {
           _celebrated = true;
@@ -1203,6 +1232,7 @@ class AppController extends ChangeNotifier {
     await _reloadFromDb(rescheduleReminders: true);
     notifyListeners();
     _scheduleAutoSync();
+    unawaited(_cleanupAlarmsForTasks(rows.map((t) => t.id)));
     for (final file in files) {
       try {
         await AttachmentService.instance.deleteLocalFile(file.remoteName);

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -49,6 +50,40 @@ class LocalApiService {
   static const discoveryFileName = 'local_api.json';
   static const activeRemindersFileName = 'active_reminders.json';
   static const _maxBodyBytes = 1024 * 1024; // 1 MB
+
+  static String windowsAlarmTaskName(String taskId) {
+    final digest = sha1.convert(utf8.encode(taskId)).toString().substring(0, 12);
+    return 'OnScheduleAlarm_task_$digest';
+  }
+
+  static Future<void> cancelWindowsTaskAlarms(Iterable<String> taskIds) async {
+    if (!Platform.isWindows) return;
+    final names = taskIds
+        .where((id) => id.isNotEmpty)
+        .map(windowsAlarmTaskName)
+        .toSet()
+        .where((n) => RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(n))
+        .toList();
+    if (names.isEmpty) return;
+    final listExpr = names.map((n) => "'$n'").join(',');
+    final script =
+        "foreach (\$n in @($listExpr)) { Unregister-ScheduledTask -TaskName \$n -Confirm:\$false -ErrorAction SilentlyContinue | Out-Null }";
+    try {
+      await Process.run(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          script,
+        ],
+      );
+    } catch (e) {
+      debugPrint('cancelWindowsTaskAlarms: $e');
+    }
+  }
 
   static Future<void> writeActiveReminders(
     List<TaskItem> tasks,

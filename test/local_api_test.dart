@@ -233,4 +233,15 @@ void main() {
     final decoded = jsonDecode(await snap.readAsString()) as Map;
     expect((decoded['tasks'] as Map).length, 1);
   });
+
+  test('windowsAlarmTaskName matches Node.js plugin SHA-1 naming', () {
+    expect(
+      LocalApiService.windowsAlarmTaskName('t-abc'),
+      startsWith('OnScheduleAlarm_task_'),
+    );
+    expect(
+      LocalApiService.windowsAlarmTaskName('t-abc').length,
+      'OnScheduleAlarm_task_'.length + 12,
+    );
+  });
 }

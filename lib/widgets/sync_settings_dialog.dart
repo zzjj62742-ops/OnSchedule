@@ -755,7 +755,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         ],
         if (p == PrefPage.update) UpdatePanel(widget.controller),
         if (p == PrefPage.about) ...[
-          Text('如期清单 · OnSchedule 4.1.1'),
+          Text('如期清单 · OnSchedule 4.1.2'),
           Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
