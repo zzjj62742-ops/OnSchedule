@@ -79,7 +79,7 @@ Export a ZIP backup with attachments before changing devices. If a sync conflict
 
 OnSchedule Windows includes a local-only API that pairs with the bundled Antigravity plugin (updated in **v4.2.0**):
 - **Light chat capture**: Prompts with clickable confirmation cards when personal tasks or deadlines come up, offering three default reminder presets (30 min before / 20:00 the day before / 20:00 a week before).
-- **Schedule-aware writes**: Checks ±3 days around the target date plus overdue unfinished tasks from the past 7 days before writing, offering gentle reschedule hints while strictly protecting `isFixed` events.
+- **Schedule-aware writes & subtasks**: Checks ±3 days around the target date plus overdue unfinished tasks from the past 7 days before writing, offering gentle reschedule hints while strictly protecting `isFixed` events; supports writing multi-step checklists directly into `subtasks`.
 - **Non-intrusive reminders**: Writes `reminderAt` directly into OnSchedule so desktop and mobile apps handle reminders naturally (no intrusive Windows Task Scheduler popups when the app is closed).
 - **Optional nightly check-in**: The one-click installer also installs a standalone **Daily Check-in** automation (disabled by default in Antigravity Automations, runs at 22:00 once enabled) to review unfinished tasks with choices to complete, drop, work a bit longer, move to tomorrow, or let AI suggest a slot.
 

@@ -327,6 +327,7 @@ export class OnScheduleStore {
     reminderAt,
     repeatRule = "none",
     isFixed = false,
+    subtasks = [],
   }) {
     const cleanTitle = String(title || "").trim();
     if (!cleanTitle) throw new Error("title is required");
@@ -336,6 +337,9 @@ export class OnScheduleStore {
     const allowedRepeats = new Set(["none", "daily", "weekdays", "weekly", "monthly", "yearly"]);
     const repeat = allowedRepeats.has(repeatRule) ? repeatRule : "none";
     const fixedFlag = Boolean(isFixed);
+    const cleanSubtasks = Array.isArray(subtasks)
+      ? subtasks.map((s) => String(s ?? "").trim()).filter(Boolean)
+      : [];
 
     const live = await this._getLiveApi();
     if (live) {
@@ -352,6 +356,7 @@ export class OnScheduleStore {
           reminderAt: remMs,
           repeatRule: repeat,
           isFixed: fixedFlag,
+          ...(cleanSubtasks.length ? { subtasks: cleanSubtasks } : {}),
         },
       });
       return { mode: "live-api", task: enrichTask(res.task) };
@@ -390,13 +395,31 @@ export class OnScheduleStore {
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, 0, 0, 0)`,
           ).run(id, targetListId, cleanTitle, String(notes || ""), pri, dueMs, remMs, repeat, now, now);
         }
+        if (cleanSubtasks.length) {
+          const insSub = db.prepare(
+            `INSERT INTO subtasks (id, task_id, title, is_completed, sort_order, updated_at, is_deleted)
+             VALUES (?, ?, ?, 0, ?, ?, 0)`,
+          );
+          cleanSubtasks.forEach((stTitle, idx) => {
+            insSub.run(crypto.randomUUID(), id, stTitle, idx, now);
+          });
+        }
         db.exec("COMMIT;");
       } catch (err) {
         db.exec("ROLLBACK;");
         throw err;
       }
       const row = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id);
-      return { mode: "sqlite-offline", task: mapTaskRow(row, []) };
+      const subRows = db
+        .prepare("SELECT id, title, is_completed, sort_order FROM subtasks WHERE task_id = ? AND is_deleted = 0 ORDER BY sort_order ASC")
+        .all(id)
+        .map((s) => ({
+          id: s.id,
+          title: s.title,
+          isCompleted: Boolean(s.is_completed),
+          sortOrder: s.sort_order,
+        }));
+      return { mode: "sqlite-offline", task: mapTaskRow(row, subRows) };
     } finally {
       db.close();
     }
@@ -419,6 +442,10 @@ export class OnScheduleStore {
     if ("isPinned" in patch) body.isPinned = Boolean(patch.isPinned);
     if ("isFixed" in patch) body.isFixed = Boolean(patch.isFixed);
     if ("isTrashed" in patch) body.isTrashed = Boolean(patch.isTrashed);
+    const appendSubtasks = Array.isArray(patch.subtasks)
+      ? patch.subtasks.map((s) => String(s ?? "").trim()).filter(Boolean)
+      : [];
+    if (appendSubtasks.length) body.subtasks = appendSubtasks;
 
     const live = await this._getLiveApi();
     if (live) {
@@ -494,13 +521,35 @@ export class OnScheduleStore {
             id,
           );
         }
+        if (appendSubtasks.length) {
+          const maxRow = db
+            .prepare("SELECT COALESCE(MAX(sort_order), -1) AS m FROM subtasks WHERE task_id = ? AND is_deleted = 0")
+            .get(id);
+          let nextOrder = (maxRow?.m ?? -1) + 1;
+          const insSub = db.prepare(
+            `INSERT INTO subtasks (id, task_id, title, is_completed, sort_order, updated_at, is_deleted)
+             VALUES (?, ?, ?, 0, ?, ?, 0)`,
+          );
+          for (const stTitle of appendSubtasks) {
+            insSub.run(crypto.randomUUID(), id, stTitle, nextOrder++, now);
+          }
+        }
         db.exec("COMMIT;");
       } catch (err) {
         db.exec("ROLLBACK;");
         throw err;
       }
       const row = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id);
-      return { mode: "sqlite-offline", task: mapTaskRow(row, []) };
+      const subRows = db
+        .prepare("SELECT id, title, is_completed, sort_order FROM subtasks WHERE task_id = ? AND is_deleted = 0 ORDER BY sort_order ASC")
+        .all(id)
+        .map((s) => ({
+          id: s.id,
+          title: s.title,
+          isCompleted: Boolean(s.is_completed),
+          sortOrder: s.sort_order,
+        }));
+      return { mode: "sqlite-offline", task: mapTaskRow(row, subRows) };
     } finally {
       db.close();
     }

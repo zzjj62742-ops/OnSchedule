@@ -1,5 +1,11 @@
 # 更新日志 (Changelog)
 
+## [v4.2.1]
+
+- **AI 插件与本机接口支持子任务（`subtasks`）**：
+  - 桌面端本机联动接口（`POST /tasks`、`PATCH /tasks/:id`）与插件 MCP 工具（`onschedule_add_task`、`onschedule_update_task`）新增 `subtasks` 字符串数组参数，支持实时 API 与离线 SQLite 双模式写入子任务。
+  - 更新规划技能规则：同一件事下的多步骤/清点项（无需各自定时提醒，如联程购票、出门清单）优先自动写入子任务，跨时段需独立提醒的计划则拆为独立任务。
+
 ## [v4.2.0]
 
 - **AI 插件精简与去侵入化**：

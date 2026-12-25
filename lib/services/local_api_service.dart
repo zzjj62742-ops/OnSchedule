@@ -29,6 +29,7 @@ class LocalApiAdapter {
   }) createTask;
   final Future<void> Function(TaskItem updated) updateTask;
   final Future<void> Function(TaskItem task) completeTask;
+  final Future<void> Function(String taskId, String title)? addSubtask;
   final Future<void> Function()? syncNow;
   final Future<void> Function()? showWindow;
 
@@ -39,6 +40,7 @@ class LocalApiAdapter {
     required this.createTask,
     required this.updateTask,
     required this.completeTask,
+    this.addSubtask,
     this.syncNow,
     this.showWindow,
   });
@@ -468,9 +470,26 @@ class LocalApiService {
         repeatRule: repeatRule,
         isFixed: isFixed,
       );
+      final rawSubtasks = body['subtasks'];
+      if (rawSubtasks is List && adapter.addSubtask != null) {
+        for (final item in rawSubtasks) {
+          final subTitle = (item is String ? item : item?.toString() ?? '').trim();
+          if (subTitle.isNotEmpty) {
+            await adapter.addSubtask!(task.id, subTitle);
+          }
+        }
+      }
+      final createdSubtasks = adapter
+          .getSubtasks(task.id)
+          .where((s) => !s.isDeleted)
+          .map((s) => s.toJson())
+          .toList();
       await _sendJson(req.response, HttpStatus.created, {
         'ok': true,
-        'task': task.toJson(),
+        'task': {
+          ...task.toJson(),
+          'subtasks': createdSubtasks,
+        },
       });
       return;
     }
@@ -561,6 +580,15 @@ class LocalApiService {
           updatedAt: DateTime.now().toUtc(),
         );
         await adapter.updateTask(updated);
+        final rawSubtasks = body['subtasks'];
+        if (rawSubtasks is List && adapter.addSubtask != null) {
+          for (final item in rawSubtasks) {
+            final subTitle = (item is String ? item : item?.toString() ?? '').trim();
+            if (subTitle.isNotEmpty) {
+              await adapter.addSubtask!(existing.id, subTitle);
+            }
+          }
+        }
         TaskItem saved = updated;
         for (final t in adapter.getTasks()) {
           if (t.id == existing.id) {
@@ -568,9 +596,17 @@ class LocalApiService {
             break;
           }
         }
+        final savedSubtasks = adapter
+            .getSubtasks(existing.id)
+            .where((s) => !s.isDeleted)
+            .map((s) => s.toJson())
+            .toList();
         await _sendJson(req.response, HttpStatus.ok, {
           'ok': true,
-          'task': saved.toJson(),
+          'task': {
+            ...saved.toJson(),
+            'subtasks': savedSubtasks,
+          },
         });
         return;
       }

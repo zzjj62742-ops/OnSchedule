@@ -707,6 +707,7 @@ class AppController extends ChangeNotifier {
               createTask: createTask,
               updateTask: updateTask,
               completeTask: toggleTaskCompleted,
+              addSubtask: addSubtask,
               syncNow: () => syncNow(silent: true),
               showWindow: () => DesktopService.instance.showWindow(),
             ),

@@ -76,10 +76,13 @@ try {
     priority: 2,
     dueDate: new Date(dueMs).toISOString(),
     reminderAt: new Date(remMs).toISOString(),
+    subtasks: ["准备PPT", "带转接头"],
   });
   assert.equal(created.mode, "sqlite-offline");
   assert.equal(created.task.listId, "work");
   assert.equal(created.task.title, "测试会议");
+  assert.equal(created.task.subtasks.length, 2);
+  assert.equal(created.task.subtasks[0].title, "准备PPT");
 
   const todayStr = formatLocalDate(dueMs);
   const queried = await store.listTasks({ date: todayStr });

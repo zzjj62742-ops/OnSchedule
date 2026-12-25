@@ -84,6 +84,11 @@ const TOOLS = [
           type: "boolean",
           description: "If true, this task has a fixed time and must NOT be rescheduled automatically during time-management reviews.",
         },
+        subtasks: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional list of subtask titles for multi-step items under the same task that do not need separate reminder times.",
+        },
       },
     },
   },
@@ -108,6 +113,11 @@ const TOOLS = [
         isPinned: { type: "boolean" },
         isFixed: { type: "boolean" },
         isTrashed: { type: "boolean" },
+        subtasks: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional list of new subtask titles to append to this task.",
+        },
       },
     },
   },
