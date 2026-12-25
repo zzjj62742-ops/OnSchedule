@@ -104,15 +104,13 @@ class NightlyAlarmService {
     return '$y-$m-$d';
   }
 
-  /// Builds a clean, recognizable system alarm label owned by OnSchedule so
+  /// Builds a clean, concise system alarm label owned by OnSchedule so
   /// nightly cleanup only targets alarms created by this app.
   static String formatLabel(TaskItem task) {
     final title = task.title.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final notes = task.notes.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final body = notes.isEmpty ? title : '$title · $notes';
     final labeled =
-        body.startsWith(labelPrefix) ? body : '$labelPrefix$body';
-    return labeled.length <= 120 ? labeled : labeled.substring(0, 120);
+        title.startsWith(labelPrefix) ? title : '$labelPrefix$title';
+    return labeled.length <= 40 ? labeled : labeled.substring(0, 40);
   }
 
   static DateTime nextRolloverTime(
@@ -140,39 +138,66 @@ class NightlyAlarmService {
   }
 
   /// Computes which previously managed system alarms should be dismissed and
-  /// which tomorrow task alarms should be created. Unchanged entries are kept
+  /// which target task alarms should be created. Unchanged entries are kept
   /// untouched to avoid duplicate alarms or unnecessary Clock intents.
+  ///
+  /// When [includeToday] is false (default, used by nightly automatic rollover),
+  /// only tomorrow's 24-hour window is synced. When [includeToday] is true
+  /// (manual sync or foreground auto catch-up), remaining upcoming tasks for
+  /// today (`when > now`) plus tomorrow's 24 hours are synced.
   static RolloverPlan planRollover({
     required DateTime now,
     required List<TaskItem> tasks,
     required List<ManagedAlarm> existing,
     required DateTime? Function(TaskItem) effectiveTimeOf,
+    bool includeToday = false,
   }) {
     final localNow = now.toLocal();
+    final todayKey = dateKey(localNow);
     final tomorrow = DateTime(localNow.year, localNow.month, localNow.day + 1);
     final tomorrowKey = dateKey(tomorrow);
+    final allowedDates = includeToday ? {todayKey, tomorrowKey} : {tomorrowKey};
 
     final desiredById = <String, ManagedAlarm>{};
+    final occupiedSlots = <int, String>{}; // hour*60+minute -> date (today wins)
+    final candidates = <({DateTime when, ManagedAlarm item})>[];
+
     for (final task in tasks) {
       if (task.isCompleted || task.isTrashed || task.isDeleted) continue;
       final when = effectiveTimeOf(task)?.toLocal();
       if (when == null) continue;
-      if (dateKey(when) != tomorrowKey) continue;
-      final item = ManagedAlarm(
-        taskId: task.id,
-        date: tomorrowKey,
-        hour: when.hour,
-        minute: when.minute,
-        message: formatLabel(task),
-      );
-      desiredById[item.identity] = item;
+      final dKey = dateKey(when);
+      if (!allowedDates.contains(dKey)) continue;
+      if (dKey == todayKey && !when.isAfter(localNow)) continue;
+      candidates.add((
+        when: when,
+        item: ManagedAlarm(
+          taskId: task.id,
+          date: dKey,
+          hour: when.hour,
+          minute: when.minute,
+          message: formatLabel(task),
+        ),
+      ));
+    }
+    candidates.sort((a, b) => a.when.compareTo(b.when));
+
+    for (final c in candidates) {
+      final slot = c.item.hour * 60 + c.item.minute;
+      final ownerDate = occupiedSlots[slot];
+      // Android SET_ALARM has no date field; if today already occupies this
+      // HH:mm slot, don't overwrite it with tomorrow's same-time alarm.
+      if (ownerDate != null && ownerDate != c.item.date) continue;
+      occupiedSlots[slot] = c.item.date;
+      desiredById[c.item.identity] = c.item;
     }
 
     final existingById = <String, ManagedAlarm>{};
     final toDismiss = <ManagedAlarm>[];
     final keep = <ManagedAlarm>[];
     for (final item in existing) {
-      if (item.date == tomorrowKey && desiredById.containsKey(item.identity)) {
+      if (allowedDates.contains(item.date) &&
+          desiredById.containsKey(item.identity)) {
         if (existingById.containsKey(item.identity)) {
           continue;
         }
@@ -187,6 +212,8 @@ class NightlyAlarmService {
       for (final entry in desiredById.entries)
         if (!existingById.containsKey(entry.key)) entry.value
     ]..sort((a, b) {
+        final dCmp = a.date.compareTo(b.date);
+        if (dCmp != 0) return dCmp;
         final cmp = (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute);
         return cmp != 0 ? cmp : a.message.compareTo(b.message);
       });

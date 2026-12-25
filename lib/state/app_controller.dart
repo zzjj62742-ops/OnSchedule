@@ -156,7 +156,30 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<RolloverResult> runNightlyRollover({DateTime? now}) async {
+  Future<void> _autoCatchUpSystemAlarms() async {
+    if (!Platform.isAndroid || !nightlyRolloverEnabled || _rollingOver) return;
+    try {
+      await refreshNightlyStatusFromNative();
+      final refNow = DateTime.now();
+      final existing = NightlyAlarmService.loadRegistry(_prefs);
+      final plan = NightlyAlarmService.planRollover(
+        now: refNow,
+        tasks: _tasks,
+        existing: existing,
+        effectiveTimeOf: ReminderService.instance.effectiveTime,
+        includeToday: true,
+      );
+      if (plan.toDismiss.isEmpty && plan.toSet.isEmpty) return;
+      await runNightlyRollover(now: refNow, includeToday: true);
+    } catch (e) {
+      debugPrint('autoCatchUpSystemAlarms: $e');
+    }
+  }
+
+  Future<RolloverResult> runNightlyRollover({
+    DateTime? now,
+    bool includeToday = true,
+  }) async {
     if (_rollingOver) {
       return RolloverResult(
         tomorrowKey: NightlyAlarmService.dateKey(
@@ -178,6 +201,7 @@ class AppController extends ChangeNotifier {
         tasks: _tasks,
         existing: existing,
         effectiveTimeOf: ReminderService.instance.effectiveTime,
+        includeToday: includeToday,
       );
 
       final nextRegistry = <ManagedAlarm>[...plan.keep];
@@ -201,12 +225,14 @@ class AppController extends ChangeNotifier {
       }
 
       final tLocal = refNow.toLocal();
-      final tomorrowBase = DateTime(tLocal.year, tLocal.month, tLocal.day + 1);
+      final todayKey = NightlyAlarmService.dateKey(tLocal);
       for (final item in plan.toSet) {
+        final dayOffset = item.date == todayKey ? 0 : 1;
+        final base = DateTime(tLocal.year, tLocal.month, tLocal.day + dayOffset);
         final when = DateTime(
-          tomorrowBase.year,
-          tomorrowBase.month,
-          tomorrowBase.day,
+          base.year,
+          base.month,
+          base.day,
           item.hour,
           item.minute,
         );
@@ -230,8 +256,8 @@ class AppController extends ChangeNotifier {
       await NightlyAlarmService.saveRegistry(_prefs, nextRegistry);
       final summary = errors.isEmpty
           ? tr(
-              '已清理 $dismissed 个旧闹钟，新设 $created 个明日闹钟（保留 ${plan.keep.length} 个未变动）',
-              'Cleared $dismissed old alarms, set $created for tomorrow (${plan.keep.length} unchanged)',
+              '已清理 $dismissed 个旧闹钟，新设 $created 个今明闹钟（保留 ${plan.keep.length} 个未变动）',
+              'Cleared $dismissed old alarms, set $created for today & tomorrow (${plan.keep.length} unchanged)',
             )
           : tr(
               '已清理 $dismissed 个，新设 $created 个，${errors.length} 个失败',
@@ -721,6 +747,8 @@ class AppController extends ChangeNotifier {
     _startPeriodicSync();
     if (_webDavConfig.isConfigured && _webDavConfig.autoSync) {
       unawaited(syncNow(silent: true));
+    } else if (Platform.isAndroid) {
+      unawaited(_autoCatchUpSystemAlarms());
     }
   }
 
@@ -1445,6 +1473,9 @@ class AppController extends ChangeNotifier {
       if (result.dataChanged) {
         await _reloadFromDb(rescheduleReminders: true);
         notifyListeners();
+      }
+      if (result.success && Platform.isAndroid) {
+        unawaited(_autoCatchUpSystemAlarms());
       }
       _syncStatusMessage = result.message;
       return result;

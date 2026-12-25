@@ -4,7 +4,7 @@ import 'package:onschedule/services/nightly_alarm_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('formatLabel adds recognizable OnSchedule prefix and notes', () {
+  test('formatLabel uses concise OnSchedule prefix and task title only', () {
     final now = DateTime.utc(2026, 12, 25, 12, 0);
     final task = TaskItem(
       id: 't1',
@@ -14,7 +14,7 @@ void main() {
       createdAt: now,
       updatedAt: now,
     );
-    expect(NightlyAlarmService.formatLabel(task), '如期 · 组会汇报 · 带 U 盘 和 PPT');
+    expect(NightlyAlarmService.formatLabel(task), '如期 · 组会汇报');
   });
 
   test('nextRolloverTime targets 20:00 today before 20:00 and tomorrow after',
@@ -130,7 +130,57 @@ void main() {
     expect(plan.toDismiss.map((e) => e.taskId), ['old-yesterday']);
     expect(plan.keep.map((e) => e.taskId), ['keep-me']);
     expect(plan.toSet.map((e) => e.taskId), ['new-me']);
-    expect(plan.toSet.single.message, '如期 · 实验课 · 教学楼 302');
+    expect(plan.toSet.single.message, '如期 · 实验课');
+  });
+
+  test('planRollover with includeToday syncs remaining today + tomorrow and prioritizes today on same HH:mm', () {
+    final now = DateTime(2026, 12, 26, 4, 1);
+    final created = DateTime.utc(2026, 12, 25);
+    final tasks = [
+      TaskItem(
+        id: 'today-past',
+        listId: 'inbox',
+        title: '凌晨已过',
+        reminderAt: DateTime(2026, 12, 26, 3, 0).toUtc(),
+        createdAt: created,
+        updatedAt: created,
+      ),
+      TaskItem(
+        id: 'today-9',
+        listId: 'inbox',
+        title: '元素地化复习②',
+        reminderAt: DateTime(2026, 12, 26, 9, 0).toUtc(),
+        createdAt: created,
+        updatedAt: created,
+      ),
+      TaskItem(
+        id: 'tomorrow-9-collision',
+        listId: 'inbox',
+        title: '元素地化复习⑤',
+        reminderAt: DateTime(2026, 12, 27, 9, 0).toUtc(),
+        createdAt: created,
+        updatedAt: created,
+      ),
+      TaskItem(
+        id: 'tomorrow-1430',
+        listId: 'inbox',
+        title: '元素地化复习⑥',
+        reminderAt: DateTime(2026, 12, 27, 14, 30).toUtc(),
+        createdAt: created,
+        updatedAt: created,
+      ),
+    ];
+
+    final plan = NightlyAlarmService.planRollover(
+      now: now,
+      tasks: tasks,
+      existing: const [],
+      effectiveTimeOf: (t) => t.isCompleted ? null : t.reminderAt,
+      includeToday: true,
+    );
+
+    expect(plan.toSet.map((e) => e.taskId), ['today-9', 'tomorrow-1430']);
+    expect(plan.toSet.first.message, '如期 · 元素地化复习②');
   });
 
   test('registry persists and records manual alarms cleanly', () async {

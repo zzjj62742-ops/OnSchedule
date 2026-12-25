@@ -211,6 +211,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   bool _runningRollover = false;
   String? _rolloverMessage;
   bool _canOverlay = false;
+  bool _ignoringBatteryOpt = false;
 
   bool _statusIsError = false;
   bool _resolving = false;
@@ -260,6 +261,11 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
       unawaited(ReminderService.instance.canDrawOverlays().then((ok) {
         if (mounted) setState(() => _canOverlay = ok);
       }));
+      unawaited(
+        ReminderService.instance.isIgnoringBatteryOptimizations().then((ok) {
+          if (mounted) setState(() => _ignoringBatteryOpt = ok);
+        }),
+      );
     }
   }
 
@@ -713,14 +719,59 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              title: Text(tr('省电白名单（无限制）', 'Battery optimization exemption')),
+              subtitle: Text(
+                _ignoringBatteryOpt
+                    ? tr(
+                        '已加入白名单：系统不会冻结 20:00 后台定时同步。',
+                        'Exempted: system will not freeze background alarm sync.',
+                      )
+                    : tr(
+                        '未开启：国产机型可能冻结后台定时任务。点此设为「无限制」以保证按时自动设闹钟。',
+                        'Not exempted: tap to allow unrestricted background battery usage.',
+                      ),
+              ),
+              trailing: Icon(
+                _ignoringBatteryOpt
+                    ? Icons.check_circle_outline
+                    : Icons.battery_saver_outlined,
+                color: _ignoringBatteryOpt ? Colors.green : null,
+              ),
+              onTap: () async {
+                await ReminderService.instance
+                    .requestIgnoreBatteryOptimizations();
+                await Future<void>.delayed(const Duration(milliseconds: 600));
+                final ok = await ReminderService.instance
+                    .isIgnoringBatteryOptimizations();
+                if (mounted) setState(() => _ignoringBatteryOpt = ok);
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                tr('自启动与后台弹出界面（国产机型必开）', 'Autostart & background popup'),
+              ),
+              subtitle: Text(
+                tr(
+                  '小米/HyperOS、OPPO、vivo、华为等请点此进入应用信息，同时开启「自启动」与「后台弹出界面」权限。',
+                  'On MIUI/HyperOS, ColorOS, OriginOS, or EMUI, open app info and enable Autostart and Background pop-up.',
+                ),
+              ),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: () async {
+                await ReminderService.instance.openAppDetailsSettings();
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               enabled: !_runningRollover,
-              title: Text(tr('立即同步明日系统闹钟', 'Sync tomorrow alarms now')),
+              title: Text(tr('立即同步今明系统闹钟', 'Sync today & tomorrow alarms now')),
               subtitle: Text(
                 _rolloverMessage ??
                     widget.controller.nightlyLastSummary ??
                     tr(
-                      '当前托管 ${widget.controller.nightlyManagedCount} 个闹钟',
-                      '${widget.controller.nightlyManagedCount} managed alarms',
+                      '当前托管 ${widget.controller.nightlyManagedCount} 个闹钟（含今日剩余与明日任务）',
+                      '${widget.controller.nightlyManagedCount} managed alarms (today remaining & tomorrow)',
                     ),
               ),
               trailing: _runningRollover
@@ -733,12 +784,13 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               onTap: () async {
                 setState(() => _runningRollover = true);
                 try {
-                  final res = await widget.controller.runNightlyRollover();
+                  final res = await widget.controller
+                      .runNightlyRollover(includeToday: true);
                   if (!mounted) return;
                   setState(() {
                     _rolloverMessage = res.errors.isEmpty
                         ? tr(
-                            '已清理 ${res.dismissed} 个旧闹钟，新设 ${res.created} 个明日闹钟（保留 ${res.skippedExisting} 个）',
+                            '已清理 ${res.dismissed} 个旧闹钟，新设 ${res.created} 个今明闹钟（保留 ${res.skippedExisting} 个）',
                             'Cleared ${res.dismissed}, set ${res.created} (${res.skippedExisting} kept)',
                           )
                         : tr(

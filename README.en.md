@@ -37,7 +37,7 @@ Right-click a custom list on Windows or long-press it on Android to rename it, c
 
 ### Everyday tools
 
-- **Reminders** — Choose a default reminder time under Settings or set a reminder for one task. Android may ask for exact alarm permission.
+- **Reminders** — Choose a default reminder time under Settings or set a reminder for one task. On Android, nightly system alarm sync uses concise `如期 · <title>` labels and automatically catches up missing today/tomorrow alarms on launch or WebDAV sync. On Chinese ROMs (MIUI/HyperOS, ColorOS, OriginOS, EMUI), open **Settings → Sound, reminders & notifications** to grant exact alarms, overlay permission, unrestricted battery usage, Autostart, and Background pop-up.
 - **Attachments** — Open an image to zoom or browse nearby images. On Windows, right-click to copy or save the file and press Esc to close the preview.
 - **Desktop** — Press Alt+Q to capture a task from another window. Configure startup and tray behavior in Windows settings.
 - **Android widget** — Open the app once before adding the OnSchedule widget to your home screen.

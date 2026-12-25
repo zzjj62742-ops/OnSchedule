@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.widget.RemoteViews
@@ -63,6 +64,47 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {}
                     }
                     result.success(false)
+                }
+                "isIgnoringBatteryOptimizations" -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                        result.success(true)
+                    } else {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        result.success(pm?.isIgnoringBatteryOptimizations(packageName) ?: false)
+                    }
+                }
+                "requestIgnoreBatteryOptimizations" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        try {
+                            val batteryIntent = Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:$packageName"),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(batteryIntent)
+                            result.success(true)
+                            return@setMethodCallHandler
+                        } catch (_: Exception) {}
+                        try {
+                            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(fallback)
+                            result.success(true)
+                            return@setMethodCallHandler
+                        } catch (_: Exception) {}
+                    }
+                    result.success(false)
+                }
+                "openAppDetailsSettings" -> {
+                    try {
+                        val detailsIntent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName"),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(detailsIntent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
                 }
                 "configureNightlyRollover" -> {
                     val prefs = getSharedPreferences(NightlyRolloverReceiver.PREFS, MODE_PRIVATE).edit()

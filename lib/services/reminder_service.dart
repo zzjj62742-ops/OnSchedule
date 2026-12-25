@@ -262,6 +262,39 @@ class ReminderService {
     }
   }
 
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('requestIgnoreBatteryOptimizations') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openAppDetailsSettings() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('openAppDetailsSettings') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> configureNativeNightlyRollover({
     required bool enabled,
     required int hour,
