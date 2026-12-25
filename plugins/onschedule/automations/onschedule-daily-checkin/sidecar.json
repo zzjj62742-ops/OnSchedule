@@ -1,0 +1,23 @@
+{
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=Asia/Shanghai 0 22 * * *",
+    "agentapi",
+    "new-conversation",
+    "--model=flash_lite",
+    "--",
+    "执行「如期清单 · 每日收尾打卡」（严禁未经用户确认擅自修改、完成或删除任何任务）：\n\n1. 调用 `onschedule_status` 获取今天本地日期，再调用 `onschedule_list_tasks(dateFrom=今天-7天, dateTo=今天+1天, includeCompleted=false)` 获取：\n   - **今日及近期未完成任务**（`dueDate <= 今天` 且未完成）；\n   - **明日已排期任务**（用于末尾简短预告）。\n2. 若今日及近期**全部已完成**：简短回复“🎉 今日任务已全部清零”，并附 2–3 行**明日日程预告**后结束。\n3. 若存在**未完成任务**：\n   - 清晰列出每条未完成任务（编号、标题、原定时间、是否固定任务 `isFixed`），并顺带附上明日日程预告。\n   - 针对未完成任务，用 `ask_question`（若不可用则直接文本列出选项）询问用户如何处理，提供以下 5 档选项：\n     1. **已完成** → 调用 `onschedule_complete_task` 勾选完成；\n     2. **放弃** → 调用 `onschedule_delete_task` 移入回收站；\n     3. **再做一会儿（如 30 分钟 / 1 小时，过后再问）** → 调用内置 `schedule` 一次性计时器工具（设置对应 `DurationSeconds`，默认 3600 秒或按用户说的分钟数换算），到点后在当前对话里再次追问该任务是否完成；\n     4. **顺延到明天** → 先核查明天是否撞车，再调用 `onschedule_update_task` 顺延到明天合适时段；\n     5. **你帮我安排** → 调用 `onschedule_list_tasks(dateFrom=明天, dateTo=今天+7天, includeCompleted=false)` 查未来 7 天负荷，严格避开 `isFixed=true` 固定任务和扎堆日期，给出「任务 | 建议时间 | 理由」，待用户点头后调用 `onschedule_update_task` 顺延。\n4. 收到用户回复后按所选动作执行并简短反馈结果（若用户选择了「再做一会儿」，告知已设好多少分钟后的复查提醒并等待触发）。"
+  ],
+  "restart_policy": "always",
+  "display_name": "每日收尾打卡（如期清单）",
+  "description": "每天 22:00（Asia/Shanghai）盘点如期清单当日未完成任务，询问已完成/放弃/再做一会儿（到点再问）/顺延到明天/由我安排，并预告明日日程。",
+  "agent_permissions": {
+    "access_grants": [
+      "mcp(onschedule_onschedule-planner/onschedule_status)",
+      "mcp(onschedule_onschedule-planner/onschedule_list_tasks)",
+      "mcp(onschedule_onschedule-planner/onschedule_complete_task)",
+      "mcp(onschedule_onschedule-planner/onschedule_delete_task)",
+      "mcp(onschedule_onschedule-planner/onschedule_update_task)"
+    ]
+  }
+}

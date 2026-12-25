@@ -7,7 +7,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { OnScheduleStore, formatLocalDate } from "./store.mjs";
-import { WindowsAlarmManager } from "./alarm.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "onschedule-mcp-test-"));
@@ -182,70 +181,7 @@ try {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  // 3. WindowsAlarmManager unit tests (mock PS runner — zero real Task Scheduler changes)
-  const psCalls = [];
-  const alarmMgr = new WindowsAlarmManager({
-    stateFile: path.join(tmpRoot, "alarms.json"),
-    discoveryPath,
-    runPs: (script) => {
-      psCalls.push(script);
-      return "";
-    },
-  });
-  assert.throws(() =>
-    alarmMgr.setAlarm({ title: "过去", triggerAt: Date.now() - 5000 }),
-  );
-  const a1 = alarmMgr.setAlarm({
-    taskId: "t-abc",
-    title: "下午两点开会",
-    body: "带U盘",
-    triggerAt: Date.now() + 7_200_000,
-  });
-  assert.equal(alarmMgr.list().length, 1);
-  assert.match(psCalls[0], /Register-ScheduledTask/);
-  assert.match(psCalls[0], /fire_alarm\.ps1/);
-  // Re-setting for same taskId deduplicates cleanly
-  const a2 = alarmMgr.setAlarm({
-    taskId: "t-abc",
-    title: "下午两点半开会",
-    body: "带充电器",
-    triggerAt: Date.now() + 9_000_000,
-  });
-  assert.equal(alarmMgr.list().length, 1);
-  assert.equal(a2.id, a1.id);
-  const c1 = alarmMgr.cancelForTask("t-abc");
-  assert.equal(c1.canceled, 1);
-  assert.equal(alarmMgr.list().length, 0);
-
-  // Recurring triggers & ExpectedMs guard
-  const daily = alarmMgr.setAlarm({
-    taskId: "t-daily",
-    title: "背单词",
-    triggerAt: Date.now() - 3600_000, // advances to next future slot automatically
-    repeatRule: "daily",
-  });
-  assert.ok(daily.triggerAt > Date.now());
-  assert.match(psCalls.at(-1), /New-ScheduledTaskTrigger -Daily/);
-  assert.doesNotMatch(psCalls.at(-1), /-ExpectedMs/);
-
-  alarmMgr.setAlarm({
-    taskId: "t-wk",
-    title: "晨会",
-    triggerAt: Date.now() + 7_200_000,
-    repeatRule: "weekdays",
-  });
-  assert.match(psCalls.at(-1), /DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday/);
-
-  alarmMgr.setAlarm({
-    taskId: "t-once",
-    title: "一次提醒",
-    triggerAt: Date.now() + 7_200_000,
-    repeatRule: "none",
-  });
-  assert.match(psCalls.at(-1), /-ExpectedMs/);
-  console.log("PASS: WindowsAlarmManager scheduling, recurring triggers, ExpectedMs guard & cancel");
-
-  // 4. Full MCP stdio JSON-RPC handshake test
+  // 3. Full MCP stdio JSON-RPC handshake test
   const child = spawn(process.execPath, [path.join(__dirname, "index.mjs")], {
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -280,7 +216,7 @@ try {
   const initRes = await rpc(1, "initialize", { protocolVersion: "2024-11-05" });
   assert.equal(initRes.result.serverInfo.name, "onschedule-mcp");
   const listRes = await rpc(2, "tools/list", {});
-  assert.equal(listRes.result.tools.length, 10);
+  assert.equal(listRes.result.tools.length, 7);
   const statusRes = await rpc(3, "tools/call", {
     name: "onschedule_status",
     arguments: {},
@@ -289,7 +225,7 @@ try {
   assert.equal(statusJson.dbExists, true);
   assert.equal(stderr, "");
   child.kill();
-  console.log("PASS: MCP stdio handshake, tools/list (10 tools), onschedule_status (read-only)");
+  console.log("PASS: MCP stdio handshake, tools/list (7 tools), onschedule_status (read-only)");
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

@@ -81,18 +81,19 @@
 
 ## AI 插件联动（Antigravity）
 
-从 **v4.1.0** 起，Windows 桌面端内置本机安全联动接口，可配合 Antigravity 插件实现：
-- 聊天中识别到个人待办时弹出可点击卡片，确认后先查冲突、再问闹钟提前量并写入如期清单；
-- Windows 右下角置顶闹钟弹窗（独立于系统通知权限），自带 `alarm.wav` 醒目铃声及 **「已完成 / 稍后 5 分钟 / 知道了」** 按钮，重复任务（每天/工作日/每周）真正循环响，任务完成/删除/改期后不误响；
-- 支持 `dateFrom`/`dateTo` 整周/整月查询与「固定时间」任务保护。
+从 **v4.1.0** 起，Windows 桌面端内置本机安全联动接口；**v4.2.0** 进一步精简插件职责、升级智能排期与可选晚间打卡：
+- **聊天待办轻识别**：平时聊天零工具调用，识别到个人待办时弹出可点击卡片，提供三档默认提醒提前量（当天提前 30 分钟 / 提前一天 20:00 / 提前一周 20:00），也支持自定义时刻；
+- **写入即优化 + 计入逾期未完成**：写入前自动排查目标日期前后 ±3 天与近 7 天未完成逾期任务（绝不把昨日未完成当成已完成），撞车或扎堆时顺手给出弹性调整建议，严格保护 `isFixed` 固定时间任务；
+- **不越界强弹窗**：移除旧版 Windows 系统任务计划强弹窗闹钟，提醒时间（`reminderAt`）统一交由如期清单桌面端与手机端自行处理，软件关闭时不打扰；
+- **可选独立「每日收尾打卡」自动化**：一键安装脚本同步附带独立的每晚 22:00 收尾打卡自动化（默认关闭，可在 Antigravity 的 **Automations** 面板一键开关），盘点当日未完成任务并询问「已完成 / 放弃 / 再做一会儿（到点再问）/ 顺延到明天 / AI 帮安排」。
 
-**安装方式（Windows）**：在 Release 下载 `OnSchedule-Antigravity-Plugin-v*.zip` 并解压，在解压出的 `onschedule` 目录右键打开 PowerShell 运行：
+**一键安装（Windows）**：在 Release 下载 `OnSchedule-Antigravity-Plugin-v*.zip` 并解压，在解压出的 `onschedule` 目录右键打开 PowerShell 运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-安装前提：需要 **Node.js**（离线直连 SQLite 需要 **22.13+**；旧版 Node 仍可在如期清单桌面端打开时通过实时接口使用）及 **OnSchedule v4.1.0+**。脚本会自动将插件安装到 `%USERPROFILE%\.gemini\config\plugins\onschedule` 并生成本机路径配置，不含任何个人数据。
+安装前提：需要 **Node.js**（离线直连 SQLite 需要 **22.13+**；旧版 Node 仍可在如期清单桌面端打开时通过实时接口使用）及 **OnSchedule v4.1.0+**。脚本会自动将插件安装到 `%USERPROFILE%\.gemini\config\plugins\onschedule`、生成本机路径配置、清理旧版残留系统闹钟，并安装默认关闭的可选「每日收尾打卡」自动化（传 `-SkipDailyCheckin` 可跳过安装自动化），不含任何个人数据。
 
 ## 获取安装包 / 自行构建
 
