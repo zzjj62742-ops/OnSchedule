@@ -24,6 +24,56 @@ class CountdownView extends StatefulWidget {
 class _CountdownViewState extends State<CountdownView> {
   String _filter = 'all'; // 'all' | 'week' | 'tag:<name>'
 
+  Future<void> _openHolidaySettings(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: widget.controller,
+        builder: (ctx, _) => AlertDialog(
+          title: Text(tr('节日提醒设置', 'Holiday settings')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('允许节假日提醒吗？', 'Show public holidays?')),
+                subtitle: Text(
+                  tr(
+                    '元旦、除夕、春节、清明、劳动、端午、中秋、国庆',
+                    'New Year, Spring, Qingming, Labor, Dragon Boat, Mid-Autumn, National Day',
+                  ),
+                ),
+                value: widget.controller.showPublicHolidays,
+                onChanged: (v) => widget.controller.setShowPublicHolidays(v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  tr('允许重要节日提醒吗？（非假日）', 'Show non-holiday festivals?'),
+                ),
+                subtitle: Text(
+                  tr(
+                    '元宵、情人节、儿童节、七夕、重阳、圣诞',
+                    'Lantern, Valentine, Children, Qixi, Double Ninth, Christmas',
+                  ),
+                ),
+                value: widget.controller.showImportantFestivals,
+                onChanged: (v) =>
+                    widget.controller.setShowImportantFestivals(v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(tr('完成', 'Done')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _openEditor(BuildContext context, [CountdownItem? existing]) async {
     final saved = await showDialog<CountdownItem>(
       context: context,
@@ -35,6 +85,10 @@ class _CountdownViewState extends State<CountdownView> {
   }
 
   Future<bool> _confirmDelete(BuildContext context, CountdownItem item) async {
+    if (item.isBuiltIn) {
+      await _openHolidaySettings(context);
+      return false;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -72,33 +126,6 @@ class _CountdownViewState extends State<CountdownView> {
         ),
       ),
     );
-  }
-
-  Future<void> _quickAddPreset(CountdownPreset preset) async {
-    final now = DateTime.now();
-    DateTime target;
-    int? lunarMonth;
-    int? lunarDay;
-    if (preset.isLunar) {
-      lunarMonth = preset.month;
-      lunarDay = preset.day;
-      target = _nextLunarOccurrence(now, preset.month, preset.day);
-    } else {
-      target = _nextSolarOccurrence(now, preset.month, preset.day);
-    }
-    final item = CountdownItem(
-      id: const Uuid().v4(),
-      title: preset.title,
-      targetDate: target,
-      lunarMonth: lunarMonth,
-      lunarDay: lunarDay,
-      emoji: preset.emoji,
-      colorHue: preset.colorHue,
-      tags: [preset.tag],
-      repeatYearly: true,
-      updatedAt: DateTime.now().toUtc(),
-    );
-    await widget.controller.saveCountdown(item);
   }
 
   @override
@@ -143,6 +170,13 @@ class _CountdownViewState extends State<CountdownView> {
           appBar: AppBar(
             backgroundColor: cs.surfaceContainerLow,
             title: Text(tr('倒数纪念日', 'Countdowns')),
+            actions: [
+              IconButton(
+                tooltip: tr('节日提醒设置', 'Holiday settings'),
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => _openHolidaySettings(context),
+              ),
+            ],
           ),
           floatingActionButton: FloatingActionButton(
             shape: const CircleBorder(),
@@ -173,34 +207,13 @@ class _CountdownViewState extends State<CountdownView> {
                           textAlign: TextAlign.center,
                           style: TextStyle(color: cs.onSurfaceVariant),
                         ),
-                        const SizedBox(height: 20),
-                        Text(
-                          tr('或者一键添加常见节日：', 'Or quick-add a holiday:'),
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: cs.outline),
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            for (final p in CountdownItem.holidayPresets
-                                .where((e) => const {
-                                      '春节',
-                                      '端午节',
-                                      '中秋节',
-                                      '国庆节',
-                                      '元旦',
-                                    }.contains(e.title)))
-                              ActionChip(
-                                avatar: Text(p.emoji),
-                                label: Text(p.title),
-                                onPressed: () => _quickAddPreset(p),
-                              ),
-                          ],
+                        const SizedBox(height: 18),
+                        OutlinedButton.icon(
+                          onPressed: () => _openHolidaySettings(context),
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: Text(
+                            tr('开启节假日 / 节日提醒', 'Holiday settings'),
+                          ),
                         ),
                       ],
                     ),
@@ -330,21 +343,6 @@ class _CountdownViewState extends State<CountdownView> {
       },
     );
   }
-}
-
-DateTime _nextSolarOccurrence(DateTime now, int month, int day) {
-  final today = DateTime(now.year, now.month, now.day);
-  final d = DateTime(today.year, month, day);
-  return d.isBefore(today) ? DateTime(today.year + 1, month, day) : d;
-}
-
-DateTime _nextLunarOccurrence(DateTime now, int lunarMonth, int lunarDay) {
-  final today = DateTime(now.year, now.month, now.day);
-  for (final y in [today.year - 1, today.year, today.year + 1, today.year + 2]) {
-    final s = CountdownItem.lunarToSolar(y, lunarMonth, lunarDay);
-    if (s != null && !s.isBefore(today)) return s;
-  }
-  return today;
 }
 
 class _CountdownHeroCard extends StatelessWidget {
@@ -724,6 +722,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
   late bool _lunarLeap;
 
   late String _emoji;
+  bool _showAllEmojis = false;
   double? _colorHue;
   late List<String> _tags;
   late bool _repeatYearly;
@@ -786,36 +785,6 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
     if (converted != null) {
       _targetDate = converted;
     }
-  }
-
-  void _applyPreset(CountdownPreset p) {
-    final now = DateTime.now();
-    setState(() {
-      _titleCtrl.text = p.title;
-      _emoji = p.emoji;
-      _colorHue = p.colorHue;
-      _repeatYearly = true;
-      _isLunar = p.isLunar;
-      if (!_tags.contains(p.tag)) {
-        _tags = [p.tag];
-      }
-      if (p.isLunar) {
-        final nextSolar = _nextLunarOccurrence(now, p.month, p.day);
-        final lunarInfo = CountdownItem.solarToLunar(nextSolar);
-        _lunarYear = lunarInfo.year;
-        _lunarMonth = p.month;
-        _lunarDay = p.day;
-        _lunarLeap = false;
-        _targetDate = nextSolar;
-      } else {
-        _targetDate = _nextSolarOccurrence(now, p.month, p.day);
-        final lunarInfo = CountdownItem.solarToLunar(_targetDate);
-        _lunarYear = lunarInfo.year;
-        _lunarMonth = lunarInfo.month;
-        _lunarDay = lunarInfo.day;
-        _lunarLeap = lunarInfo.leap;
-      }
-    });
   }
 
   CountdownItem _buildDraft({String? id}) {
@@ -898,31 +867,6 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
             children: [
               // Live preview card at top
               _CountdownHeroCard(item: draft, now: now),
-              const SizedBox(height: 14),
-              // Holiday presets
-              Text(
-                tr('快速填入节日', 'Holiday presets'),
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final p in CountdownItem.holidayPresets)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          avatar: Text(p.emoji, style: const TextStyle(fontSize: 13)),
-                          label: Text(p.title, style: const TextStyle(fontSize: 12)),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => _applyPreset(p),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
               const SizedBox(height: 14),
               TextField(
                 controller: _titleCtrl,
@@ -1117,18 +1061,82 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final em in CountdownItem.emojiPresets)
-                    ChoiceChip(
-                      label: Text(em, style: const TextStyle(fontSize: 16)),
-                      selected: _emoji == em,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _emoji = em),
-                    ),
-                ],
+              Builder(
+                builder: (context) {
+                  final rowIcons = List<String>.from(
+                    CountdownItem.quickEmojiPresets,
+                  );
+                  if (!rowIcons.contains(_emoji)) {
+                    rowIcons[rowIcons.length - 1] = _emoji;
+                  }
+                  final extraIcons = CountdownItem.emojiPresets
+                      .where((em) => !rowIcons.contains(em))
+                      .toList();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final em in rowIcons)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    em,
+                                    style: const TextStyle(fontSize: 16),
+                                  ),
+                                  selected: _emoji == em,
+                                  showCheckmark: false,
+                                  onSelected: (_) =>
+                                      setState(() => _emoji = em),
+                                ),
+                              ),
+                            ActionChip(
+                              avatar: Icon(
+                                _showAllEmojis
+                                    ? Icons.expand_less_rounded
+                                    : Icons.more_horiz_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _showAllEmojis
+                                    ? tr('收起', 'Less')
+                                    : tr('更多', 'More'),
+                              ),
+                              onPressed: () => setState(
+                                () => _showAllEmojis = !_showAllEmojis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_showAllEmojis) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final em in extraIcons)
+                              ChoiceChip(
+                                label: Text(
+                                  em,
+                                  style: const TextStyle(fontSize: 16),
+                                ),
+                                selected: _emoji == em,
+                                showCheckmark: false,
+                                onSelected: (_) => setState(() {
+                                  _emoji = em;
+                                  _showAllEmojis = false;
+                                }),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 12),
               Text(

@@ -97,7 +97,7 @@ class _CountdownDatePickerDialogState
     final d = _selected.day.clamp(1, _daysInMonth(year, _selected.month));
     setState(() {
       _selected = _clampDate(DateTime(year, _selected.month, d));
-      _view = _PickerView.day;
+      _view = _PickerView.month;
     });
   }
 
@@ -156,9 +156,10 @@ class _CountdownDatePickerDialogState
   Widget _buildHeader(BuildContext context, {required bool wide}) {
     final cs = Theme.of(context).colorScheme;
     final yearStyle = TextStyle(
-      fontSize: 16,
+      fontSize: wide ? 24 : 22,
+      height: 1.15,
       fontWeight: FontWeight.w600,
-      color: cs.onSurfaceVariant,
+      color: cs.onSurface,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final dateStyle = TextStyle(

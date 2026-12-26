@@ -100,32 +100,33 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
             backgroundColor: cs.surfaceContainerLow,
             title: Text(tr('倒数详情', 'Countdown detail')),
             actions: [
-              PopupMenuButton<String>(
-                tooltip: tr('更多操作', 'More'),
-                onSelected: (value) async {
-                  if (value == 'delete') {
-                    final deleted = await widget.onDelete(current);
-                    if (deleted && context.mounted) {
-                      Navigator.of(context).pop();
+              if (!current.isBuiltIn)
+                PopupMenuButton<String>(
+                  tooltip: tr('更多操作', 'More'),
+                  onSelected: (value) async {
+                    if (value == 'delete') {
+                      final deleted = await widget.onDelete(current);
+                      if (deleted && context.mounted) {
+                        Navigator.of(context).pop();
+                      }
                     }
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline, color: cs.error, size: 18),
-                        const SizedBox(width: 8),
-                        Text(
-                          tr('删除', 'Delete'),
-                          style: TextStyle(color: cs.error),
-                        ),
-                      ],
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline, color: cs.error, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            tr('删除', 'Delete'),
+                            style: TextStyle(color: cs.error),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
           body: SafeArea(
@@ -388,7 +389,9 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
               ],
             ),
           ),
-          bottomNavigationBar: SafeArea(
+          bottomNavigationBar: current.isBuiltIn
+              ? null
+              : SafeArea(
             top: false,
             child: Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),

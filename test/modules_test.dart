@@ -428,8 +428,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2028年'), findsOneWidget);
 
-    await tester.tap(find.text('1月'));
-    await tester.pumpAndSettle();
+    // Selecting a year flows directly into the month grid (no need to tap 1月).
     await tester.tap(find.text('5月'));
     await tester.pumpAndSettle();
     expect(find.text('5月'), findsOneWidget);
@@ -440,5 +439,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(picked, DateTime(2028, 5, 15));
+  });
+
+  test('Countdown holiday switches and streamlined tag presets', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(CountdownItem.tagPresets, ['假期', '节日', '纪念日', '生日']);
+
+    final ctrl = AppController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.countdowns, isEmpty);
+
+    await ctrl.setShowPublicHolidays(true);
+    expect(ctrl.countdowns.any((c) => c.title == '春节'), isTrue);
+    expect(ctrl.countdowns.any((c) => c.title == '清明节'), isTrue);
+    expect(ctrl.countdowns.any((c) => c.title == '圣诞节'), isFalse);
+
+    await ctrl.setShowImportantFestivals(true);
+    expect(ctrl.countdowns.any((c) => c.title == '圣诞节'), isTrue);
+    expect(ctrl.countdowns.any((c) => c.title == '元宵节'), isTrue);
+
+    await ctrl.setShowPublicHolidays(false);
+    expect(ctrl.countdowns.any((c) => c.title == '春节'), isFalse);
+    expect(ctrl.countdowns.any((c) => c.title == '圣诞节'), isTrue);
+
+    await ctrl.setShowImportantFestivals(false);
+    expect(ctrl.countdowns, isEmpty);
   });
 }

@@ -106,10 +106,40 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const String _kShowPublicHolidaysKey =
+      'countdown_show_public_holidays_v1';
+  static const String _kShowImportantFestivalsKey =
+      'countdown_show_important_festivals_v1';
+  bool _showPublicHolidays = false;
+  bool _showImportantFestivals = false;
+  bool get showPublicHolidays => _showPublicHolidays;
+  bool get showImportantFestivals => _showImportantFestivals;
+
+  Future<void> setShowPublicHolidays(bool value) async {
+    _showPublicHolidays = value;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    await prefs.setBool(_kShowPublicHolidaysKey, value);
+    notifyListeners();
+    unawaited(_refreshWidget());
+  }
+
+  Future<void> setShowImportantFestivals(bool value) async {
+    _showImportantFestivals = value;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    await prefs.setBool(_kShowImportantFestivalsKey, value);
+    notifyListeners();
+    unawaited(_refreshWidget());
+  }
+
   List<CountdownItem> _countdowns = [];
   List<CountdownItem> get countdowns {
     final now = DateTime.now();
-    final active = _countdowns.where((c) => !c.isDeleted).toList();
+    final active = <CountdownItem>[
+      ..._countdowns.where((c) => !c.isDeleted),
+      if (_showPublicHolidays) ...CountdownItem.buildPublicHolidays(now),
+      if (_showImportantFestivals)
+        ...CountdownItem.buildImportantFestivals(now),
+    ];
     active.sort((a, b) {
       if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
       final da = a.daysDelta(now);
@@ -1099,6 +1129,9 @@ class AppController extends ChangeNotifier {
     _loadCourseSettings();
     _loadNavModules();
     _widgetCountdownId = _prefs?.getString(_kWidgetCountdownIdKey);
+    _showPublicHolidays = _prefs?.getBool(_kShowPublicHolidaysKey) ?? false;
+    _showImportantFestivals =
+        _prefs?.getBool(_kShowImportantFestivalsKey) ?? false;
     _countdowns = await CountdownStore.loadAll();
     _lists = await _db.getAllLists();
     _courses = await _db.getAllCourses();

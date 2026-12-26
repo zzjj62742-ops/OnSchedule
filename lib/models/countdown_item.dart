@@ -153,6 +153,16 @@ class CountdownItem {
 
   bool get hasTime => targetHour != null && targetMinute != null;
   bool get isLunar => lunarMonth != null && lunarDay != null;
+  bool get isBuiltIn => id.startsWith('builtin_');
+
+  /// Compact first-row icons; tap `···` to expand [emojiPresets].
+  static const List<String> quickEmojiPresets = [
+    '📅',
+    '🧧',
+    '🎂',
+    '❤️',
+    '🎉',
+  ];
 
   static const List<String> emojiPresets = [
     '🧧',
@@ -186,13 +196,211 @@ class CountdownItem {
 
   static const List<String> tagPresets = [
     '假期',
-    '纪念日',
-    '考试',
-    '生日',
     '节日',
-    '工作',
-    '生活',
+    '纪念日',
+    '生日',
   ];
+
+  static DateTime _nextSolar(DateTime today, int month, int day) {
+    final candidate = DateTime(today.year, month, day);
+    return candidate.isBefore(today)
+        ? DateTime(today.year + 1, month, day)
+        : candidate;
+  }
+
+  static DateTime _nextLunar(DateTime today, int lunarMonth, int lunarDay) {
+    for (final y in [today.year - 1, today.year, today.year + 1, today.year + 2]) {
+      final s = lunarToSolar(y, lunarMonth, lunarDay);
+      if (s != null && !s.isBefore(today)) return s;
+    }
+    return today;
+  }
+
+  static DateTime _nextQingming(DateTime today) {
+    for (final y in [today.year, today.year + 1, today.year + 2]) {
+      try {
+        final table = Solar.fromYmd(y, 4, 1).getLunar().getJieQiTable();
+        final qm = table['清明'];
+        if (qm != null) {
+          final d = DateTime(qm.getYear(), qm.getMonth(), qm.getDay());
+          if (!d.isBefore(today)) return d;
+        }
+      } catch (_) {}
+    }
+    return _nextSolar(today, 4, 5);
+  }
+
+  /// Built-in statutory public holidays (virtual, read-only).
+  static List<CountdownItem> buildPublicHolidays(DateTime now) {
+    final local = now.toLocal();
+    final today = DateTime(local.year, local.month, local.day);
+    final stamp = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    return [
+      CountdownItem(
+        id: 'builtin_holiday_new_year',
+        title: '元旦',
+        targetDate: _nextSolar(today, 1, 1),
+        emoji: '🎉',
+        colorHue: 225.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_eve',
+        title: '除夕',
+        targetDate: _nextLunar(today, 12, 30),
+        lunarMonth: 12,
+        lunarDay: 30,
+        emoji: '🧨',
+        colorHue: 0.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_spring',
+        title: '春节',
+        targetDate: _nextLunar(today, 1, 1),
+        lunarMonth: 1,
+        lunarDay: 1,
+        emoji: '🧧',
+        colorHue: 4.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_qingming',
+        title: '清明节',
+        targetDate: _nextQingming(today),
+        emoji: '🌿',
+        colorHue: 140.0,
+        tags: const ['假期'],
+        repeatYearly: false,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_labor',
+        title: '劳动节',
+        targetDate: _nextSolar(today, 5, 1),
+        emoji: '🌿',
+        colorHue: 152.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_dragon_boat',
+        title: '端午节',
+        targetDate: _nextLunar(today, 5, 5),
+        lunarMonth: 5,
+        lunarDay: 5,
+        emoji: '🐉',
+        colorHue: 162.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_mid_autumn',
+        title: '中秋节',
+        targetDate: _nextLunar(today, 8, 15),
+        lunarMonth: 8,
+        lunarDay: 15,
+        emoji: '🥮',
+        colorHue: 36.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_holiday_national',
+        title: '国庆节',
+        targetDate: _nextSolar(today, 10, 1),
+        emoji: '🇨🇳',
+        colorHue: 4.0,
+        tags: const ['假期'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+    ];
+  }
+
+  /// Built-in non-holiday important festivals (virtual, read-only).
+  static List<CountdownItem> buildImportantFestivals(DateTime now) {
+    final local = now.toLocal();
+    final today = DateTime(local.year, local.month, local.day);
+    final stamp = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    return [
+      CountdownItem(
+        id: 'builtin_festival_lantern',
+        title: '元宵节',
+        targetDate: _nextLunar(today, 1, 15),
+        lunarMonth: 1,
+        lunarDay: 15,
+        emoji: '🏮',
+        colorHue: 24.0,
+        tags: const ['节日'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_festival_valentine',
+        title: '情人节',
+        targetDate: _nextSolar(today, 2, 14),
+        emoji: '❤️',
+        colorHue: 348.0,
+        tags: const ['节日'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_festival_children',
+        title: '儿童节',
+        targetDate: _nextSolar(today, 6, 1),
+        emoji: '🎈',
+        colorHue: 196.0,
+        tags: const ['节日'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_festival_qixi',
+        title: '七夕',
+        targetDate: _nextLunar(today, 7, 7),
+        lunarMonth: 7,
+        lunarDay: 7,
+        emoji: '💕',
+        colorHue: 340.0,
+        tags: const ['节日'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_festival_double_ninth',
+        title: '重阳节',
+        targetDate: _nextLunar(today, 9, 9),
+        lunarMonth: 9,
+        lunarDay: 9,
+        emoji: '🌼',
+        colorHue: 42.0,
+        tags: const ['节日'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+      CountdownItem(
+        id: 'builtin_festival_christmas',
+        title: '圣诞节',
+        targetDate: _nextSolar(today, 12, 25),
+        emoji: '🎄',
+        colorHue: 152.0,
+        tags: const ['节日'],
+        repeatYearly: true,
+        updatedAt: stamp,
+      ),
+    ];
+  }
 
   static const List<CountdownPreset> holidayPresets = [
     CountdownPreset(
