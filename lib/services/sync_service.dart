@@ -648,7 +648,7 @@ class SyncService {
       final remotePath =
           folder.isEmpty ? 'courses.json' : '$folder/courses.json';
       if (folder.isNotEmpty) {
-        await client.ensureFolder(folder);
+        await client.ensureDirectory(folder);
       }
 
       final localCourses = await db.getAllCourses(includeDeleted: true);

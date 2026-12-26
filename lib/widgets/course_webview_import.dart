@@ -173,7 +173,7 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+            color: cs.surfaceContainerHighest.withAlpha(153),
             child: Text(
               tr(
                 '登录学校教务系统并打开「个人课表 / 选课课表」页后，点击下方按钮一键导入（账号密码仅在网页内使用，软件不会保存）。',

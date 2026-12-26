@@ -133,7 +133,13 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteCourse(String id) async {
-    final hit = _courses.where((c) => c.id == id).firstOrNull;
+    CourseItem? hit;
+    for (final c in _courses) {
+      if (c.id == id) {
+        hit = c;
+        break;
+      }
+    }
     if (hit == null) return;
     await _db.upsertCourse(
       hit.copyWith(isDeleted: true, updatedAt: DateTime.now().toUtc()),

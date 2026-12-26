@@ -43,7 +43,7 @@ class _TodayCoursesBannerState extends State<TodayCoursesBanner> {
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        border: Border.all(color: cs.outlineVariant.withAlpha(128)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -517,8 +517,8 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
         Container(
           decoration: BoxDecoration(
             border: Border(
-              top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
-              bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
+              top: BorderSide(color: cs.outlineVariant.withAlpha(102)),
+              bottom: BorderSide(color: cs.outlineVariant.withAlpha(102)),
             ),
           ),
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -547,7 +547,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       decoration: isToday
                           ? BoxDecoration(
-                              color: cs.primary.withValues(alpha: 0.12),
+                              color: cs.primary.withAlpha(31),
                               borderRadius: BorderRadius.circular(8),
                             )
                           : null,
@@ -605,8 +605,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                               decoration: BoxDecoration(
                                 border: Border(
                                   bottom: BorderSide(
-                                    color: cs.outlineVariant
-                                        .withValues(alpha: 0.25),
+                                    color: cs.outlineVariant.withAlpha(64),
                                   ),
                                 ),
                               ),
@@ -647,7 +646,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                                           border: Border(
                                             left: BorderSide(
                                               color: cs.outlineVariant
-                                                  .withValues(alpha: 0.18),
+                                                  .withAlpha(46),
                                             ),
                                           ),
                                         ),
@@ -668,7 +667,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                                   _rowHeight -
                               4,
                           child: Material(
-                            color: Color(c.colorValue).withValues(alpha: 0.88),
+                            color: Color(c.colorValue).withAlpha(224),
                             borderRadius: BorderRadius.circular(8),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(8),
@@ -699,8 +698,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.9),
+                                          color: Colors.white.withAlpha(230),
                                           fontSize: 10,
                                           height: 1.15,
                                         ),
