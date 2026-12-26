@@ -189,30 +189,33 @@ class _CountdownDatePickerDialogState
           cs: cs,
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            _buildClickableToken(
-              text: tr('${_selected.month}月', '${_selected.month}/'),
-              active: _view == _PickerView.month,
-              onTap: () => _setView(
-                _view == _PickerView.month
-                    ? _PickerView.day
-                    : _PickerView.month,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              _buildClickableToken(
+                text: tr('${_selected.month}月', '${_selected.month}/'),
+                active: _view == _PickerView.month,
+                onTap: () => _setView(
+                  _view == _PickerView.month
+                      ? _PickerView.day
+                      : _PickerView.month,
+                ),
+                style: dateStyle,
+                cs: cs,
               ),
-              style: dateStyle,
-              cs: cs,
-            ),
-            _buildClickableToken(
-              text: tr('${_selected.day}日', '${_selected.day}'),
-              active: _view == _PickerView.day,
-              onTap: () => _setView(_PickerView.day),
-              style: dateStyle,
-              cs: cs,
-            ),
-          ],
+              _buildClickableToken(
+                text: tr('${_selected.day}日', '${_selected.day}'),
+                active: _view == _PickerView.day,
+                onTap: () => _setView(_PickerView.day),
+                style: dateStyle,
+                cs: cs,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 6),
         Text(
@@ -225,8 +228,8 @@ class _CountdownDatePickerDialogState
 
     if (wide) {
       return Container(
-        width: 176,
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+        width: 184,
+        padding: const EdgeInsets.fromLTRB(12, 20, 12, 20),
         decoration: BoxDecoration(
           border: Border(
             right: BorderSide(

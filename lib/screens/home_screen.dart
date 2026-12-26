@@ -645,10 +645,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           child: ReorderableDragStartListener(
                             index: index,
                             child: IconButton(
-                              tooltip: tr(
-                                '${m.label}（拖动调整顺序）',
-                                '${m.label} (drag to reorder)',
-                              ),
+                              tooltip: m.label,
                               style: railStyle(m == active),
                               onPressed: () => _navigateModule(m),
                               icon: Icon(m.icon, size: 22),
