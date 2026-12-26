@@ -10,8 +10,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/attachment_item.dart';
+import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
+import '../models/countdown_item.dart';
 import '../models/course_item.dart';
+import '../models/nav_module.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
@@ -36,7 +39,18 @@ enum TaskSort {
   const TaskSort(this.zh, this.en);
 }
 
-enum SmartFilter { all, today, next7Days, calendar, courses, focus, completed, trash }
+enum SmartFilter {
+  all,
+  today,
+  next7Days,
+  calendar,
+  courses,
+  focus,
+  matrix,
+  countdown,
+  completed,
+  trash,
+}
 
 class AppController extends ChangeNotifier {
   final theme = ValueNotifier(ThemeMode.system);
@@ -74,6 +88,64 @@ class AppController extends ChangeNotifier {
   static const _kCourseSettingsKey = 'course_table_settings_v1';
   List<CourseItem> _courses = [];
   CourseTableSettings _courseSettings = CourseTableSettings.defaults();
+
+  List<NavModule> _enabledModules = List<NavModule>.from(NavModuleConfig.defaultEnabled);
+  List<NavModule> get enabledModules => List.unmodifiable(_enabledModules);
+
+  void _loadNavModules() {
+    _enabledModules =
+        NavModuleConfig.fromNames(_prefs?.getStringList(NavModuleConfig.prefsKey));
+  }
+
+  Future<void> updateEnabledModules(List<NavModule> next) async {
+    _enabledModules = NavModuleConfig.normalize(next);
+    await _prefs?.setStringList(
+      NavModuleConfig.prefsKey,
+      NavModuleConfig.toNames(_enabledModules),
+    );
+    notifyListeners();
+  }
+
+  List<CountdownItem> _countdowns = [];
+  List<CountdownItem> get countdowns {
+    final now = DateTime.now();
+    final active = _countdowns.where((c) => !c.isDeleted).toList();
+    active.sort((a, b) {
+      if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+      final da = a.daysDelta(now);
+      final db = b.daysDelta(now);
+      final aUpcoming = da >= 0;
+      final bUpcoming = db >= 0;
+      if (aUpcoming != bUpcoming) return aUpcoming ? -1 : 1;
+      if (aUpcoming) return da.compareTo(db);
+      return db.compareTo(da);
+    });
+    return active;
+  }
+
+  Future<void> saveCountdown(CountdownItem item) async {
+    final now = DateTime.now().toUtc();
+    final updated = item.copyWith(updatedAt: now);
+    final idx = _countdowns.indexWhere((c) => c.id == updated.id);
+    if (idx >= 0) {
+      _countdowns[idx] = updated;
+    } else {
+      _countdowns.add(updated);
+    }
+    await CountdownStore.replaceAll(_countdowns);
+    notifyListeners();
+  }
+
+  Future<void> deleteCountdown(String id) async {
+    final idx = _countdowns.indexWhere((c) => c.id == id);
+    if (idx < 0) return;
+    _countdowns[idx] = _countdowns[idx].copyWith(
+      isDeleted: true,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await CountdownStore.replaceAll(_countdowns);
+    notifyListeners();
+  }
 
   List<CourseItem> get courses => List.unmodifiable(_courses);
   CourseTableSettings get courseSettings => _courseSettings;
@@ -579,6 +651,10 @@ class AppController extends ChangeNotifier {
           return tr('视图', 'Calendar');
         case SmartFilter.courses:
           return tr('课表', 'Classes');
+        case SmartFilter.matrix:
+          return tr('四象限', 'Matrix');
+        case SmartFilter.countdown:
+          return tr('倒数纪念日', 'Countdowns');
         case SmartFilter.completed:
           return tr('已完成', 'Completed');
         case SmartFilter.trash:
@@ -728,6 +804,8 @@ class AppController extends ChangeNotifier {
           break;
         case SmartFilter.focus:
         case SmartFilter.courses:
+        case SmartFilter.matrix:
+        case SmartFilter.countdown:
           return [];
         case SmartFilter.calendar:
           items = items.where((t) => !t.isTrashed && t.dueDate != null);
@@ -930,6 +1008,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> _reloadFromDb({bool rescheduleReminders = false}) async {
     _loadCourseSettings();
+    _loadNavModules();
+    _countdowns = await CountdownStore.loadAll();
     _lists = await _db.getAllLists();
     _courses = await _db.getAllCourses();
     final rows = await _db.getAllTasks(includeDeleted: true);
@@ -1643,6 +1723,7 @@ class AppController extends ChangeNotifier {
     final attachments = await _db.getAllAttachments();
     final courses = await _db.getAllCourses();
     final semesterArchives = await CourseSemesterStore.loadAll();
+    final countdownItems = await CountdownStore.loadAll();
     final payload = {
       'app': 'OnSchedule',
       'version': 1,
@@ -1654,6 +1735,7 @@ class AppController extends ChangeNotifier {
       'courses': courses.map((e) => e.toJson()).toList(),
       'courseSettings': _courseSettings.toJson(),
       'semesterArchives': semesterArchives.map((e) => e.toJson()).toList(),
+      'countdowns': countdownItems.map((e) => e.toJson()).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -1717,6 +1799,17 @@ class AppController extends ChangeNotifier {
           incomingArchives,
         );
         await CourseSemesterStore.replaceAll(mergedArchives);
+      }
+      if (data['countdowns'] is List) {
+        final incomingCountdowns = [
+          for (final row in data['countdowns'] as List)
+            if (row is Map)
+              CountdownItem.fromJson(Map<String, dynamic>.from(row)),
+        ].where((c) => c.id.isNotEmpty).toList();
+        final existingCountdowns = await CountdownStore.loadAll();
+        final mergedCountdowns =
+            CountdownStore.merge(existingCountdowns, incomingCountdowns);
+        await CountdownStore.replaceAll(mergedCountdowns);
       }
       await _reloadFromDb(rescheduleReminders: true);
       notifyListeners();

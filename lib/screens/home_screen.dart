@@ -8,7 +8,10 @@ import '../widgets/drifting_cloud.dart';
 import '../widgets/focus_timer.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
+import '../models/nav_module.dart';
 import '../models/task_item.dart';
+import '../widgets/countdown_view.dart';
+import '../widgets/eisenhower_matrix_view.dart';
 import '../widgets/fast_entry.dart';
 import '../widgets/workday_view.dart';
 import '../widgets/command_panel.dart';
@@ -57,7 +60,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _taskView =>
       widget.controller.activeSmartFilter != SmartFilter.focus &&
       widget.controller.activeSmartFilter != SmartFilter.calendar &&
-      widget.controller.activeSmartFilter != SmartFilter.courses;
+      widget.controller.activeSmartFilter != SmartFilter.courses &&
+      widget.controller.activeSmartFilter != SmartFilter.matrix &&
+      widget.controller.activeSmartFilter != SmartFilter.countdown;
   bool get _showDesktopSidebar => _sidebarVisible ?? _taskView;
   bool _isMultiSelectMode = false;
   final Set<String> _batchSelectedIds = {};
@@ -439,38 +444,114 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _settings = false;
   String? _lastList;
   SmartFilter _lastFilter = SmartFilter.today;
-  void _navigate(int index) {
+
+  NavModule get _activeModule {
+    if (_settings) return NavModule.settings;
+    return switch (widget.controller.activeSmartFilter) {
+      SmartFilter.calendar => NavModule.calendar,
+      SmartFilter.courses => NavModule.courses,
+      SmartFilter.focus => NavModule.focus,
+      SmartFilter.matrix => NavModule.matrix,
+      SmartFilter.countdown => NavModule.countdown,
+      _ => NavModule.tasks,
+    };
+  }
+
+  void _navigateModule(NavModule module) {
     final c = widget.controller;
-    if (index == 4 && MediaQuery.sizeOf(context).width >= 900) {
+    if (module == NavModule.settings &&
+        MediaQuery.sizeOf(context).width >= 900) {
       _openSyncSettings();
       return;
     }
     if (c.activeSmartFilter != SmartFilter.calendar &&
         c.activeSmartFilter != SmartFilter.courses &&
-        c.activeSmartFilter != SmartFilter.focus) {
+        c.activeSmartFilter != SmartFilter.focus &&
+        c.activeSmartFilter != SmartFilter.matrix &&
+        c.activeSmartFilter != SmartFilter.countdown) {
       _lastList = c.activeListId;
       _lastFilter = c.activeSmartFilter ?? SmartFilter.today;
     }
     setState(() {
-      _settings = index == 4;
+      _settings = module == NavModule.settings;
       _showSearch = false;
       _searchCtrl.clear();
       _batchSelectedIds.clear();
       _isMultiSelectMode = false;
     });
     c.setSearchQuery('');
-    if (index == 4) return;
-    if (index == 0 && _lastList != null && c.getListById(_lastList) != null) {
+    if (module == NavModule.settings) return;
+    if (module == NavModule.tasks &&
+        _lastList != null &&
+        c.getListById(_lastList) != null) {
       c.selectList(_lastList!);
       return;
     }
-    if (index == 3) _clock.suggest(c.selectedTask);
-    c.selectSmartFilter([
-      _lastFilter,
-      SmartFilter.calendar,
-      SmartFilter.courses,
-      SmartFilter.focus,
-    ][index]);
+    if (module == NavModule.focus) _clock.suggest(c.selectedTask);
+    c.selectSmartFilter(switch (module) {
+      NavModule.tasks => _lastFilter,
+      NavModule.calendar => SmartFilter.calendar,
+      NavModule.courses => SmartFilter.courses,
+      NavModule.focus => SmartFilter.focus,
+      NavModule.matrix => SmartFilter.matrix,
+      NavModule.countdown => SmartFilter.countdown,
+      NavModule.settings => _lastFilter,
+    });
+  }
+
+  void _navigate(int index) {
+    const order = [
+      NavModule.tasks,
+      NavModule.calendar,
+      NavModule.courses,
+      NavModule.focus,
+      NavModule.settings,
+    ];
+    if (index >= 0 && index < order.length) {
+      _navigateModule(order[index]);
+    }
+  }
+
+  Future<void> _openMoreModulesSheet(List<NavModule> overflow) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final m in overflow)
+              ListTile(
+                leading: Icon(m.icon),
+                title: Text(m.label),
+                subtitle: Text(m.description),
+                selected: _activeModule == m,
+                onTap: () => Navigator.of(ctx).pop('mod:${m.name}'),
+              ),
+            const Divider(height: 8),
+            ListTile(
+              leading: const Icon(Icons.widgets_outlined),
+              title: Text(tr('管理功能模块', 'Customize modules')),
+              onTap: () => Navigator.of(ctx).pop('settings:modules'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    if (picked == 'settings:modules') {
+      await openSyncSettings(context, widget.controller,
+          page: PrefPage.modules);
+      return;
+    }
+    if (picked.startsWith('mod:')) {
+      final name = picked.substring(4);
+      for (final m in NavModule.values) {
+        if (m.name == name) {
+          _navigateModule(m);
+          return;
+        }
+      }
+    }
   }
 
   Widget _sidebarHandle() {
@@ -502,35 +583,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _navigation(bool wide) {
-    final f = widget.controller.activeSmartFilter;
-    final tab = _settings
-        ? 4
-        : f == SmartFilter.focus
-            ? 3
-            : f == SmartFilter.courses
-                ? 2
-                : f == SmartFilter.calendar
-                    ? 1
-                    : 0;
-    final labels = [
-      tr('任务', 'Tasks'),
-      tr('视图', 'Calendar'),
-      tr('课表', 'Classes'),
-      tr('番茄钟', 'Focus'),
-      tr('设置', 'Settings')
-    ];
-    final icons = [
-      Icons.check_box_outlined,
-      Icons.calendar_month_outlined,
-      Icons.school_outlined,
-      Icons.timer_outlined,
-      Icons.settings_outlined
-    ];
+    final active = _activeModule;
+    final enabled = widget.controller.enabledModules;
     final cs = Theme.of(context).colorScheme;
     if (wide) {
-      ButtonStyle railStyle(bool active) => IconButton.styleFrom(
-            backgroundColor: active ? cs.primary : Colors.transparent,
-            foregroundColor: active ? cs.onPrimary : cs.onSurfaceVariant,
+      final topModules =
+          enabled.where((m) => m != NavModule.settings).toList();
+      ButtonStyle railStyle(bool isActive) => IconButton.styleFrom(
+            backgroundColor: isActive ? cs.primary : Colors.transparent,
+            foregroundColor: isActive ? cs.onPrimary : cs.onSurfaceVariant,
             fixedSize: const Size(36, 64),
             minimumSize: Size.zero,
             padding: EdgeInsets.zero,
@@ -542,29 +603,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               width: 56,
               child: Column(children: [
                 const SizedBox(height: 12),
-                for (var i = 0; i < icons.length; i++) ...[
-                  if (i == 4) const Spacer(),
+                for (final m in topModules) ...[
                   IconButton(
-                      tooltip: labels[i],
-                      style: railStyle(i == tab),
-                      onPressed: () => _navigate(i),
-                      icon: Icon(icons[i], size: 22)),
-                  const SizedBox(height: 4)
-                ]
+                      tooltip: m.label,
+                      style: railStyle(m == active),
+                      onPressed: () => _navigateModule(m),
+                      icon: Icon(m.icon, size: 22)),
+                  const SizedBox(height: 4),
+                ],
+                const Spacer(),
+                IconButton(
+                    tooltip: NavModule.settings.label,
+                    style: railStyle(active == NavModule.settings),
+                    onPressed: () => _navigateModule(NavModule.settings),
+                    icon: Icon(NavModule.settings.icon, size: 22)),
+                const SizedBox(height: 4),
               ])));
     }
+
+    final hasOverflow = enabled.length > 5;
+    final visible = hasOverflow ? enabled.take(4).toList() : enabled;
+    final overflow =
+        hasOverflow ? enabled.skip(4).toList() : const <NavModule>[];
+    final activeInVisible = visible.indexOf(active);
+    final selectedIndex = activeInVisible >= 0
+        ? activeInVisible
+        : (hasOverflow ? 4 : 0);
+
     return NavigationBar(
         height: 64,
         elevation: 0,
         backgroundColor: cs.surface,
         indicatorColor: cs.primary.withAlpha(27),
-        selectedIndex: tab,
-        onDestinationSelected: _navigate,
+        selectedIndex: selectedIndex,
+        onDestinationSelected: (i) {
+          if (hasOverflow && i == 4) {
+            _openMoreModulesSheet(overflow);
+          } else if (i < visible.length) {
+            _navigateModule(visible[i]);
+          }
+        },
         destinations: [
-          for (var i = 0; i < 5; i++)
+          for (var i = 0; i < visible.length; i++)
             NavigationDestination(
-                icon: Icon(icons[i], color: i == tab ? cs.primary : cs.outline),
-                label: labels[i])
+                icon: Icon(
+                  visible[i].icon,
+                  color: i == selectedIndex ? cs.primary : cs.outline,
+                ),
+                label: visible[i].label),
+          if (hasOverflow)
+            NavigationDestination(
+                icon: Icon(
+                  Icons.more_horiz_rounded,
+                  color: selectedIndex == 4 ? cs.primary : cs.outline,
+                ),
+                label: tr('更多', 'More')),
         ]);
   }
 
@@ -575,8 +668,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onAccount: () => openSyncSettings(context, widget.controller,
             page: PrefPage.account),
         onSearch: () {
-          if ([SmartFilter.calendar, SmartFilter.courses, SmartFilter.focus]
-              .contains(widget.controller.activeSmartFilter)) {
+          if ([
+            SmartFilter.calendar,
+            SmartFilter.courses,
+            SmartFilter.focus,
+            SmartFilter.matrix,
+            SmartFilter.countdown,
+          ].contains(widget.controller.activeSmartFilter)) {
             widget.controller.selectSmartFilter(SmartFilter.all);
           }
           setState(() => _showSearch = true);
@@ -1055,6 +1153,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         final focus = ctrl.activeSmartFilter == SmartFilter.focus;
         final inCourses = ctrl.activeSmartFilter == SmartFilter.courses;
+        final inMatrix = ctrl.activeSmartFilter == SmartFilter.matrix;
+        final inCountdown = ctrl.activeSmartFilter == SmartFilter.countdown;
+        void openTaskDetail(TaskItem task) {
+          ctrl.selectTask(task.id);
+          if (!isWide) {
+            showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              useSafeArea: true,
+              builder: (_) => FractionallySizedBox(
+                heightFactor: 0.9,
+                child: TaskDetailPanel(
+                  controller: ctrl,
+                  task: task,
+                  inSheet: true,
+                ),
+              ),
+            );
+          }
+        }
         final page = FocusPage(
             clock: _clock,
             controller: ctrl,
@@ -1068,6 +1186,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             !const [
               SmartFilter.focus,
               SmartFilter.courses,
+              SmartFilter.matrix,
+              SmartFilter.countdown,
               SmartFilter.trash,
               SmartFilter.completed,
               SmartFilter.calendar
@@ -1089,7 +1209,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: const Icon(Icons.add, size: 32))
               : null,
           drawer: isWide ? null : Drawer(child: _buildSidebar(inDrawer: true)),
-          appBar: isWide || ((focus || inCourses) && !_settings)
+          appBar: isWide ||
+                  ((focus || inCourses || inMatrix || inCountdown) &&
+                      !_settings)
               ? null
               : AppBar(
                   leading: Platform.isAndroid
@@ -1119,6 +1241,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Expanded(child: page)
                     else if (inCourses)
                       Expanded(child: CourseTimetableView(controller: ctrl))
+                    else if (inCountdown)
+                      Expanded(child: CountdownView(controller: ctrl, wide: true))
+                    else if (inMatrix) ...[
+                      Expanded(
+                        flex: 5,
+                        child: EisenhowerMatrixView(
+                          controller: ctrl,
+                          wide: true,
+                          onSelectTask: openTaskDetail,
+                        ),
+                      ),
+                      if (selectedTask != null) ...[
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                            width: (width * .32).clamp(310.0, 480.0),
+                            child: TaskDetailPanel(
+                                controller: ctrl, task: selectedTask))
+                      ],
+                    ]
                     else if (ctrl.activeSmartFilter == SmartFilter.calendar &&
                         ctrl.searchQuery.trim().isEmpty)
                       Expanded(
@@ -1145,7 +1286,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? page
                       : inCourses
                           ? SafeArea(child: CourseTimetableView(controller: ctrl))
-                          : _buildTaskListPane(isWide: false)),
+                          : inMatrix
+                              ? SafeArea(
+                                  child: EisenhowerMatrixView(
+                                    controller: ctrl,
+                                    wide: false,
+                                    onSelectTask: openTaskDetail,
+                                  ),
+                                )
+                              : inCountdown
+                                  ? SafeArea(
+                                      child: CountdownView(
+                                        controller: ctrl,
+                                        wide: false,
+                                      ),
+                                    )
+                                  : _buildTaskListPane(isWide: false)),
         );
 
         final scaffold = Stack(children: [

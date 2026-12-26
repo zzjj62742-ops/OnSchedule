@@ -36,10 +36,15 @@ class _PendingAttachment {
 
 class AddTaskDialog extends StatefulWidget {
   final AppController controller;
-
   final bool sheet;
-  const AddTaskDialog(
-      {this.sheet = false, super.key, required this.controller});
+  final TaskPriority? initialPriority;
+
+  const AddTaskDialog({
+    this.sheet = false,
+    this.initialPriority,
+    super.key,
+    required this.controller,
+  });
 
   @override
   State<AddTaskDialog> createState() => _AddTaskDialogState();
@@ -65,6 +70,10 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   void initState() {
     super.initState();
     _listId = widget.controller.activeListId ?? TaskList.inboxId;
+    if (widget.initialPriority != null) {
+      _priority = widget.initialPriority!;
+      _priorityPicked = true;
+    }
     if (widget.sheet ||
         widget.controller.activeSmartFilter == SmartFilter.today) {
       final now = DateTime.now();

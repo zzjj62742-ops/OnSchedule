@@ -17,11 +17,13 @@ import '../services/desktop_service.dart';
 import '../services/settings_service.dart';
 
 import '../state/app_controller.dart';
+import 'module_settings_page.dart';
 import 'update_panel.dart';
 import '../services/reminder_service.dart';
 
 enum PrefPage {
   account,
+  modules,
   look,
   language,
   date,
@@ -34,6 +36,7 @@ enum PrefPage {
 
 String prefLabel(PrefPage p) => [
       tr('账号管理', 'Account'),
+      tr('功能模块', 'Modules'),
       tr('外观', 'Appearance'),
       tr('语言', 'Language'),
       tr('日期与时间', 'Date & time'),
@@ -130,6 +133,7 @@ class SettingsHub extends StatelessWidget {
                   onTap: () =>
                       openSyncSettings(context, ctrl, page: PrefPage.account)),
               card([
+                link(PrefPage.modules, Icons.widgets_outlined),
                 link(PrefPage.look, Icons.palette_outlined),
                 link(PrefPage.language, Icons.translate),
                 link(PrefPage.date, Icons.schedule),
@@ -607,6 +611,8 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
           Text(tr('备份与恢复', 'Backup & restore'),
               style: Theme.of(context).textTheme.titleMedium),
         ],
+        if (p == PrefPage.modules)
+          ModuleSettingsPage(controller: widget.controller),
         if (p == PrefPage.language)
           DropdownButtonFormField<String>(
               value: language.choice,
