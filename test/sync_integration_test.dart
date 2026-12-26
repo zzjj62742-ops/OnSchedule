@@ -475,10 +475,13 @@ void main() {
             ],
             'semesterArchives': const [],
           });
-          return http.Response(
-            remoteBody,
+          return http.Response.bytes(
+            utf8.encode(remoteBody),
             200,
-            headers: {'etag': gets == 1 ? '"v1"' : '"v2"'},
+            headers: {
+              'etag': gets == 1 ? '"v1"' : '"v2"',
+              'content-type': 'application/json; charset=utf-8',
+            },
           );
         }
         if (r.method == 'PUT' && r.url.path.endsWith('courses.json')) {
