@@ -38,6 +38,8 @@ class Backup {
   }
 
   static const limit = 128 * 1024 * 1024;
+  static const maxEntries = 2000;
+  static const maxCompressionRatio = 100;
   static Future<Uint8List> pack(String json, FileLookup lookup) async {
     final staging = await Directory.systemTemp.createTemp('onschedule-backup-');
     try {
@@ -88,18 +90,41 @@ class Backup {
   }
 
   static Backup read(Uint8List bytes, {required bool zipped}) {
+    if (bytes.length > limit) {
+      throw FormatException(
+          tr('备份文件超过 128 MiB 限制', 'Backup exceeds 128 MiB'));
+    }
     final files = <String, List<int>>{};
     Archive? zip;
     if (zipped) {
       zip = ZipDecoder().decodeBytes(bytes);
+      if (zip.length > maxEntries) {
+        throw FormatException(
+            tr('备份文件包含过多条目', 'Backup contains too many entries'));
+      }
       var total = 0;
       final names = <String>{};
       for (final entry in zip) {
+        if (entry.name.startsWith('/') ||
+            entry.name.startsWith('\\') ||
+            entry.name.contains('..')) {
+          throw FormatException(
+              tr('备份包含非法路径：${entry.name}', 'Invalid path in backup'));
+        }
         total += entry.size;
-        if (entry.size < 0 || total > limit || !names.add(entry.name)) {
+        if (entry.size < 0 ||
+            entry.size > limit ||
+            total > limit ||
+            !names.add(entry.name)) {
           throw FormatException(
               tr('备份过大或包含重复文件', 'Oversized backup or duplicate files'));
         }
+      }
+      if (total > 1024 * 1024 &&
+          bytes.isNotEmpty &&
+          total > bytes.length * maxCompressionRatio) {
+        throw FormatException(
+            tr('备份压缩比异常，已拒绝恢复', 'Suspicious backup compression ratio'));
       }
     }
     List<int> extract(String name) {
@@ -108,7 +133,9 @@ class Backup {
         throw FormatException(tr('备份缺少 $name', 'Missing file: $name'));
       }
       final content = file.content as List<int>;
-      if (content.length != file.size || getCrc32(content) != file.crc32) {
+      if (content.length > limit ||
+          content.length != file.size ||
+          getCrc32(content) != file.crc32) {
         throw FormatException(tr('文件损坏：$name', 'Damaged file: $name'));
       }
       return content;

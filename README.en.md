@@ -95,6 +95,12 @@ OnSchedule Windows includes a local-only API that pairs with the bundled Antigra
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
+## Privacy & Data Security
+
+- **Zero telemetry**: OnSchedule contains no analytics, advertising, or tracking SDKs.
+- **Local-first storage**: Tasks, timetables, and attachments stay on your device; sync only talks to the WebDAV server you configure.
+- **Credential safety**: WebDAV passwords are stored via OS secure storage (`flutter_secure_storage`). The Android timetable WebView never stores school portal credentials.
+
 ## Build locally
 
 Use Flutter 3.27.x and Dart. The app uses Material 3, SQLite, shared_preferences, window_manager, tray_manager and flutter_local_notifications.

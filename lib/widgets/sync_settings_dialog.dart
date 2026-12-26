@@ -12,6 +12,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../services/database_service.dart';
 import '../services/desktop_service.dart';
 import '../services/settings_service.dart';
 
@@ -559,6 +560,49 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                     },
                     child: Text(tr('撤销授权', 'Revoke')))),
           if (mobile) Center(child: Wrap(children: actions)),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withAlpha(110),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('同步诊断与存储', 'Sync diagnostics & storage'),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 4),
+                if (DatabaseService.instance.currentDbPath != null)
+                  SelectableText(
+                    'DB: ${DatabaseService.instance.currentDbPath}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                if (syncHistory != null) ...[
+                  Text(
+                    tr(
+                      '待处理冲突：${syncHistory.pending.length} 条',
+                      'Pending conflicts: ${syncHistory.pending.length}',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  for (final ev in syncHistory.events.take(3))
+                    Text(
+                      ev,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                ],
+              ],
+            ),
+          ),
           const Divider(height: 32),
           Text(tr('备份与恢复', 'Backup & restore'),
               style: Theme.of(context).textTheme.titleMedium),

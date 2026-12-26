@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:onschedule/services/backup.dart';
 import 'package:onschedule/services/sync_history.dart';
+import 'package:onschedule/services/sync_service.dart';
 import 'package:onschedule/services/settings_service.dart';
 import 'package:onschedule/models/task_item.dart';
 import 'package:onschedule/models/attachment_item.dart';
@@ -112,5 +114,43 @@ void main() {
     expect(ended, 1);
     expect(clock.started, isFalse);
     expect(clock.label, '25:00');
+  });
+
+  test('Backup.read rejects traversal paths and suspicious compression ratio',
+      () {
+    final badArchive = Archive()
+      ..addFile(ArchiveFile('../evil.txt', 3, [1, 2, 3]));
+    final badZip = Uint8List.fromList(ZipEncoder().encode(badArchive)!);
+    expect(() => Backup.read(badZip, zipped: true), throwsFormatException);
+
+    // High-compression zip bomb guard (1.5 MiB of zeros compresses to a few KB)
+    final zeros = Uint8List(1500 * 1024);
+    final bombArchive = Archive()
+      ..addFile(ArchiveFile('data.json', zeros.length, zeros));
+    final bombZip = Uint8List.fromList(ZipEncoder().encode(bombArchive)!);
+    expect(() => Backup.read(bombZip, zipped: true), throwsFormatException);
+  });
+
+  test('SyncService.computeRetryDelay respects Retry-After and backoff', () {
+    expect(
+      SyncService.computeRetryDelay(1, retryAfterSeconds: 5),
+      const Duration(seconds: 5),
+    );
+    expect(
+      SyncService.computeRetryDelay(1, retryAfterSeconds: 99),
+      const Duration(seconds: 30),
+    );
+    expect(
+      SyncService.computeRetryDelay(1, statusCode: 412, jitterMs: 50),
+      const Duration(milliseconds: 250),
+    );
+    expect(
+      SyncService.computeRetryDelay(2, statusCode: 423, jitterMs: 0),
+      const Duration(milliseconds: 2000),
+    );
+    expect(
+      SyncService.computeRetryDelay(3, statusCode: 429, jitterMs: 100),
+      const Duration(milliseconds: 4100),
+    );
   });
 }

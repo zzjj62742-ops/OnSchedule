@@ -799,7 +799,9 @@ class AppController extends ChangeNotifier {
   }
 
   Set<String> _past = {};
+  int _pastOverflow = 0;
   int get completedCount =>
+      _pastOverflow +
       {..._past, ..._tasks.where((t) => t.isCompleted).map((t) => t.id)}
           .difference(
               _tasks.where((t) => !t.isCompleted).map((t) => t.id).toSet())
@@ -938,7 +940,13 @@ class AppController extends ChangeNotifier {
         if (t.isDeleted && t.isCompleted) t.id
     };
     _past.removeAll(rows.where((t) => !t.isCompleted).map((t) => t.id));
-    await _prefs?.setStringList('completedArchive', _past.toList());
+    if (_prefs != null) {
+      final kept =
+          await SyncService.persistBoundedCompletedArchive(_prefs!, _past);
+      _past = kept.toSet();
+      _pastOverflow =
+          _prefs!.getInt(SyncService.completedArchiveOverflowKey) ?? 0;
+    }
     unawaited(_refreshWidget());
     _subtasks = await _db.getAllSubtasks();
     _attachments = await _db.getAllAttachments();

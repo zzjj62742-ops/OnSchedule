@@ -144,6 +144,16 @@ function enrichTask(t) {
   };
 }
 
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
 export class OnScheduleStore {
   constructor(options = {}) {
     const defaults = defaultPaths();
@@ -153,9 +163,14 @@ export class OnScheduleStore {
 
   async _getLiveApi() {
     if (!this.discoveryPath || !fs.existsSync(this.discoveryPath)) return null;
+    let meta = null;
     try {
-      const meta = JSON.parse(fs.readFileSync(this.discoveryPath, "utf8"));
-      if (!meta?.port || !meta?.token) return null;
+      meta = JSON.parse(fs.readFileSync(this.discoveryPath, "utf8"));
+    } catch {
+      return null;
+    }
+    if (!meta?.port || !meta?.token) return null;
+    try {
       const health = await httpJson({
         port: meta.port,
         method: "GET",
@@ -166,7 +181,12 @@ export class OnScheduleStore {
         return { port: meta.port, token: meta.token, pid: meta.pid, dbPath: meta.dbPath };
       }
     } catch {
-      return null;
+      // Desktop process may be momentarily busy; refuse direct SQLite writes while it is alive.
+    }
+    if (isProcessAlive(Number(meta.pid))) {
+      throw new Error(
+        "如期清单桌面端正在运行但本机接口暂未响应，为避免并发写库冲突已阻止直写 SQLite，请稍后重试。",
+      );
     }
     return null;
   }
@@ -182,10 +202,16 @@ export class OnScheduleStore {
   }
 
   async status() {
-    const live = await this._getLiveApi();
+    let live = null;
+    let liveBusy = false;
+    try {
+      live = await this._getLiveApi();
+    } catch {
+      liveBusy = true;
+    }
     return {
-      mode: live ? "live-api" : "sqlite-offline",
-      liveApiRunning: Boolean(live),
+      mode: live ? "live-api" : liveBusy ? "live-api-busy" : "sqlite-offline",
+      liveApiRunning: Boolean(live || liveBusy),
       liveApiPort: live?.port ?? null,
       dbPath: live?.dbPath || this.dbPath,
       dbExists: fs.existsSync(live?.dbPath || this.dbPath),

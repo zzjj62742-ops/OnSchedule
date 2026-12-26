@@ -21,9 +21,10 @@ class WebDavDownloadResult {
 
 class WebDavException implements Exception {
   final int? statusCode;
+  final int? retryAfterSeconds;
   final String message;
 
-  WebDavException(this.message, {this.statusCode});
+  WebDavException(this.message, {this.statusCode, this.retryAfterSeconds});
 
   @override
   String toString() => statusCode != null
@@ -149,6 +150,14 @@ class WebDavClient {
     return result.bytes;
   }
 
+  static int? _parseRetryAfter(Map<String, String> headers) {
+    final raw = headers['retry-after']?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final seconds = int.tryParse(raw);
+    if (seconds == null || seconds <= 0) return null;
+    return seconds.clamp(1, 30);
+  }
+
   Future<WebDavDownloadResult> downloadBytesConditional(
     String relativePath, {
     String? ifNoneMatch,
@@ -179,8 +188,10 @@ class WebDavClient {
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw WebDavException(
-          tr('下载失败: $relativePath', 'Download failed: $relativePath'),
-          statusCode: res.statusCode);
+        tr('下载失败: $relativePath', 'Download failed: $relativePath'),
+        statusCode: res.statusCode,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
     }
     return WebDavDownloadResult(
       bytes: res.bodyBytes,
@@ -207,16 +218,20 @@ class WebDavClient {
     if (status == 405 || status == 501) return null;
     if (status == 423) {
       throw WebDavException(
-          tr('其他设备正在同步，请稍后再试', 'Another device is syncing. Try again shortly.'),
-          statusCode: 423);
+        tr('其他设备正在同步，请稍后再试', 'Another device is syncing. Try again shortly.'),
+        statusCode: 423,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
     }
     final token = res.headers['lock-token']?.trim();
     if (token == null ||
         !RegExp(r'^<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]+>$').hasMatch(token) ||
         (status != 200 && status != 201)) {
       throw WebDavException(
-          tr('无法确认网盘写入锁，已暂停上传', 'Cannot verify write lock. Upload paused.'),
-          statusCode: status);
+        tr('无法确认网盘写入锁，已暂停上传', 'Cannot verify write lock. Upload paused.'),
+        statusCode: status,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
     }
     if (status == 201) {
       await releaseLock(path, token);
@@ -259,8 +274,25 @@ class WebDavClient {
         .timeout(const Duration(seconds: 90));
     if (res.statusCode == 412) {
       throw WebDavException(
-          tr('远端数据已被其他设备更新，请重试合并', 'Remote changes detected. Sync again.'),
-          statusCode: 412);
+        tr('远端数据已被其他设备更新，请重试合并', 'Remote changes detected. Sync again.'),
+        statusCode: 412,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
+    }
+    if (res.statusCode == 423) {
+      throw WebDavException(
+        tr('其他设备正在写入，请稍后重试', 'Remote file is locked. Retry shortly.'),
+        statusCode: 423,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
+    }
+    if (res.statusCode == 429 || res.statusCode == 503) {
+      throw WebDavException(
+        tr('网盘请求过于频繁或服务繁忙，请稍后重试',
+            'WebDAV server is busy or rate-limiting. Retry later.'),
+        statusCode: res.statusCode,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw WebDavException(
@@ -269,8 +301,10 @@ class WebDavClient {
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw WebDavException(
-          tr('上传失败: $relativePath', 'Upload failed: $relativePath'),
-          statusCode: res.statusCode);
+        tr('上传失败: $relativePath', 'Upload failed: $relativePath'),
+        statusCode: res.statusCode,
+        retryAfterSeconds: _parseRetryAfter(res.headers),
+      );
     }
     return res.headers['etag'];
   }

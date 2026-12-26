@@ -20,6 +20,9 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   Database? _db;
+  String? _dbPath;
+
+  String? get currentDbPath => _dbPath;
 
   Future<Database> get database async {
     if (_db != null) return _db!;
@@ -86,6 +89,7 @@ class DatabaseService {
       await migrateDatabase(databaseFactoryFfi, File(dbPath), target);
       dbPath = target.path;
     }
+    _dbPath = dbPath;
 
     return openStore(isDesktop ? databaseFactoryFfi : databaseFactory, dbPath);
   }

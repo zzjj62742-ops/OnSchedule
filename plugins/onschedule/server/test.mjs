@@ -229,6 +229,22 @@ try {
   assert.equal(stderr, "");
   child.kill();
   console.log("PASS: MCP stdio handshake, tools/list (9 tools), onschedule_status (read-only)");
+
+  // 4. Concurrent-write guard: live PID with unreachable port refuses offline SQLite fallback
+  const busyDiscovery = path.join(tmpRoot, "local_api_busy.json");
+  fs.writeFileSync(
+    busyDiscovery,
+    JSON.stringify({ port: 1, token: "busy-tok", pid: process.pid, dbPath }),
+  );
+  const busyStore = new OnScheduleStore({ dbPath, discoveryPath: busyDiscovery });
+  const busyStatus = await busyStore.status();
+  assert.equal(busyStatus.mode, "live-api-busy");
+  assert.equal(busyStatus.liveApiRunning, true);
+  await assert.rejects(
+    () => busyStore.addTask({ title: "不应直写SQLite" }),
+    /阻止直写 SQLite/,
+  );
+  console.log("PASS: live PID guard blocks offline SQLite writes when API is unresponsive");
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

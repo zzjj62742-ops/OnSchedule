@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/course_item.dart';
 import 'package:onschedule/models/subtask_item.dart';
 import 'package:onschedule/models/task_item.dart';
 import 'package:onschedule/services/attachment_service.dart';
@@ -439,6 +440,66 @@ void main() {
       });
       expect((await sync.syncNow(config)).success, isFalse);
       expect((await db.getAllLists()).first.name, 'changed');
+    });
+
+    test('syncCourses uses If-Match on strong ETag and retries 412', () async {
+      await db.upsertCourse(
+        CourseItem(
+          id: 'c1',
+          name: '地球化学',
+          weekday: 1,
+          startSection: 1,
+          endSection: 2,
+          weeks: const [1, 2],
+          updatedAt: now,
+        ),
+      );
+      var puts = 0;
+      var gets = 0;
+      final sync = service((r) async {
+        if (r.method == 'GET' && r.url.path.endsWith('courses.json')) {
+          gets++;
+          final remoteBody = jsonEncode({
+            'version': 2,
+            'settings': CourseTableSettings.defaults(now).toJson(),
+            'courses': [
+              CourseItem(
+                id: 'c2',
+                name: '矿物学',
+                weekday: 2,
+                startSection: 3,
+                endSection: 4,
+                weeks: const [1, 2],
+                updatedAt: now,
+              ).toJson(),
+            ],
+            'semesterArchives': const [],
+          });
+          return http.Response(
+            remoteBody,
+            200,
+            headers: {'etag': gets == 1 ? '"v1"' : '"v2"'},
+          );
+        }
+        if (r.method == 'PUT' && r.url.path.endsWith('courses.json')) {
+          puts++;
+          expect(r.headers['If-Match'], puts == 1 ? '"v1"' : '"v2"');
+          return puts == 1
+              ? http.Response('', 412)
+              : http.Response('', 204, headers: {'etag': '"v3"'});
+        }
+        return http.Response('', 201);
+      });
+
+      final res = await sync.syncCourses(
+        config,
+        CourseTableSettings.defaults(now),
+      );
+      expect(res.success, isTrue, reason: res.message);
+      expect(puts, 2);
+      expect(gets, 2);
+      final all = await db.getAllCourses();
+      expect(all.map((c) => c.id).toSet(), {'c1', 'c2'});
     });
   });
 }

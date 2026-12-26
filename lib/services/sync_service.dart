@@ -3,6 +3,7 @@ import 'storage_paths.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
+import 'dart:math';
 import 'sync_history.dart';
 import 'dart:typed_data';
 
@@ -25,19 +26,23 @@ typedef SyncConfirmation = Future<bool> Function(String warning, String action,
 
 class SyncResult {
   final int? statusCode;
+  final int? retryAfterSeconds;
   final bool success;
   final String message;
   final int uploadedAttachments;
   final int downloadedAttachments;
+  final int conflictCount;
   final bool dataChanged;
   final DateTime syncedAt;
 
   const SyncResult({
     this.statusCode,
+    this.retryAfterSeconds,
     required this.success,
     required this.message,
     this.uploadedAttachments = 0,
     this.downloadedAttachments = 0,
+    this.conflictCount = 0,
     this.dataChanged = false,
     required this.syncedAt,
   });
@@ -58,7 +63,50 @@ class SyncService {
   static const _kLastRemoteEtagKey = 'webdav_last_remote_etag_v1';
   static const _kLastSyncedLocalDigestKey =
       'webdav_last_synced_local_digest_v1';
+  static const int maxCompletedArchiveIds = 2000;
+  static const String completedArchiveOverflowKey =
+      'completedArchiveOverflowCount';
   final Set<String> _ensuredFolders = {};
+
+  static Future<List<String>> persistBoundedCompletedArchive(
+    SharedPreferences prefs,
+    Iterable<String> ids,
+  ) async {
+    final deduped = <String>[];
+    final seen = <String>{};
+    for (final id in ids) {
+      if (id.isNotEmpty && seen.add(id)) deduped.add(id);
+    }
+    var kept = deduped;
+    if (deduped.length > maxCompletedArchiveIds) {
+      final overflow = deduped.length - maxCompletedArchiveIds;
+      final prevOverflow = prefs.getInt(completedArchiveOverflowKey) ?? 0;
+      await prefs.setInt(completedArchiveOverflowKey, prevOverflow + overflow);
+      kept = deduped.sublist(overflow);
+    }
+    await prefs.setStringList('completedArchive', kept);
+    return kept;
+  }
+
+  static Duration computeRetryDelay(
+    int attempt, {
+    int? retryAfterSeconds,
+    int? statusCode,
+    int jitterMs = 0,
+  }) {
+    if (retryAfterSeconds != null) {
+      return Duration(seconds: retryAfterSeconds.clamp(1, 30));
+    }
+    if (statusCode == 412 && attempt == 1) {
+      return Duration(milliseconds: 200 + jitterMs);
+    }
+    final shift = (attempt - 1).clamp(0, 4);
+    final baseMs = (1000 * (1 << shift)).clamp(1000, 10000);
+    return Duration(milliseconds: baseMs + jitterMs);
+  }
+
+  static bool _isRetryableStatus(int? code) =>
+      code == 412 || code == 423 || code == 429 || code == 503;
 
   static List<T> mergeByUpdatedAt<T>({
     required List<T> local,
@@ -112,16 +160,21 @@ class SyncService {
         syncedAt: DateTime.now(),
       );
     }
-    // Retry once on HTTP 412 (optimistic lock conflict when two devices sync simultaneously)
-    final first = await _syncOnce(config, confirm);
-    if (!first.success &&
-        (first.statusCode == 412 || first.statusCode == 423)) {
-      if (first.statusCode == 423) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-      }
-      return _syncOnce(config, confirm);
+    // Retry up to 2 times with exponential backoff on optimistic-lock / busy errors.
+    final rng = Random();
+    var res = await _syncOnce(config, confirm);
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      if (res.success || !_isRetryableStatus(res.statusCode)) break;
+      final delay = computeRetryDelay(
+        attempt,
+        retryAfterSeconds: res.retryAfterSeconds,
+        statusCode: res.statusCode,
+        jitterMs: rng.nextInt(300),
+      );
+      await Future<void>.delayed(delay);
+      res = await _syncOnce(config, confirm);
     }
-    return first;
+    return res;
   }
 
   Future<SyncResult> _syncOnce(
@@ -541,7 +594,7 @@ class SyncService {
         for (final key in retired)
           if (key.startsWith('c:')) key.substring(2)
       };
-      await prefs.setStringList('completedArchive', archive.toList());
+      final keptArchive = await persistBoundedCompletedArchive(prefs, archive);
       await history.checkpoint(prunedTasks);
       if (missing > 0) {
         return SyncResult(
@@ -596,13 +649,14 @@ class SyncService {
       return SyncResult(
         success: true,
         message: conflicts > 0
-            ? tr('同步成功$extra，已保存 $conflicts 个冲突版本',
-                'Synced$extra. Conflict copies: $conflicts')
+            ? tr('同步完成，发现 $conflicts 条并发修改，旧版本已保留在「同步冲突」中',
+                'Synced with $conflicts concurrent edits; older copies saved in Sync conflicts')
             : tr('同步成功$extra', 'Synced$extra'),
         uploadedAttachments: uploaded,
         downloadedAttachments: downloaded,
+        conflictCount: conflicts,
         dataChanged: localChanged ||
-            archive.length != previous.length ||
+            keptArchive.length != previous.length ||
             uploaded > 0 ||
             downloaded > 0,
         syncedAt: now,
@@ -613,6 +667,7 @@ class SyncService {
       return SyncResult(
         success: false,
         statusCode: e is WebDavException ? e.statusCode : null,
+        retryAfterSeconds: e is WebDavException ? e.retryAfterSeconds : null,
         message: e is SocketException || e is TimeoutException
             ? tr('等待联网 · 连接失败或超时',
                 'Waiting for network · Connection failed or timed out')
@@ -635,12 +690,47 @@ class SyncService {
     WebDavConfig config,
     CourseTableSettings localSettings,
   ) async {
+    final rng = Random();
+    var res = await _syncCoursesOnce(config, localSettings);
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      if (res.success || !_isRetryableStatus(res.statusCode)) break;
+      final delay = computeRetryDelay(
+        attempt,
+        retryAfterSeconds: res.retryAfterSeconds,
+        statusCode: res.statusCode,
+        jitterMs: rng.nextInt(300),
+      );
+      await Future<void>.delayed(delay);
+      res = await _syncCoursesOnce(config, res.settings ?? localSettings);
+    }
+    return (
+      success: res.success,
+      message: res.message,
+      settings: res.settings,
+      dataChanged: res.dataChanged,
+    );
+  }
+
+  Future<
+      ({
+        bool success,
+        String message,
+        CourseTableSettings? settings,
+        bool dataChanged,
+        int? statusCode,
+        int? retryAfterSeconds,
+      })> _syncCoursesOnce(
+    WebDavConfig config,
+    CourseTableSettings localSettings,
+  ) async {
     if (!config.isConfigured) {
       return (
         success: false,
         message: tr('未配置 WebDAV 同步信息', 'WebDAV is not configured'),
         settings: null,
         dataChanged: false,
+        statusCode: null,
+        retryAfterSeconds: null,
       );
     }
     final client = createClient != null
@@ -663,12 +753,16 @@ class SyncService {
       List<CourseItem> remoteCourses = [];
       List<CourseSemesterArchive> remoteArchives = [];
       CourseTableSettings? remoteSettings;
+      Uint8List? remoteBytes;
+      String? remoteEtag;
       String? remoteRaw;
 
       try {
-        final bytes = await client.downloadBytes(remotePath);
-        if (bytes != null && bytes.isNotEmpty) {
-          remoteRaw = utf8.decode(bytes);
+        final downloadRes = await client.downloadBytesConditional(remotePath);
+        remoteBytes = downloadRes.bytes;
+        remoteEtag = downloadRes.etag;
+        if (remoteBytes != null && remoteBytes.isNotEmpty) {
+          remoteRaw = utf8.decode(remoteBytes);
           final decoded = jsonDecode(remoteRaw);
           if (decoded is Map<String, dynamic>) {
             final rawList = decoded['courses'];
@@ -697,6 +791,8 @@ class SyncService {
       } on WebDavException catch (e) {
         if (e.statusCode != 404) rethrow;
       }
+
+      final hasRemote = remoteBytes != null && remoteBytes.isNotEmpty;
 
       final mergedCourses = mergeByUpdatedAt<CourseItem>(
         local: localCourses,
@@ -741,18 +837,54 @@ class SyncService {
             );
 
       final localChanged = localJson != mergedJson;
+      final needUpload = remoteRaw == null || remoteCanonical != mergedJson;
+      if (needUpload) {
+        final tag = remoteEtag?.trim();
+        final hasStrongEtag = hasRemote &&
+            tag != null &&
+            RegExp(r'^"[^"\x00-\x20\x7f]*"$').hasMatch(tag);
+        final payloadBytes = Uint8List.fromList(utf8.encode(mergedJson));
+
+        if (!hasRemote) {
+          await client.uploadBytes(
+            remotePath,
+            payloadBytes,
+            contentType: 'application/json; charset=utf-8',
+            createOnly: true,
+          );
+        } else if (hasStrongEtag) {
+          await client.uploadBytes(
+            remotePath,
+            payloadBytes,
+            contentType: 'application/json; charset=utf-8',
+            ifMatch: tag,
+          );
+        } else {
+          final lock = await client.lockExisting(remotePath);
+          try {
+            final fresh = await client.downloadBytesConditional(remotePath);
+            if (fresh.bytes == null ||
+                sha256.convert(fresh.bytes!) != sha256.convert(remoteBytes)) {
+              throw WebDavException(
+                tr('云端课表已变化，正在重新合并', 'Remote timetable changed. Merging again.'),
+                statusCode: 412,
+              );
+            }
+            await client.uploadBytes(
+              remotePath,
+              payloadBytes,
+              contentType: 'application/json; charset=utf-8',
+              lockToken: lock,
+            );
+          } finally {
+            if (lock != null) await client.releaseLock(remotePath, lock);
+          }
+        }
+      }
+
       if (localChanged) {
         await db.upsertCourses(mergedCourses);
         await CourseSemesterStore.replaceAll(mergedArchives);
-      }
-
-      final needUpload = remoteRaw == null || remoteCanonical != mergedJson;
-      if (needUpload) {
-        await client.uploadBytes(
-          remotePath,
-          Uint8List.fromList(utf8.encode(mergedJson)),
-          contentType: 'application/json; charset=utf-8',
-        );
       }
 
       final activeCount = mergedCourses.where((c) => !c.isDeleted).length;
@@ -765,6 +897,8 @@ class SyncService {
                 'Courses up to date ($activeCount courses)'),
         settings: mergedSettings,
         dataChanged: localChanged,
+        statusCode: null,
+        retryAfterSeconds: null,
       );
     } catch (e) {
       return (
@@ -772,6 +906,8 @@ class SyncService {
         message: tr('课表同步失败：$e', 'Course sync failed: $e'),
         settings: null,
         dataChanged: false,
+        statusCode: e is WebDavException ? e.statusCode : null,
+        retryAfterSeconds: e is WebDavException ? e.retryAfterSeconds : null,
       );
     } finally {
       client.close();

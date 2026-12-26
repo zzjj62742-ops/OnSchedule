@@ -8,6 +8,7 @@ import 'package:onschedule/data/school_portals.dart';
 import 'package:onschedule/models/course_item.dart';
 import 'package:onschedule/services/course_file_importer.dart';
 import 'package:onschedule/services/course_parser.dart';
+import 'package:onschedule/services/sync_service.dart';
 import 'package:onschedule/widgets/school_picker_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -539,5 +540,19 @@ END:VCALENDAR
     final reloaded = await CourseSemesterStore.loadAll();
     expect(reloaded.length, 3);
     expect(reloaded.first.id, 'c');
+  });
+
+  test('SyncService.persistBoundedCompletedArchive caps size and counts overflow',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final ids = List<String>.generate(
+      SyncService.maxCompletedArchiveIds + 15,
+      (i) => 'task_$i',
+    );
+    final kept = await SyncService.persistBoundedCompletedArchive(prefs, ids);
+    expect(kept.length, SyncService.maxCompletedArchiveIds);
+    expect(kept.last, 'task_${SyncService.maxCompletedArchiveIds + 14}');
+    expect(prefs.getInt(SyncService.completedArchiveOverflowKey), 15);
   });
 }
