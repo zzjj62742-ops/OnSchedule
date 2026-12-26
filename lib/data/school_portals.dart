@@ -81,7 +81,7 @@ class SchoolPortalRegistry {
   SchoolPortalRegistry._();
 
   static const String defaultTip =
-      '登录后打开「个人课表 / 学生课表查询」页面，等待识别或点击下方按钮导入（账号密码仅在网页内使用，软件不会保存）。';
+      '登录后打开能看到「周一～周日」上课时间的「个人课表 / 学生课表查询」页面，等待识别或点击下方按钮导入（账号密码仅在网页内使用，软件不会保存）。';
 
   static const String _kLastSchoolKey = 'course_last_school_v1';
   static const String _kCustomSchoolsKey = 'course_custom_schools_v1';
@@ -122,7 +122,7 @@ class SchoolPortalRegistry {
       aliases: ['国科大', 'ucas', 'sep', 'gkd'],
       region: '北京',
       systemHint: 'SEP 选课系统',
-      tip: '登录后进入「选课系统 → 个人课表 / 已选课程」页面，再点击下方按钮导入。',
+      tip: '登录后在选课系统里点开「个人课表」（能看到周一～周日格子课表的页面）再点导入，不要停在「已选课程」列表页。',
       recommendedSchedulePresetId: 'ucas_830',
     ),
     SchoolPortal(

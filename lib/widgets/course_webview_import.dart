@@ -237,8 +237,8 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
           SnackBar(
             content: Text(
               tr(
-                '当前页面未识别到课表，请先登录并点开「个人课表 / 已选课程」页面后再试。',
-                'No timetable found on this page. Open your personal timetable first.',
+                '当前页面未识别到课表。请打开能看到「周一～周日」上课时间的「个人课表」页后再试（不要停在仅含学分/「查看」按钮的已选列表页）。',
+                'No timetable found on this page. Open the weekly timetable grid (Mon–Sun) first.',
               ),
             ),
           ),
