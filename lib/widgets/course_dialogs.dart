@@ -3,10 +3,15 @@ import 'package:flutter/material.dart';
 import '../data/course_semester_store.dart';
 import '../language.dart';
 import '../models/course_item.dart';
+import '../services/course_parser.dart';
 import '../state/app_controller.dart';
 
 class CourseEditDialog extends StatefulWidget {
-  const CourseEditDialog({this.existing, required this.totalWeeks});
+  const CourseEditDialog({
+    super.key,
+    this.existing,
+    required this.totalWeeks,
+  });
 
   final CourseItem? existing;
   final int totalWeeks;
@@ -180,7 +185,7 @@ class _CourseEditDialogState extends State<CourseEditDialog> {
 }
 
 class CourseSettingsDialog extends StatefulWidget {
-  const CourseSettingsDialog({required this.controller});
+  const CourseSettingsDialog({super.key, required this.controller});
 
   final AppController controller;
 
@@ -400,7 +405,7 @@ class _CourseSettingsDialogState extends State<CourseSettingsDialog> {
 }
 
 class SectionTimesEditorDialog extends StatefulWidget {
-  const SectionTimesEditorDialog({required this.initialSections});
+  const SectionTimesEditorDialog({super.key, required this.initialSections});
 
   final List<CourseSectionTime> initialSections;
 
@@ -556,6 +561,7 @@ class _SectionTimesEditorDialogState extends State<SectionTimesEditorDialog> {
 
 class DayOverridesDialog extends StatefulWidget {
   const DayOverridesDialog({
+    super.key,
     required this.initialOverrides,
     required this.totalWeeks,
   });
@@ -780,7 +786,7 @@ class _AddOverrideDialogState extends State<_AddOverrideDialog> {
 }
 
 class SemesterManagerDialog extends StatefulWidget {
-  const SemesterManagerDialog({required this.controller});
+  const SemesterManagerDialog({super.key, required this.controller});
 
   final AppController controller;
 

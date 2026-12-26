@@ -184,9 +184,13 @@ try {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  // 3. Full MCP stdio JSON-RPC handshake test
+  // 3. Full MCP stdio JSON-RPC handshake test (isolated temp APPDATA)
+  const fakeSupportDir = path.join(tmpRoot, "com.onschedule", "onschedule");
+  fs.mkdirSync(fakeSupportDir, { recursive: true });
+  fs.copyFileSync(dbPath, path.join(fakeSupportDir, "onschedule.db"));
   const child = spawn(process.execPath, [path.join(__dirname, "index.mjs")], {
     stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, APPDATA: tmpRoot },
   });
   const replies = new Map();
   let buf = "";
