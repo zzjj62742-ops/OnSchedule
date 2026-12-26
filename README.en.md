@@ -53,9 +53,9 @@ Right-click a custom list on Windows or long-press it on Android to rename it, c
 
 ## Timetable & Focus
 
-- **Class timetable (new in v5.0.0)**: Dedicated weekly grid view (Mon–Sun × 12 sections) with week switching, odd/even weeks, customizable semester start date, optional pre-class reminders (integrated with Android system alarms), and a collapsible "Today's classes" banner at the top of Today.
-  - **Import**: Android includes an in-app WebView portal importer (with UCAS SEP preset and custom school URLs) to sign in and extract your timetable locally without storing passwords; both platforms also support manual entry, `.ics` import, and AI plugin import.
-  - **Manual-only sync**: Courses sync via a tiny standalone `courses.json` only when you tap sync, keeping free WebDAV bandwidth usage minimal.
+- **Class timetable (updated in v5.1.0)**: Dedicated weekly grid view (Mon–Sun × 12 sections) with week switching, odd/even weeks, 4 university bell-schedule presets & per-period editing, holiday/makeup-day overrides, multi-semester archives, optional pre-class reminders (integrated with Android system alarms), and a collapsible "Today's classes" banner at the top of Today.
+  - **Import**: Built-in searchable picker for **67 universities** (with online search fallback, custom portals, and recommended bell schedules); Android in-app WebView portal importer (with **Desktop UA toggle** & card fallback); both platforms also support **Excel (`.xlsx`)**, **WakeUp (`.wakeup_schedule`)**, `.ics`, manual entry, and AI plugin import.
+  - **Backup & manual-only sync**: Courses, timetable settings, and semester archives are included in full ZIP backups and standalone `courses.json` manual WebDAV sync, keeping free WebDAV bandwidth usage minimal.
 
 ## Focus and views
 

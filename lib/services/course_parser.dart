@@ -41,12 +41,29 @@ class CourseParser {
           return el.tagName === 'TD' || el.tagName === 'TH';
         });
         for (var c = 0; c < tds.length; c++) {
-          var text = (tds[c].innerText || tds[c].textContent || '').replace(/\r/g, '').trim();
+          var cellEl = tds[c];
+          var text = '';
+          var blocks = Array.from(cellEl.querySelectorAll('div.timetable_con, div.kbcontent, div.kbcontent1, div.item'));
+          if (blocks.length > 1) {
+            text = blocks.map(function(b) {
+              return (b.innerText || b.textContent || '').replace(/\r/g, '').trim();
+            }).filter(Boolean).join('\n\n');
+          } else if (cellEl.querySelector('hr')) {
+            text = (cellEl.innerHTML || '')
+              .replace(/<br\s*\/?>/gi, '\n')
+              .replace(/<hr\b[^>]*>/gi, '\n\n---\n\n')
+              .replace(/<[^>]+>/g, '')
+              .replace(/&nbsp;/gi, ' ')
+              .replace(/\r/g, '')
+              .trim();
+          } else {
+            text = (cellEl.innerText || cellEl.textContent || '').replace(/\r/g, '').trim();
+          }
           cells.push({
             text: text,
-            colSpan: tds[c].colSpan || 1,
-            rowSpan: tds[c].rowSpan || 1,
-            isHeader: tds[c].tagName === 'TH'
+            colSpan: cellEl.colSpan || 1,
+            rowSpan: cellEl.rowSpan || 1,
+            isHeader: cellEl.tagName === 'TH'
           });
         }
         if (cells.length > 0) rows.push(cells);
@@ -54,7 +71,20 @@ class CourseParser {
       if (rows.length >= 2) tables.push({ rows: rows });
     }
   }
-  return JSON.stringify({ url: location.href, title: document.title, tables: tables });
+  var cards = [];
+  for (var d2 = 0; d2 < docs.length; d2++) {
+    var els = [];
+    try {
+      els = Array.from(docs[d2].querySelectorAll('[class*="timetable"], [class*="kbcontent"], [class*="course-item"], [class*="course-card"]'));
+    } catch (e) {}
+    for (var k = 0; k < els.length; k++) {
+      var el = els[k];
+      if (el.closest && el.closest('table')) continue;
+      var ctext = (el.innerText || el.textContent || '').replace(/\r/g, '').trim();
+      if (ctext.length >= 6 && ctext.length <= 400) cards.push(ctext);
+    }
+  }
+  return JSON.stringify({ url: location.href, title: document.title, tables: tables, cards: cards });
 })();
 ''';
 
@@ -64,7 +94,7 @@ class CourseParser {
     final text = raw.replaceAll('～', '-').replaceAll('~', '-').replaceAll('至', '-');
     final weeks = <int>{};
     final pattern = RegExp(
-      r'(\d{1,2})\s*-\s*(\d{1,2})(?:\s*周)?(?:\s*[\(（]?\s*([单双])\s*周?[\)）]?)?|(?<![\d-])(\d{1,2})(?=\s*(?:周|,|，|、|$))',
+      r'(\d{1,2})\s*-\s*(\d{1,2})(?:\s*周)?(?:\s*[\(（\[\|｜\/]?\s*([单双])\s*周?[\)）\]\}】]?)?|(?<![\d-])(\d{1,2})(?=\s*(?:周|,|，|、|$))',
     );
     for (final m in pattern.allMatches(text)) {
       if (m.group(1) != null && m.group(2) != null) {
@@ -103,6 +133,19 @@ class CourseParser {
 
   static ({int start, int end})? parseSections(String text) {
     final normalized = text.replaceAll('～', '-').replaceAll('~', '-');
+    final mList =
+        RegExp(r'第?\s*(\d{1,2}(?:\s*[,、]\s*\d{1,2})+)\s*节').firstMatch(normalized);
+    if (mList != null) {
+      final nums = RegExp(r'\d{1,2}')
+          .allMatches(mList.group(1)!)
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      if (nums.isNotEmpty) {
+        final a = nums.first.clamp(1, 16);
+        final b = nums.last.clamp(a, 16);
+        return (start: a, end: b);
+      }
+    }
     final m1 = RegExp(r'第?\s*(\d{1,2})\s*[-,、]\s*(\d{1,2})\s*节').firstMatch(normalized);
     if (m1 != null) {
       final a = int.parse(m1.group(1)!).clamp(1, 16);
@@ -166,11 +209,80 @@ class CourseParser {
       }
     }
 
+    // Strategy C: Non-table card blocks fallback (mobile/modern portal views)
+    if (results.isEmpty) {
+      final rawCards = decoded['cards'];
+      if (rawCards is List) {
+        final cardParsed = _tryParseCardBlocks(rawCards, now, defaultTotalWeeks);
+        for (final c in cardParsed) {
+          addUnique(c);
+        }
+      }
+    }
+
     results.sort((a, b) {
       final w = a.weekday.compareTo(b.weekday);
       return w != 0 ? w : a.startSection.compareTo(b.startSection);
     });
     return results;
+  }
+
+  static List<CourseItem> _tryParseCardBlocks(
+    List<dynamic> cards,
+    DateTime now,
+    int defaultTotalWeeks,
+  ) {
+    final out = <CourseItem>[];
+    for (final raw in cards) {
+      if (raw is! String) continue;
+      final lines = raw
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      if (lines.length < 2) continue;
+      final joined = lines.join(' ');
+      final wd = parseWeekday(joined);
+      final sec = parseSections(joined);
+      if (wd == null || sec == null) continue;
+      final name = _cleanCourseName(lines.first);
+      if (name.isEmpty) continue;
+      final weeks = RegExp(r'\d+\s*[-~～至,，]?\s*\d*\s*周').hasMatch(joined)
+          ? parseWeeks(joined, defaultTotalWeeks: defaultTotalWeeks)
+          : List<int>.generate(defaultTotalWeeks, (i) => i + 1);
+      var location = '';
+      var teacher = '';
+      for (final line in lines.skip(1)) {
+        if (location.isEmpty &&
+            RegExp(r'(教[一二三四五六七八九十\d]|教学楼|主楼|理教|公教|逸夫|综合|实验|机房|操场|体育|楼|室|馆|厅|座|校区|学园|雁栖湖|玉泉|中关村|[A-Za-z]-?\d{3}|\b\d{3,4}\b)')
+                .hasMatch(line)) {
+          location = line
+              .replaceAll(RegExp(r'^地点[:：]?\s*|^教室[:：]?\s*'), '')
+              .trim();
+        } else if (teacher.isEmpty &&
+            !RegExp(r'第?\d+[-~]\d+节|\d+[-~]\d+周').hasMatch(line) &&
+            parseWeekday(line) == null &&
+            line.length <= 24) {
+          teacher =
+              line.replaceAll(RegExp(r'^教师[:：]?\s*|^老师[:：]?\s*'), '').trim();
+        }
+      }
+      out.add(
+        CourseItem(
+          id: _uuid.v4(),
+          name: name,
+          teacher: teacher,
+          location: location,
+          weekday: wd,
+          startSection: sec.start,
+          endSection: sec.end,
+          weeks: weeks,
+          colorValue: CourseItem.colorForName(name),
+          updatedAt: now,
+        ),
+      );
+    }
+    return out;
   }
 
   static List<CourseItem> _tryParseGridTable(
@@ -300,7 +412,7 @@ class CourseParser {
       var teacher = '';
       for (final line in lines.skip(1)) {
         if (location.isEmpty &&
-            RegExp(r'(教[一二三四五六七八九十\d]|楼|室|馆|实验|学园|雁栖湖|玉泉|中关村|\b\d{3,4}\b)')
+            RegExp(r'(教[一二三四五六七八九十\d]|教学楼|主楼|理教|公教|逸夫|综合|实验|机房|操场|体育|楼|室|馆|厅|座|校区|学园|雁栖湖|玉泉|中关村|[A-Za-z]-?\d{3}|\b\d{3,4}\b)')
                 .hasMatch(line)) {
           location = line
               .replaceAll(RegExp(r'^地点[:：]?\s*|^教室[:：]?\s*'), '')

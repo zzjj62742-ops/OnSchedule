@@ -23,6 +23,21 @@ class CourseSectionTime {
 
   String get rangeLabel => '$startLabel-$endLabel';
 
+  CourseSectionTime copyWith({
+    int? section,
+    int? startHour,
+    int? startMinute,
+    int? endHour,
+    int? endMinute,
+  }) =>
+      CourseSectionTime(
+        section: section ?? this.section,
+        startHour: startHour ?? this.startHour,
+        startMinute: startMinute ?? this.startMinute,
+        endHour: endHour ?? this.endHour,
+        endMinute: endMinute ?? this.endMinute,
+      );
+
   Map<String, dynamic> toJson() => {
         'section': section,
         'startHour': startHour,
@@ -55,6 +70,155 @@ class CourseSectionTime {
     CourseSectionTime(section: 11, startHour: 19, startMinute: 50, endHour: 20, endMinute: 40),
     CourseSectionTime(section: 12, startHour: 20, startMinute: 50, endHour: 21, endMinute: 40),
   ];
+}
+
+class CourseSchedulePreset {
+  final String id;
+  final String name;
+  final String description;
+  final List<CourseSectionTime> sections;
+
+  const CourseSchedulePreset({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.sections,
+  });
+
+  static const List<CourseSchedulePreset> presets = [
+    CourseSchedulePreset(
+      id: 'ucas_830',
+      name: '国科大作息',
+      description: '8:30 起 · 50 分钟',
+      sections: CourseSectionTime.defaultSections,
+    ),
+    CourseSchedulePreset(
+      id: 'std_800_45',
+      name: '通用 8:00 作息',
+      description: '8:00 起 · 45 分钟',
+      sections: [
+        CourseSectionTime(section: 1, startHour: 8, startMinute: 0, endHour: 8, endMinute: 45),
+        CourseSectionTime(section: 2, startHour: 8, startMinute: 55, endHour: 9, endMinute: 40),
+        CourseSectionTime(section: 3, startHour: 10, startMinute: 0, endHour: 10, endMinute: 45),
+        CourseSectionTime(section: 4, startHour: 10, startMinute: 55, endHour: 11, endMinute: 40),
+        CourseSectionTime(section: 5, startHour: 14, startMinute: 0, endHour: 14, endMinute: 45),
+        CourseSectionTime(section: 6, startHour: 14, startMinute: 55, endHour: 15, endMinute: 40),
+        CourseSectionTime(section: 7, startHour: 16, startMinute: 0, endHour: 16, endMinute: 45),
+        CourseSectionTime(section: 8, startHour: 16, startMinute: 55, endHour: 17, endMinute: 40),
+        CourseSectionTime(section: 9, startHour: 19, startMinute: 0, endHour: 19, endMinute: 45),
+        CourseSectionTime(section: 10, startHour: 19, startMinute: 55, endHour: 20, endMinute: 40),
+        CourseSectionTime(section: 11, startHour: 20, startMinute: 50, endHour: 21, endMinute: 35),
+        CourseSectionTime(section: 12, startHour: 21, startMinute: 45, endHour: 22, endMinute: 30),
+      ],
+    ),
+    CourseSchedulePreset(
+      id: 'std_820_45',
+      name: '8:20 作息',
+      description: '8:20 起 · 45 分钟',
+      sections: [
+        CourseSectionTime(section: 1, startHour: 8, startMinute: 20, endHour: 9, endMinute: 5),
+        CourseSectionTime(section: 2, startHour: 9, startMinute: 15, endHour: 10, endMinute: 0),
+        CourseSectionTime(section: 3, startHour: 10, startMinute: 20, endHour: 11, endMinute: 5),
+        CourseSectionTime(section: 4, startHour: 11, startMinute: 15, endHour: 12, endMinute: 0),
+        CourseSectionTime(section: 5, startHour: 14, startMinute: 0, endHour: 14, endMinute: 45),
+        CourseSectionTime(section: 6, startHour: 14, startMinute: 55, endHour: 15, endMinute: 40),
+        CourseSectionTime(section: 7, startHour: 16, startMinute: 0, endHour: 16, endMinute: 45),
+        CourseSectionTime(section: 8, startHour: 16, startMinute: 55, endHour: 17, endMinute: 40),
+        CourseSectionTime(section: 9, startHour: 19, startMinute: 0, endHour: 19, endMinute: 45),
+        CourseSectionTime(section: 10, startHour: 19, startMinute: 55, endHour: 20, endMinute: 40),
+        CourseSectionTime(section: 11, startHour: 20, startMinute: 50, endHour: 21, endMinute: 35),
+        CourseSectionTime(section: 12, startHour: 21, startMinute: 45, endHour: 22, endMinute: 30),
+      ],
+    ),
+    CourseSchedulePreset(
+      id: 'std_800_50',
+      name: '8:00 连堂作息',
+      description: '8:00 起 · 50 分钟',
+      sections: [
+        CourseSectionTime(section: 1, startHour: 8, startMinute: 0, endHour: 8, endMinute: 50),
+        CourseSectionTime(section: 2, startHour: 9, startMinute: 0, endHour: 9, endMinute: 50),
+        CourseSectionTime(section: 3, startHour: 10, startMinute: 10, endHour: 11, endMinute: 0),
+        CourseSectionTime(section: 4, startHour: 11, startMinute: 10, endHour: 12, endMinute: 0),
+        CourseSectionTime(section: 5, startHour: 13, startMinute: 30, endHour: 14, endMinute: 20),
+        CourseSectionTime(section: 6, startHour: 14, startMinute: 30, endHour: 15, endMinute: 20),
+        CourseSectionTime(section: 7, startHour: 15, startMinute: 40, endHour: 16, endMinute: 30),
+        CourseSectionTime(section: 8, startHour: 16, startMinute: 40, endHour: 17, endMinute: 30),
+        CourseSectionTime(section: 9, startHour: 18, startMinute: 30, endHour: 19, endMinute: 20),
+        CourseSectionTime(section: 10, startHour: 19, startMinute: 30, endHour: 20, endMinute: 20),
+        CourseSectionTime(section: 11, startHour: 20, startMinute: 30, endHour: 21, endMinute: 20),
+        CourseSectionTime(section: 12, startHour: 21, startMinute: 30, endHour: 22, endMinute: 20),
+      ],
+    ),
+  ];
+
+  static CourseSchedulePreset? byId(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final p in presets) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  static bool sectionsEqual(
+    List<CourseSectionTime> a,
+    List<CourseSectionTime> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final sa = a[i];
+      final sb = b[i];
+      if (sa.section != sb.section ||
+          sa.startHour != sb.startHour ||
+          sa.startMinute != sb.startMinute ||
+          sa.endHour != sb.endHour ||
+          sa.endMinute != sb.endMinute) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+class CourseDayOverride {
+  final String date; // YYYY-MM-DD
+  final int? substituteWeekday; // 1..7, null = holiday / no classes
+  final int? substituteWeek; // optional 1..30, null = same week as date
+  final String note;
+
+  const CourseDayOverride({
+    required this.date,
+    this.substituteWeekday,
+    this.substituteWeek,
+    this.note = '',
+  });
+
+  static const List<String> _dayZh = ['一', '二', '三', '四', '五', '六', '日'];
+
+  bool get isHoliday => substituteWeekday == null;
+
+  String get shortBadge {
+    if (isHoliday) return '休';
+    final wd = substituteWeekday!.clamp(1, 7);
+    return '补周${_dayZh[wd - 1]}';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'date': date,
+        'substituteWeekday': substituteWeekday,
+        'substituteWeek': substituteWeek,
+        'note': note,
+      };
+
+  factory CourseDayOverride.fromJson(Map<String, dynamic> json) {
+    final rawWd = (json['substituteWeekday'] as num?)?.toInt();
+    final rawWk = (json['substituteWeek'] as num?)?.toInt();
+    return CourseDayOverride(
+      date: (json['date'] as String? ?? '').trim(),
+      substituteWeekday: rawWd?.clamp(1, 7),
+      substituteWeek: rawWk?.clamp(1, 30),
+      note: (json['note'] as String? ?? '').trim(),
+    );
+  }
 }
 
 class CourseItem {
@@ -259,6 +423,8 @@ class CourseTableSettings {
   final bool reminderEnabled;
   final int reminderMinutesBefore;
   final List<CourseSectionTime> sections;
+  final String semesterName;
+  final Map<String, CourseDayOverride> dayOverrides;
   final DateTime updatedAt;
 
   const CourseTableSettings({
@@ -267,8 +433,18 @@ class CourseTableSettings {
     this.reminderEnabled = false,
     this.reminderMinutesBefore = 15,
     this.sections = CourseSectionTime.defaultSections,
+    this.semesterName = '',
+    this.dayOverrides = const {},
     required this.updatedAt,
   });
+
+  static String dateKey(DateTime date) {
+    final d = date.toLocal();
+    return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
+
+  CourseDayOverride? overrideForDate(DateTime date) =>
+      dayOverrides[dateKey(date)];
 
   static DateTime mondayOf(DateTime date) {
     final local = date.toLocal();
@@ -340,11 +516,24 @@ class CourseTableSettings {
 
   List<CourseItem> coursesForDate(DateTime date, List<CourseItem> allCourses) {
     final local = date.toLocal();
-    final week = weekNumberForDate(local);
-    if (week < 1 || week > totalWeeks) return const [];
+    final ov = overrideForDate(local);
+    final int effectiveWeek;
+    final int effectiveWeekday;
+    if (ov != null) {
+      if (ov.isHoliday) return const [];
+      effectiveWeek = ov.substituteWeek ?? weekNumberForDate(local);
+      effectiveWeekday = ov.substituteWeekday!;
+    } else {
+      effectiveWeek = weekNumberForDate(local);
+      effectiveWeekday = local.weekday;
+    }
+    if (effectiveWeek < 1 || effectiveWeek > totalWeeks) return const [];
     final list = allCourses
         .where(
-          (c) => !c.isDeleted && c.weekday == local.weekday && c.occursInWeek(week),
+          (c) =>
+              !c.isDeleted &&
+              c.weekday == effectiveWeekday &&
+              c.occursInWeek(effectiveWeek),
         )
         .toList()
       ..sort((a, b) => a.startSection.compareTo(b.startSection));
@@ -357,6 +546,8 @@ class CourseTableSettings {
     bool? reminderEnabled,
     int? reminderMinutesBefore,
     List<CourseSectionTime>? sections,
+    String? semesterName,
+    Map<String, CourseDayOverride>? dayOverrides,
     DateTime? updatedAt,
   }) =>
       CourseTableSettings(
@@ -366,16 +557,19 @@ class CourseTableSettings {
         reminderMinutesBefore:
             reminderMinutesBefore ?? this.reminderMinutesBefore,
         sections: sections ?? this.sections,
+        semesterName: semesterName ?? this.semesterName,
+        dayOverrides: dayOverrides ?? this.dayOverrides,
         updatedAt: updatedAt ?? this.updatedAt,
       );
 
   Map<String, dynamic> toJson() => {
-        'semesterStart':
-            '${semesterStart.year.toString().padLeft(4, '0')}-${semesterStart.month.toString().padLeft(2, '0')}-${semesterStart.day.toString().padLeft(2, '0')}',
+        'semesterStart': dateKey(semesterStart),
         'totalWeeks': totalWeeks,
         'reminderEnabled': reminderEnabled,
         'reminderMinutesBefore': reminderMinutesBefore,
         'sections': sections.map((s) => s.toJson()).toList(),
+        'semesterName': semesterName,
+        'dayOverrides': dayOverrides.map((k, v) => MapEntry(k, v.toJson())),
         'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
       };
 
@@ -397,6 +591,24 @@ class CourseTableSettings {
             .map((e) => CourseSectionTime.fromJson(Map<String, dynamic>.from(e)))
             .toList()
         : CourseSectionTime.defaultSections;
+    final parsedOverrides = <String, CourseDayOverride>{};
+    final rawOverrides = json['dayOverrides'];
+    if (rawOverrides is Map) {
+      rawOverrides.forEach((key, value) {
+        if (value is Map) {
+          final ov = CourseDayOverride.fromJson(Map<String, dynamic>.from(value));
+          final k = ov.date.isNotEmpty ? ov.date : key.toString().trim();
+          if (k.isNotEmpty) {
+            parsedOverrides[k] = CourseDayOverride(
+              date: k,
+              substituteWeekday: ov.substituteWeekday,
+              substituteWeek: ov.substituteWeek,
+              note: ov.note,
+            );
+          }
+        }
+      });
+    }
     return CourseTableSettings(
       semesterStart: start,
       totalWeeks: ((json['totalWeeks'] as num?)?.toInt() ?? 20).clamp(1, 30),
@@ -404,6 +616,8 @@ class CourseTableSettings {
       reminderMinutesBefore:
           ((json['reminderMinutesBefore'] as num?)?.toInt() ?? 15).clamp(0, 120),
       sections: parsedSections,
+      semesterName: (json['semesterName'] as String? ?? '').trim(),
+      dayOverrides: parsedOverrides,
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
         (json['updatedAt'] as num?)?.toInt() ?? 0,
         isUtc: true,

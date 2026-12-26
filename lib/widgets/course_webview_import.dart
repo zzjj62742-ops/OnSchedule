@@ -1,28 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../data/school_portals.dart';
 import '../language.dart';
 import '../models/course_item.dart';
 import '../services/course_parser.dart';
-
-class _SchoolPreset {
-  final String label;
-  final String url;
-  const _SchoolPreset(this.label, this.url);
-}
-
-const List<_SchoolPreset> _kSchoolPresets = [
-  _SchoolPreset('国科大 SEP 选课系统', 'https://sep.ucas.ac.cn/'),
-  _SchoolPreset('自定义教务网址', ''),
-];
+import 'school_picker_screen.dart';
 
 /// In-app WebView portal importer (Android):
-/// Users sign in to their own university portal directly inside the WebView
-/// (zero password storage, handles captchas/campus VPNs natively), navigate to
-/// their timetable page, and tap "一键识别并导入" to extract courses locally.
+/// Users pick their university, sign in to the official academic portal inside
+/// the WebView (zero password storage, handles captchas/campus VPNs natively),
+/// navigate to their timetable page, and tap to extract & import courses.
 class CourseWebViewImportScreen extends StatefulWidget {
-  const CourseWebViewImportScreen({super.key, this.initialUrl});
+  const CourseWebViewImportScreen({
+    super.key,
+    this.school,
+    this.initialUrl,
+  });
 
+  final SchoolPortal? school;
   final String? initialUrl;
 
   @override
@@ -33,15 +29,26 @@ class CourseWebViewImportScreen extends StatefulWidget {
 class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
   late final WebViewController _webController;
   late final TextEditingController _urlCtrl;
+  SchoolPortal? _currentSchool;
   int _progress = 0;
+  int _autoDetectedCount = 0;
+  int _probeSeq = 0;
   bool _extracting = false;
+  bool _pageLoadError = false;
+  bool _desktopMode = false;
+
+  static const String _kDesktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
   @override
   void initState() {
     super.initState();
-    final startUrl = widget.initialUrl?.trim().isNotEmpty == true
-        ? widget.initialUrl!.trim()
-        : _kSchoolPresets.first.url;
+    _currentSchool = widget.school;
+    final startUrl = widget.school?.url.trim().isNotEmpty == true
+        ? widget.school!.url.trim()
+        : (widget.initialUrl?.trim().isNotEmpty == true
+            ? widget.initialUrl!.trim()
+            : SchoolPortalRegistry.builtIn.first.url);
     _urlCtrl = TextEditingController(text: startUrl);
     _webController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -51,10 +58,23 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
             if (mounted) setState(() => _progress = p);
           },
           onPageStarted: (url) {
-            if (mounted) _urlCtrl.text = url;
+            if (!mounted) return;
+            setState(() {
+              _autoDetectedCount = 0;
+              _pageLoadError = false;
+              _urlCtrl.text = url;
+            });
           },
           onPageFinished: (url) {
-            if (mounted) _urlCtrl.text = url;
+            if (!mounted) return;
+            _urlCtrl.text = url;
+            _scheduleAutoProbe();
+          },
+          onWebResourceError: (error) {
+            if (!mounted) return;
+            if (error.isForMainFrame ?? true) {
+              setState(() => _pageLoadError = true);
+            }
           },
         ),
       )
@@ -67,16 +87,140 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
     super.dispose();
   }
 
-  void _navigateTo(String raw) {
-    var url = raw.trim();
-    if (url.isEmpty) return;
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      url = 'https://$url';
+  Future<void> _scheduleAutoProbe() async {
+    final seq = ++_probeSeq;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted || seq != _probeSeq || _extracting) return;
+    try {
+      final raw = await _webController.runJavaScriptReturningResult(
+        CourseParser.webViewExtractTablesJs,
+      );
+      if (!mounted || seq != _probeSeq) return;
+      final parsed = CourseParser.parseWebViewPayload(raw.toString());
+      if (parsed.length != _autoDetectedCount) {
+        setState(() => _autoDetectedCount = parsed.length);
+      }
+    } catch (_) {
+      // Silent background probe; ignore transient JS errors during navigation.
     }
+  }
+
+  void _navigateTo(String raw) {
+    final url = SchoolPortalRegistry.normalizeUrl(raw);
+    if (url.isEmpty) return;
     final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    _urlCtrl.text = url;
+    if (uri == null || uri.host.isEmpty) return;
+    setState(() {
+      _autoDetectedCount = 0;
+      _pageLoadError = false;
+      _urlCtrl.text = url;
+    });
     _webController.loadRequest(uri);
+  }
+
+  Future<void> _switchSchool() async {
+    final picked = await Navigator.of(context).push<SchoolPortal>(
+      MaterialPageRoute(
+        builder: (_) => SchoolPickerScreen(currentSchoolId: _currentSchool?.id),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await SchoolPortalRegistry.saveLastSchool(picked);
+    if (!mounted) return;
+    setState(() => _currentSchool = picked);
+    _navigateTo(picked.url);
+  }
+
+  void _searchCurrentSchoolOnline() {
+    final url = SchoolPortalRegistry.searchPortalUrl(_currentSchool?.name ?? '');
+    _navigateTo(url);
+  }
+
+  Future<void> _toggleDesktopMode() async {
+    final next = !_desktopMode;
+    setState(() => _desktopMode = next);
+    await _webController.setUserAgent(next ? _kDesktopUserAgent : null);
+    await _webController.reload();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          next
+              ? tr('已切换为电脑版网页，正在刷新…', 'Switched to desktop site, reloading…')
+              : tr('已切回手机版网页，正在刷新…', 'Switched to mobile site, reloading…'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveCurrentUrlAsSchool() async {
+    final currentUrl = SchoolPortalRegistry.normalizeUrl(_urlCtrl.text);
+    final nameCtrl = TextEditingController(text: _currentSchool?.name ?? '');
+    final urlCtrl = TextEditingController(text: currentUrl);
+    final saved = await showDialog<SchoolPortal>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('将当前网址保存为学校', 'Save current URL as school')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: InputDecoration(
+                labelText: tr('学校名称', 'School name'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: urlCtrl,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: tr('教务系统网址', 'Portal URL'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = nameCtrl.text.trim();
+              final url = SchoolPortalRegistry.normalizeUrl(urlCtrl.text);
+              final uri = Uri.tryParse(url);
+              if (name.isEmpty || uri == null || uri.host.isEmpty) return;
+              Navigator.of(ctx).pop(
+                SchoolPortal(
+                  id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
+                  name: name,
+                  url: url,
+                  region: '自定义',
+                  systemHint: '自定义教务',
+                  isCustom: true,
+                ),
+              );
+            },
+            child: Text(tr('保存', 'Save')),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    urlCtrl.dispose();
+    if (saved == null || !mounted) return;
+    await SchoolPortalRegistry.addCustomSchool(saved);
+    await SchoolPortalRegistry.saveLastSchool(saved);
+    if (!mounted) return;
+    setState(() => _currentSchool = saved);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          tr('已保存「${saved.name}」', 'Saved "${saved.name}"'),
+        ),
+      ),
+    );
   }
 
   Future<void> _extractAndPreview() async {
@@ -102,6 +246,7 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
         return;
       }
 
+      setState(() => _autoDetectedCount = courses.length);
       final confirmed = await showModalBottomSheet<List<CourseItem>>(
         context: context,
         isScrollControlled: true,
@@ -125,6 +270,12 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tipText = _currentSchool?.tip.isNotEmpty == true
+        ? _currentSchool!.tip
+        : SchoolPortalRegistry.defaultTip;
+    final bannerPrefix =
+        _currentSchool != null ? '[${_currentSchool!.name}] ' : '';
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -145,19 +296,74 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: () => _webController.reload(),
           ),
-          PopupMenuButton<_SchoolPreset>(
-            tooltip: tr('快捷入口', 'Presets'),
+          IconButton(
+            tooltip: _desktopMode
+                ? tr('切回手机版网页', 'Switch to mobile site')
+                : tr('切换电脑版网页', 'Switch to desktop site'),
+            icon: Icon(
+              _desktopMode
+                  ? Icons.desktop_windows_rounded
+                  : Icons.phone_android_rounded,
+              color: _desktopMode
+                  ? Theme.of(context).colorScheme.primary
+                  : null,
+            ),
+            onPressed: _toggleDesktopMode,
+          ),
+          IconButton(
+            tooltip: tr('切换学校', 'Switch school'),
             icon: const Icon(Icons.school_outlined),
-            onSelected: (preset) {
-              if (preset.url.isNotEmpty) {
-                _navigateTo(preset.url);
-              } else {
-                _urlCtrl.clear();
-              }
+            onPressed: _switchSchool,
+          ),
+          PopupMenuButton<String>(
+            tooltip: tr('更多操作', 'More actions'),
+            icon: const Icon(Icons.more_vert),
+            onSelected: (v) {
+              if (v == 'toggle_ua') _toggleDesktopMode();
+              if (v == 'search_school') _searchCurrentSchoolOnline();
+              if (v == 'save_custom') _saveCurrentUrlAsSchool();
             },
             itemBuilder: (_) => [
-              for (final p in _kSchoolPresets)
-                PopupMenuItem(value: p, child: Text(p.label)),
+              PopupMenuItem(
+                value: 'toggle_ua',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    _desktopMode
+                        ? Icons.phone_android_rounded
+                        : Icons.desktop_windows_outlined,
+                    size: 20,
+                  ),
+                  title: Text(
+                    _desktopMode
+                        ? tr('切回手机版网页', 'Switch to mobile site')
+                        : tr('切换电脑版网页（推荐抓课表）', 'Desktop site (recommended)'),
+                  ),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'search_school',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.travel_explore_rounded, size: 20),
+                  title: Text(
+                    tr('联网搜索当前学校教务官网', 'Search school portal online'),
+                  ),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'save_custom',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.bookmark_add_outlined, size: 20),
+                  title: Text(
+                    tr('将当前网址保存为学校', 'Save current URL as school'),
+                  ),
+                ),
+              ),
             ],
           ),
         ],
@@ -175,19 +381,44 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             color: cs.surfaceContainerHighest.withAlpha(153),
             child: Text(
-              tr(
-                '登录学校教务系统并打开「个人课表 / 选课课表」页后，点击下方按钮一键导入（账号密码仅在网页内使用，软件不会保存）。',
-                'Sign in to your school portal, open your timetable page, then tap Import below.',
-              ),
+              '$bannerPrefix$tipText',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
+          if (_pageLoadError)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              color: cs.errorContainer.withAlpha(180),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline, size: 16, color: cs.error),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      tr('页面加载失败或需要校园网 / VPN', 'Page failed to load'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: cs.onErrorContainer,
+                          ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: _searchCurrentSchoolOnline,
+                    child: Text(tr('官网打不开？搜索该校教务网', 'Search portal')),
+                  ),
+                ],
+              ),
+            ),
           Expanded(child: WebViewWidget(controller: _webController)),
         ],
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 12),
           child: Row(
             children: [
               IconButton(
@@ -199,7 +430,16 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
                   }
                 },
               ),
-              const SizedBox(width: 8),
+              IconButton(
+                tooltip: tr('前进', 'Forward'),
+                icon: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
+                onPressed: () async {
+                  if (await _webController.canGoForward()) {
+                    await _webController.goForward();
+                  }
+                },
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: FilledButton.icon(
                   onPressed: _extracting ? null : _extractAndPreview,
@@ -209,11 +449,23 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.download_done_rounded),
+                      : Icon(
+                          _autoDetectedCount > 0
+                              ? Icons.auto_awesome_rounded
+                              : Icons.download_done_rounded,
+                        ),
                   label: Text(
                     _extracting
                         ? tr('正在识别课表…', 'Extracting…')
-                        : tr('一键识别并导入课表', 'Extract & import timetable'),
+                        : (_autoDetectedCount > 0
+                            ? tr(
+                                '已识别 $_autoDetectedCount 门课 · 预览并导入',
+                                'Found $_autoDetectedCount · Preview & import',
+                              )
+                            : tr(
+                                '一键识别并导入课表',
+                                'Extract & import timetable',
+                              )),
                   ),
                 ),
               ),
@@ -266,6 +518,21 @@ class _ImportPreviewSheetState extends State<_ImportPreviewSheet> {
                       'Found ${widget.courses.length} courses ($chosenCount selected)',
                     ),
                     style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final selectAll = chosenCount < widget.courses.length;
+                    setState(() {
+                      for (var i = 0; i < _selected.length; i++) {
+                        _selected[i] = selectAll;
+                      }
+                    });
+                  },
+                  child: Text(
+                    chosenCount < widget.courses.length
+                        ? tr('全选', 'All')
+                        : tr('取消全选', 'None'),
                   ),
                 ),
                 TextButton(

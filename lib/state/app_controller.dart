@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/attachment_item.dart';
+import '../data/course_semester_store.dart';
 import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
@@ -1632,6 +1633,8 @@ class AppController extends ChangeNotifier {
     final tasks = await _db.getAllTasks();
     final subtasks = await _db.getAllSubtasks();
     final attachments = await _db.getAllAttachments();
+    final courses = await _db.getAllCourses();
+    final semesterArchives = await CourseSemesterStore.loadAll();
     final payload = {
       'app': 'OnSchedule',
       'version': 1,
@@ -1640,6 +1643,9 @@ class AppController extends ChangeNotifier {
       'tasks': tasks.map((e) => e.toJson()).toList(),
       'subtasks': subtasks.map((e) => e.toJson()).toList(),
       'attachments': attachments.map((e) => e.toJson()).toList(),
+      'courses': courses.map((e) => e.toJson()).toList(),
+      'courseSettings': _courseSettings.toJson(),
+      'semesterArchives': semesterArchives.map((e) => e.toJson()).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -1668,6 +1674,13 @@ class AppController extends ChangeNotifier {
       final attachments = Backup.attachments(data)
           .map((a) => a.copyWith(isDeleted: false, updatedAt: now))
           .toList();
+      final restoredCourses = <CourseItem>[
+        if (data['courses'] is List)
+          for (final row in data['courses'] as List)
+            if (row is Map)
+              CourseItem.fromJson(Map<String, dynamic>.from(row))
+                  .copyWith(isDeleted: false, updatedAt: now),
+      ];
       await backup.restore(
           AttachmentService.instance.getLocalFile,
           () => _db.applySyncedData(
@@ -1675,10 +1688,38 @@ class AppController extends ChangeNotifier {
               tasks: tasks,
               subtasks: subs,
               attachments: attachments));
+      if (restoredCourses.isNotEmpty) {
+        await _db.upsertCourses(restoredCourses);
+      }
+      if (data['courseSettings'] is Map) {
+        _courseSettings = CourseTableSettings.fromJson(
+          Map<String, dynamic>.from(data['courseSettings'] as Map),
+        ).copyWith(updatedAt: now);
+        await _saveCourseSettings();
+      }
+      if (data['semesterArchives'] is List) {
+        final incomingArchives = [
+          for (final row in data['semesterArchives'] as List)
+            if (row is Map)
+              CourseSemesterArchive.fromJson(Map<String, dynamic>.from(row)),
+        ].where((a) => a.id.isNotEmpty).toList();
+        final existingArchives = await CourseSemesterStore.loadAll();
+        final mergedArchives = CourseSemesterStore.mergeArchives(
+          existingArchives,
+          incomingArchives,
+        );
+        await CourseSemesterStore.replaceAll(mergedArchives);
+      }
       await _reloadFromDb(rescheduleReminders: true);
       notifyListeners();
       _scheduleAutoSync();
       final n = tasks.length, m = backup.files.length;
+      if (restoredCourses.isNotEmpty) {
+        return tr(
+          '已恢复 $n 条任务、$m 个附件文件和 ${restoredCourses.length} 条课程',
+          'Restored $n tasks, $m files, and ${restoredCourses.length} courses',
+        );
+      }
       return tr('已恢复 $n 条任务和 $m 个附件文件', 'Restored $n tasks and $m files');
     } finally {
       _restoring = false;

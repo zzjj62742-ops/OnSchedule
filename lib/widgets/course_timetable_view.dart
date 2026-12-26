@@ -2,12 +2,17 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../data/course_semester_store.dart';
+import '../data/school_portals.dart';
 import '../language.dart';
 import '../models/course_item.dart';
+import '../services/course_file_importer.dart';
 import '../services/course_parser.dart';
 import '../state/app_controller.dart';
 import 'course_webview_import.dart';
+import 'school_picker_screen.dart';
 
 /// Collapsible banner shown at the top of the Today task list when there are
 /// courses scheduled today. Keeps courses visible without cluttering tasks.
@@ -189,24 +194,100 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
   }
 
   Future<void> _importFromWebView() async {
-    if (!Platform.isAndroid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(
-              '教务网页直抓仅支持 Android 端；电脑端可使用 .ics 导入、手动添加，或在手机导入后手动同步。',
-              'WebView portal import is available on Android. Use .ics import or sync from Android.',
-            ),
-          ),
+    final school = await Navigator.of(context).push<SchoolPortal>(
+      MaterialPageRoute(builder: (_) => const SchoolPickerScreen()),
+    );
+    if (school == null || !mounted) return;
+    await SchoolPortalRegistry.saveLastSchool(school);
+    if (!mounted) return;
+
+    if (Platform.isAndroid) {
+      final picked = await Navigator.of(context).push<List<CourseItem>>(
+        MaterialPageRoute(
+          builder: (_) => CourseWebViewImportScreen(school: school),
         ),
       );
+      if (picked == null || picked.isEmpty || !mounted) return;
+      await _confirmAndSaveImported(picked, sourceSchool: school);
       return;
     }
-    final picked = await Navigator.of(context).push<List<CourseItem>>(
-      MaterialPageRoute(builder: (_) => const CourseWebViewImportScreen()),
+
+    final preset = CourseSchedulePreset.byId(school.recommendedSchedulePresetId);
+    final showPresetOption = preset != null &&
+        !CourseSchedulePreset.sectionsEqual(
+          widget.controller.courseSettings.sections,
+          preset.sections,
+        );
+    bool applyPreset = showPresetOption;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(school.name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                school.url,
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(ctx).colorScheme.primary,
+                    ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                tr(
+                  '电脑端将使用系统浏览器打开该校教务官网（可在官网导出 .ics 或截图导入）；Android 端支持应用内自动识别抓取并通过 WebDAV 同步课表。',
+                  'Desktop opens the official portal in your browser (export .ics or take a screenshot). Android supports in-app WebView extraction and WebDAV sync.',
+                ),
+              ),
+              if (showPresetOption) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: applyPreset,
+                  onChanged: (v) =>
+                      setDialogState(() => applyPreset = v ?? true),
+                  title: Text(
+                    tr(
+                      '同时套用「${preset.name}（${preset.description}）」作息时间',
+                      'Also apply "${preset.name} (${preset.description})" schedule',
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(tr('取消', 'Cancel')),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                if (showPresetOption && applyPreset) {
+                  await widget.controller.updateCourseSettings(
+                    widget.controller.courseSettings.copyWith(
+                      sections: preset.sections,
+                      updatedAt: DateTime.now().toUtc(),
+                    ),
+                  );
+                }
+                final uri = Uri.tryParse(school.url);
+                if (uri != null) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: Text(tr('打开学校教务官网', 'Open school portal')),
+            ),
+          ],
+        ),
+      ),
     );
-    if (picked == null || picked.isEmpty || !mounted) return;
-    await _confirmAndSaveImported(picked);
   }
 
   Future<void> _importFromIcs() async {
@@ -236,35 +317,223 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
     }
   }
 
-  Future<void> _confirmAndSaveImported(List<CourseItem> courses) async {
-    final replace = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('导入 ${courses.length} 条课程', 'Import ${courses.length} courses')),
-        content: Text(
-          tr(
-            '请选择导入方式：「覆盖现有课表」将清空旧课表后导入，「追加导入」将保留现有课程。',
-            'Choose whether to replace your existing timetable or append these courses.',
+  Future<void> _importFromExcel() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+    );
+    final path = result?.files.single.path;
+    if (path == null) return;
+    try {
+      final bytes = await File(path).readAsBytes();
+      final parsed = CourseFileImporter.parseXlsx(
+        bytes,
+        defaultTotalWeeks: widget.controller.courseSettings.totalWeeks,
+      );
+      if (!mounted) return;
+      if (parsed.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr('未在 Excel 文件中识别到课表', 'No courses found in Excel file'),
+            ),
+          ),
+        );
+        return;
+      }
+      await _confirmAndSaveImported(parsed);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('读取 Excel 失败：$e', 'Failed to read Excel: $e'))),
+      );
+    }
+  }
+
+  Future<void> _importFromWakeUp() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.any);
+    final path = result?.files.single.path;
+    if (path == null) return;
+    try {
+      final text = await File(path).readAsString();
+      final parsed = CourseFileImporter.parseWakeUpSchedule(text);
+      if (!mounted) return;
+      if (parsed.courses.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr('未在 WakeUp 文件中解析到课程', 'No courses found in WakeUp file'),
+            ),
+          ),
+        );
+        return;
+      }
+      await _confirmAndSaveImported(parsed.courses, wakeUpMeta: parsed);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('读取 WakeUp 课表失败：$e', 'Failed to read WakeUp file: $e'),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(tr('取消', 'Cancel')),
+      );
+    }
+  }
+
+  Future<void> _openSemesterManager() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _SemesterManagerDialog(controller: widget.controller),
+    );
+    if (mounted) {
+      setState(() {
+        _displayWeek = _displayWeek.clamp(
+          1,
+          widget.controller.courseSettings.totalWeeks,
+        );
+      });
+    }
+  }
+
+  Future<void> _confirmAndSaveImported(
+    List<CourseItem> courses, {
+    WakeUpImportResult? wakeUpMeta,
+    SchoolPortal? sourceSchool,
+  }) async {
+    final activeExisting =
+        widget.controller.courses.where((c) => !c.isDeleted).toList();
+    final hasExisting = activeExisting.isNotEmpty;
+    final hasWakeUpSettings = wakeUpMeta != null &&
+        (wakeUpMeta.sections != null ||
+            wakeUpMeta.semesterStart != null ||
+            wakeUpMeta.totalWeeks != null ||
+            (wakeUpMeta.tableName?.isNotEmpty ?? false));
+    final recommendedPreset = (wakeUpMeta == null)
+        ? CourseSchedulePreset.byId(sourceSchool?.recommendedSchedulePresetId)
+        : null;
+    final showRecommendedPreset = recommendedPreset != null &&
+        !CourseSchedulePreset.sectionsEqual(
+          widget.controller.courseSettings.sections,
+          recommendedPreset.sections,
+        );
+    bool archiveBeforeReplace = true;
+    bool applyWakeUpSettings = true;
+    bool applyRecommendedPreset = showRecommendedPreset;
+
+    final replace = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            tr('导入 ${courses.length} 条课程', 'Import ${courses.length} courses'),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(tr('追加导入', 'Append')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(
+                  '请选择导入方式：「覆盖现有课表」将清空旧课表后导入，「追加导入」将保留现有课程。',
+                  'Choose whether to replace your existing timetable or append these courses.',
+                ),
+              ),
+              if (hasExisting) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: archiveBeforeReplace,
+                  onChanged: (v) =>
+                      setDialogState(() => archiveBeforeReplace = v ?? true),
+                  title: Text(
+                    tr('覆盖前先归档当前课表', 'Archive current timetable before replacing'),
+                  ),
+                ),
+              ],
+              if (hasWakeUpSettings)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: applyWakeUpSettings,
+                  onChanged: (v) =>
+                      setDialogState(() => applyWakeUpSettings = v ?? true),
+                  title: Text(
+                    tr('同时导入作息时间与开学日期', 'Also import bell schedule & start date'),
+                  ),
+                ),
+              if (showRecommendedPreset)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: applyRecommendedPreset,
+                  onChanged: (v) =>
+                      setDialogState(() => applyRecommendedPreset = v ?? true),
+                  title: Text(
+                    tr(
+                      '同时套用「${recommendedPreset.name}（${recommendedPreset.description}）」作息',
+                      'Also apply "${recommendedPreset.name}" bell schedule',
+                    ),
+                  ),
+                ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(tr('覆盖现有课表', 'Replace')),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(tr('取消', 'Cancel')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(tr('追加导入', 'Append')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(tr('覆盖现有课表', 'Replace')),
+            ),
+          ],
+        ),
       ),
     );
     if (replace == null) return;
+
+    if (replace && hasExisting && archiveBeforeReplace) {
+      final curSettings = widget.controller.courseSettings;
+      final archiveName = curSettings.semesterName.isNotEmpty
+          ? curSettings.semesterName
+          : '${curSettings.semesterStart.year}-${curSettings.semesterStart.month.toString().padLeft(2, '0')} 课表备份';
+      await CourseSemesterStore.saveArchive(
+        CourseSemesterArchive(
+          id: 'sem_${DateTime.now().millisecondsSinceEpoch}',
+          name: archiveName,
+          settings: curSettings,
+          courses: activeExisting,
+          archivedAt: DateTime.now().toUtc(),
+        ),
+      );
+    }
+
     await widget.controller.importCourses(courses, replace: replace);
+
+    if (hasWakeUpSettings && applyWakeUpSettings) {
+      final nextSettings = widget.controller.courseSettings.copyWith(
+        sections: wakeUpMeta.sections,
+        semesterStart: wakeUpMeta.semesterStart,
+        totalWeeks: wakeUpMeta.totalWeeks,
+        semesterName: wakeUpMeta.tableName ??
+            widget.controller.courseSettings.semesterName,
+        updatedAt: DateTime.now().toUtc(),
+      );
+      await widget.controller.updateCourseSettings(nextSettings);
+    } else if (showRecommendedPreset && applyRecommendedPreset) {
+      await widget.controller.updateCourseSettings(
+        widget.controller.courseSettings.copyWith(
+          sections: recommendedPreset.sections,
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+    }
+
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -392,9 +661,6 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
     final cs = Theme.of(context).colorScheme;
     final today = DateTime.now();
     final currentWeek = settings.weekNumberForDate(today);
-    final weekCourses = ctrl.courses
-        .where((c) => !c.isDeleted && c.occursInWeek(_displayWeek))
-        .toList();
     final sections = settings.sections;
     final maxSection = sections.isEmpty ? 12 : sections.length;
 
@@ -471,20 +737,47 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                 icon: const Icon(Icons.add_circle_outline_rounded),
                 onSelected: (v) {
                   if (v == 'webview') _importFromWebView();
+                  if (v == 'xlsx') _importFromExcel();
+                  if (v == 'wakeup') _importFromWakeUp();
                   if (v == 'ics') _importFromIcs();
                   if (v == 'manual') _openCourseEditor();
+                  if (v == 'semesters') _openSemesterManager();
                 },
                 itemBuilder: (_) => [
-                  if (Platform.isAndroid)
-                    PopupMenuItem(
-                      value: 'webview',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.language_rounded, size: 20),
-                        title: Text(tr('从学校教务网页抓取', 'Import from school portal')),
+                  PopupMenuItem(
+                    value: 'webview',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.school_outlined, size: 20),
+                      title: Text(
+                        Platform.isAndroid
+                            ? tr('选择学校并自动抓取课表', 'Select school & fetch')
+                            : tr(
+                                '选择学校（打开教务官网）',
+                                'Select school (open portal)',
+                              ),
                       ),
                     ),
+                  ),
+                  PopupMenuItem(
+                    value: 'xlsx',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.table_chart_outlined, size: 20),
+                      title: Text(tr('导入 Excel 课表（.xlsx）', 'Import Excel (.xlsx)')),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'wakeup',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.swap_horiz_rounded, size: 20),
+                      title: Text(tr('导入 WakeUp 课表', 'Import WakeUp schedule')),
+                    ),
+                  ),
                   PopupMenuItem(
                     value: 'ics',
                     child: ListTile(
@@ -501,6 +794,16 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.edit_calendar_outlined, size: 20),
                       title: Text(tr('手动添加课程', 'Add course manually')),
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'semesters',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.inventory_2_outlined, size: 20),
+                      title: Text(tr('多学期归档与切换', 'Semester archives')),
                     ),
                   ),
                 ],
@@ -540,6 +843,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                 Expanded(
                   child: Builder(builder: (_) {
                     final dt = settings.dateForWeekAndDay(_displayWeek, d);
+                    final ov = settings.overrideForDate(dt);
                     final isToday = dt.year == today.year &&
                         dt.month == today.month &&
                         dt.day == today.day;
@@ -576,6 +880,30 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                                       : cs.onSurfaceVariant,
                                 ),
                           ),
+                          if (ov != null)
+                            Container(
+                              margin: const EdgeInsets.only(top: 1),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 0.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ov.isHoliday
+                                    ? cs.errorContainer
+                                    : cs.tertiaryContainer,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                ov.shortBadge,
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: ov.isHoliday
+                                      ? cs.onErrorContainer
+                                      : cs.onTertiaryContainer,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     );
@@ -657,10 +985,14 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                             ),
                         ],
                       ),
-                      // Course blocks
-                      for (final c in weekCourses)
-                        Positioned(
-                          left: _timeColWidth + (c.weekday - 1) * dayColWidth + 2,
+                      // Course blocks (respects day overrides / makeup classes)
+                      for (var d = 1; d <= 7; d++)
+                        for (final c in settings.coursesForDate(
+                          settings.dateForWeekAndDay(_displayWeek, d),
+                          ctrl.courses,
+                        ))
+                          Positioned(
+                            left: _timeColWidth + (d - 1) * dayColWidth + 2,
                           top: (c.startSection - 1) * _rowHeight + 2,
                           width: dayColWidth - 4,
                           height: (c.endSection - c.startSection + 1) *
@@ -906,87 +1238,188 @@ class _CourseSettingsDialog extends StatefulWidget {
 }
 
 class _CourseSettingsDialogState extends State<_CourseSettingsDialog> {
+  late final TextEditingController _semesterNameCtrl;
   late DateTime _semesterStart;
   late int _totalWeeks;
   late bool _reminderEnabled;
   late int _reminderMinutes;
+  late List<CourseSectionTime> _sections;
+  late Map<String, CourseDayOverride> _dayOverrides;
 
   @override
   void initState() {
     super.initState();
     final s = widget.controller.courseSettings;
+    _semesterNameCtrl = TextEditingController(text: s.semesterName);
     _semesterStart = s.semesterStart;
     _totalWeeks = s.totalWeeks;
     _reminderEnabled = s.reminderEnabled;
     _reminderMinutes = s.reminderMinutesBefore;
+    _sections = List<CourseSectionTime>.from(s.sections);
+    _dayOverrides = Map<String, CourseDayOverride>.from(s.dayOverrides);
+  }
+
+  @override
+  void dispose() {
+    _semesterNameCtrl.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final startLabel =
-        '${_semesterStart.year}-${_semesterStart.month.toString().padLeft(2, "0")}-${_semesterStart.day.toString().padLeft(2, "0")}';
+    final startLabel = CourseTableSettings.dateKey(_semesterStart);
     return AlertDialog(
       title: Text(tr('课表设置', 'Timetable settings')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('第 1 周周一日期', 'Semester week 1 Monday')),
-            subtitle: Text(startLabel),
-            trailing: const Icon(Icons.calendar_today_outlined, size: 18),
-            onTap: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: _semesterStart,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2035),
-              );
-              if (picked != null) {
-                setState(() => _semesterStart = CourseTableSettings.mondayOf(picked));
-              }
-            },
-          ),
-          Row(
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(child: Text(tr('学期总周数', 'Total weeks'))),
-              DropdownButton<int>(
-                value: _totalWeeks,
-                items: [
-                  for (final w in [16, 18, 20, 22, 24])
-                    DropdownMenuItem(value: w, child: Text('$w 周')),
-                ],
-                onChanged: (v) => setState(() => _totalWeeks = v ?? 20),
+              TextField(
+                controller: _semesterNameCtrl,
+                decoration: InputDecoration(
+                  labelText: tr('学期名称', 'Semester name'),
+                  hintText: tr('例如：2026 秋季学期', 'e.g., 2026 Fall'),
+                ),
               ),
+              const SizedBox(height: 6),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('第 1 周周一日期', 'Semester week 1 Monday')),
+                subtitle: Text(startLabel),
+                trailing: const Icon(Icons.calendar_today_outlined, size: 18),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _semesterStart,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
+                  );
+                  if (picked != null) {
+                    setState(
+                      () => _semesterStart = CourseTableSettings.mondayOf(picked),
+                    );
+                  }
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(child: Text(tr('学期总周数', 'Total weeks'))),
+                  DropdownButton<int>(
+                    value: _totalWeeks,
+                    items: [
+                      for (final w in [16, 18, 20, 22, 24])
+                        DropdownMenuItem(value: w, child: Text('$w 周')),
+                    ],
+                    onChanged: (v) => setState(() => _totalWeeks = v ?? 20),
+                  ),
+                ],
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('作息时间设置', 'Bell schedule')),
+                subtitle: Text(
+                  tr(
+                    '当前 ${_sections.length} 节 · 点此套用高校模板或逐节修改',
+                    '${_sections.length} periods · presets or custom times',
+                  ),
+                ),
+                trailing: const Icon(Icons.schedule_outlined, size: 18),
+                onTap: () async {
+                  final next = await showDialog<List<CourseSectionTime>>(
+                    context: context,
+                    builder: (_) =>
+                        _SectionTimesEditorDialog(initialSections: _sections),
+                  );
+                  if (next != null && mounted) {
+                    setState(() => _sections = next);
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('调休 / 停课映射', 'Holiday & makeup days')),
+                subtitle: Text(
+                  tr(
+                    '已设置 ${_dayOverrides.length} 条日期覆盖规则',
+                    '${_dayOverrides.length} date overrides',
+                  ),
+                ),
+                trailing: const Icon(Icons.event_repeat_outlined, size: 18),
+                onTap: () async {
+                  final next = await showDialog<Map<String, CourseDayOverride>>(
+                    context: context,
+                    builder: (_) => _DayOverridesDialog(
+                      initialOverrides: _dayOverrides,
+                      totalWeeks: _totalWeeks,
+                    ),
+                  );
+                  if (next != null && mounted) {
+                    setState(() => _dayOverrides = next);
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('多学期归档与切换', 'Semester archives')),
+                subtitle: Text(
+                  tr(
+                    '备份当前课表或切换到历史学期',
+                    'Archive current timetable or switch semester',
+                  ),
+                ),
+                trailing: const Icon(Icons.inventory_2_outlined, size: 18),
+                onTap: () async {
+                  await showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        _SemesterManagerDialog(controller: widget.controller),
+                  );
+                  if (!mounted) return;
+                  final s = widget.controller.courseSettings;
+                  setState(() {
+                    _semesterNameCtrl.text = s.semesterName;
+                    _semesterStart = s.semesterStart;
+                    _totalWeeks = s.totalWeeks;
+                    _reminderEnabled = s.reminderEnabled;
+                    _reminderMinutes = s.reminderMinutesBefore;
+                    _sections = List<CourseSectionTime>.from(s.sections);
+                    _dayOverrides =
+                        Map<String, CourseDayOverride>.from(s.dayOverrides);
+                  });
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('课前提醒 / 同步系统闹钟', 'Pre-class reminders')),
+                subtitle: Text(
+                  tr(
+                    '开启后，上课前自动提醒并参与 Android 系统闹钟同步',
+                    'Notify before class and include in Android system alarm sync',
+                  ),
+                ),
+                value: _reminderEnabled,
+                onChanged: (v) => setState(() => _reminderEnabled = v),
+              ),
+              if (_reminderEnabled)
+                Row(
+                  children: [
+                    Expanded(child: Text(tr('课前提前提醒', 'Remind before class'))),
+                    DropdownButton<int>(
+                      value: _reminderMinutes,
+                      items: [
+                        for (final m in [5, 10, 15, 20, 30])
+                          DropdownMenuItem(value: m, child: Text('$m 分钟')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _reminderMinutes = v ?? 15),
+                    ),
+                  ],
+                ),
             ],
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('课前提醒 / 同步系统闹钟', 'Pre-class reminders')),
-            subtitle: Text(
-              tr(
-                '开启后，上课前自动提醒并参与 Android 系统闹钟同步',
-                'Notify before class and include in Android system alarm sync',
-              ),
-            ),
-            value: _reminderEnabled,
-            onChanged: (v) => setState(() => _reminderEnabled = v),
-          ),
-          if (_reminderEnabled)
-            Row(
-              children: [
-                Expanded(child: Text(tr('课前提前提醒', 'Remind before class'))),
-                DropdownButton<int>(
-                  value: _reminderMinutes,
-                  items: [
-                    for (final m in [5, 10, 15, 20, 30])
-                      DropdownMenuItem(value: m, child: Text('$m 分钟')),
-                  ],
-                  onChanged: (v) => setState(() => _reminderMinutes = v ?? 15),
-                ),
-              ],
-            ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -996,16 +1429,673 @@ class _CourseSettingsDialogState extends State<_CourseSettingsDialog> {
         FilledButton(
           onPressed: () async {
             final next = widget.controller.courseSettings.copyWith(
+              semesterName: _semesterNameCtrl.text.trim(),
               semesterStart: _semesterStart,
               totalWeeks: _totalWeeks,
               reminderEnabled: _reminderEnabled,
               reminderMinutesBefore: _reminderMinutes,
+              sections: _sections,
+              dayOverrides: _dayOverrides,
               updatedAt: DateTime.now().toUtc(),
             );
             await widget.controller.updateCourseSettings(next);
             if (context.mounted) Navigator.of(context).pop();
           },
           child: Text(tr('保存', 'Save')),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionTimesEditorDialog extends StatefulWidget {
+  const _SectionTimesEditorDialog({required this.initialSections});
+
+  final List<CourseSectionTime> initialSections;
+
+  @override
+  State<_SectionTimesEditorDialog> createState() =>
+      _SectionTimesEditorDialogState();
+}
+
+class _SectionTimesEditorDialogState extends State<_SectionTimesEditorDialog> {
+  late List<CourseSectionTime> _sections;
+
+  @override
+  void initState() {
+    super.initState();
+    _sections = widget.initialSections.isNotEmpty
+        ? List<CourseSectionTime>.from(widget.initialSections)
+        : List<CourseSectionTime>.from(CourseSectionTime.defaultSections);
+  }
+
+  void _setCount(int count) {
+    final target = count.clamp(8, 14);
+    setState(() {
+      if (target < _sections.length) {
+        _sections = _sections.sublist(0, target);
+      } else {
+        while (_sections.length < target) {
+          final prev = _sections.last;
+          final startTotal = prev.endHour * 60 + prev.endMinute + 10;
+          final endTotal = startTotal + 45;
+          _sections.add(
+            CourseSectionTime(
+              section: _sections.length + 1,
+              startHour: (startTotal ~/ 60).clamp(0, 23),
+              startMinute: startTotal % 60,
+              endHour: (endTotal ~/ 60).clamp(0, 23),
+              endMinute: endTotal % 60,
+            ),
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> _pickTime(int index, {required bool isStart}) async {
+    final cur = _sections[index];
+    final initial = TimeOfDay(
+      hour: isStart ? cur.startHour : cur.endHour,
+      minute: isStart ? cur.startMinute : cur.endMinute,
+    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _sections[index] = isStart
+          ? cur.copyWith(startHour: picked.hour, startMinute: picked.minute)
+          : cur.copyWith(endHour: picked.hour, endMinute: picked.minute);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('作息时间与模板', 'Bell schedule & presets')),
+      content: SizedBox(
+        width: 380,
+        height: 440,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final p in CourseSchedulePreset.presets)
+                  ActionChip(
+                    label: Text('${p.name}（${p.description}）'),
+                    onPressed: () => setState(() {
+                      _sections = List<CourseSectionTime>.from(p.sections);
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: Text(tr('每日总节数', 'Periods per day'))),
+                DropdownButton<int>(
+                  value: _sections.length.clamp(8, 14),
+                  items: [
+                    for (final n in [8, 9, 10, 11, 12, 13, 14])
+                      DropdownMenuItem(value: n, child: Text('$n 节')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) _setCount(v);
+                  },
+                ),
+              ],
+            ),
+            const Divider(height: 12),
+            Expanded(
+              child: ListView.builder(
+                itemCount: _sections.length,
+                itemBuilder: (_, i) {
+                  final s = _sections[i];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 56,
+                          child: Text(
+                            '第 ${s.section} 节',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _pickTime(i, isStart: true),
+                            child: Text(s.startLabel),
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Text('—'),
+                        ),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _pickTime(i, isStart: false),
+                            child: Text(s.endLabel),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('取消', 'Cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_sections),
+          child: Text(tr('应用', 'Apply')),
+        ),
+      ],
+    );
+  }
+}
+
+class _DayOverridesDialog extends StatefulWidget {
+  const _DayOverridesDialog({
+    required this.initialOverrides,
+    required this.totalWeeks,
+  });
+
+  final Map<String, CourseDayOverride> initialOverrides;
+  final int totalWeeks;
+
+  @override
+  State<_DayOverridesDialog> createState() => _DayOverridesDialogState();
+}
+
+class _DayOverridesDialogState extends State<_DayOverridesDialog> {
+  static const _dayNamesZh = ['一', '二', '三', '四', '五', '六', '日'];
+  late Map<String, CourseDayOverride> _overrides;
+
+  @override
+  void initState() {
+    super.initState();
+    _overrides = Map<String, CourseDayOverride>.from(widget.initialOverrides);
+  }
+
+  Future<void> _addOverride() async {
+    final created = await showDialog<CourseDayOverride>(
+      context: context,
+      builder: (_) => _AddOverrideDialog(totalWeeks: widget.totalWeeks),
+    );
+    if (created == null || !mounted) return;
+    setState(() => _overrides[created.date] = created);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = _overrides.values.toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    return AlertDialog(
+      title: Text(tr('调休 / 停课映射', 'Holiday & makeup days')),
+      content: SizedBox(
+        width: 360,
+        height: 340,
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                onPressed: _addOverride,
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(tr('添加调休 / 停课', 'Add override')),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: entries.isEmpty
+                  ? Center(
+                      child: Text(
+                        tr(
+                          '暂无规则。节假日停课或「周六补周三课」可在此设置。',
+                          'No overrides yet. Add holidays or makeup class days.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (_, i) {
+                        final ov = entries[i];
+                        final desc = ov.isHoliday
+                            ? tr('放假停课', 'Holiday (no class)')
+                            : '按${ov.substituteWeek != null ? "第${ov.substituteWeek}周" : "当周"}周${_dayNamesZh[ov.substituteWeekday! - 1]}课表上课';
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${ov.date} · $desc'),
+                          subtitle: ov.note.isNotEmpty ? Text(ov.note) : null,
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () =>
+                                setState(() => _overrides.remove(ov.date)),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('取消', 'Cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_overrides),
+          child: Text(tr('完成', 'Done')),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddOverrideDialog extends StatefulWidget {
+  const _AddOverrideDialog({required this.totalWeeks});
+
+  final int totalWeeks;
+
+  @override
+  State<_AddOverrideDialog> createState() => _AddOverrideDialogState();
+}
+
+class _AddOverrideDialogState extends State<_AddOverrideDialog> {
+  static const _dayNamesZh = ['一', '二', '三', '四', '五', '六', '日'];
+  DateTime _date = DateTime.now();
+  bool _isHoliday = false;
+  int _substituteWeekday = 1;
+  int? _substituteWeek;
+  final TextEditingController _noteCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateLabel = CourseTableSettings.dateKey(_date);
+    return AlertDialog(
+      title: Text(tr('添加调休 / 停课', 'Add override')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('目标日期', 'Date')),
+            subtitle: Text(dateLabel),
+            trailing: const Icon(Icons.calendar_today_outlined, size: 18),
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _date,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2035),
+              );
+              if (picked != null && mounted) setState(() => _date = picked);
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('放假停课', 'Holiday (no class)')),
+            value: _isHoliday,
+            onChanged: (v) => setState(() => _isHoliday = v),
+          ),
+          if (!_isHoliday) ...[
+            Row(
+              children: [
+                Expanded(child: Text(tr('补哪天课表', 'Follow weekday'))),
+                DropdownButton<int>(
+                  value: _substituteWeekday,
+                  items: [
+                    for (var d = 1; d <= 7; d++)
+                      DropdownMenuItem(
+                        value: d,
+                        child: Text('周${_dayNamesZh[d - 1]}'),
+                      ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _substituteWeekday = v ?? 1),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(child: Text(tr('来源周次', 'Source week'))),
+                DropdownButton<int?>(
+                  value: _substituteWeek,
+                  items: [
+                    DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text(tr('按当周', 'Same week')),
+                    ),
+                    for (var w = 1; w <= widget.totalWeeks; w++)
+                      DropdownMenuItem<int?>(
+                        value: w,
+                        child: Text('第 $w 周'),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _substituteWeek = v),
+                ),
+              ],
+            ),
+          ],
+          TextField(
+            controller: _noteCtrl,
+            decoration: InputDecoration(
+              labelText: tr('备注（可选）', 'Note (optional)'),
+              hintText: tr('如：国庆调休', 'e.g., Holiday makeup'),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('取消', 'Cancel')),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.of(context).pop(
+              CourseDayOverride(
+                date: dateLabel,
+                substituteWeekday: _isHoliday ? null : _substituteWeekday,
+                substituteWeek: _isHoliday ? null : _substituteWeek,
+                note: _noteCtrl.text.trim(),
+              ),
+            );
+          },
+          child: Text(tr('保存', 'Save')),
+        ),
+      ],
+    );
+  }
+}
+
+class _SemesterManagerDialog extends StatefulWidget {
+  const _SemesterManagerDialog({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_SemesterManagerDialog> createState() => _SemesterManagerDialogState();
+}
+
+class _SemesterManagerDialogState extends State<_SemesterManagerDialog> {
+  List<CourseSemesterArchive> _archives = const [];
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    final list = await CourseSemesterStore.loadAll();
+    if (!mounted) return;
+    setState(() => _archives = list);
+  }
+
+  String _currentDisplayName() {
+    final s = widget.controller.courseSettings;
+    if (s.semesterName.isNotEmpty) return s.semesterName;
+    return '${s.semesterStart.year}-${s.semesterStart.month.toString().padLeft(2, '0')} 学期';
+  }
+
+  Future<String?> _promptSemesterName(String title, String initial) async {
+    final ctrl = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: ctrl,
+          decoration: InputDecoration(
+            labelText: tr('学期名称', 'Semester name'),
+            hintText: tr('如：2026 春季学期', 'e.g., 2026 Spring'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              final text = ctrl.text.trim();
+              if (text.isEmpty) return;
+              Navigator.of(ctx).pop(text);
+            },
+            child: Text(tr('确定', 'OK')),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return result;
+  }
+
+  Future<void> _archiveCurrent() async {
+    final active =
+        widget.controller.courses.where((c) => !c.isDeleted).toList();
+    if (active.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('当前课表为空，无需归档', 'Current timetable is empty'))),
+      );
+      return;
+    }
+    final name = await _promptSemesterName(
+      tr('归档当前课表', 'Archive current timetable'),
+      _currentDisplayName(),
+    );
+    if (name == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await CourseSemesterStore.saveArchive(
+        CourseSemesterArchive(
+          id: 'sem_${DateTime.now().millisecondsSinceEpoch}',
+          name: name,
+          settings: widget.controller.courseSettings.copyWith(semesterName: name),
+          courses: active,
+          archivedAt: DateTime.now().toUtc(),
+        ),
+      );
+      await _reload();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('已归档「$name」', 'Archived "$name"'))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _createBlankSemester() async {
+    final name = await _promptSemesterName(
+      tr('新建空白学期', 'New blank semester'),
+      '',
+    );
+    if (name == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final active =
+          widget.controller.courses.where((c) => !c.isDeleted).toList();
+      if (active.isNotEmpty) {
+        await CourseSemesterStore.saveArchive(
+          CourseSemesterArchive(
+            id: 'sem_${DateTime.now().millisecondsSinceEpoch}',
+            name: _currentDisplayName(),
+            settings: widget.controller.courseSettings,
+            courses: active,
+            archivedAt: DateTime.now().toUtc(),
+          ),
+        );
+      }
+      await widget.controller.importCourses(const [], replace: true);
+      await widget.controller.updateCourseSettings(
+        widget.controller.courseSettings.copyWith(
+          semesterName: name,
+          semesterStart: CourseTableSettings.mondayOf(DateTime.now()),
+          dayOverrides: const {},
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+      await _reload();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _switchToArchive(CourseSemesterArchive archive) async {
+    setState(() => _busy = true);
+    try {
+      final active =
+          widget.controller.courses.where((c) => !c.isDeleted).toList();
+      if (active.isNotEmpty) {
+        await CourseSemesterStore.saveArchive(
+          CourseSemesterArchive(
+            id: 'sem_${DateTime.now().millisecondsSinceEpoch}',
+            name: _currentDisplayName(),
+            settings: widget.controller.courseSettings,
+            courses: active,
+            archivedAt: DateTime.now().toUtc(),
+          ),
+        );
+      }
+      final now = DateTime.now().toUtc();
+      final restored = archive.courses
+          .map((c) => c.copyWith(isDeleted: false, updatedAt: now))
+          .toList();
+      await widget.controller.importCourses(restored, replace: true);
+      await widget.controller.updateCourseSettings(
+        archive.settings.copyWith(
+          semesterName: archive.name,
+          updatedAt: now,
+        ),
+      );
+      await _reload();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('已切换到「${archive.name}」', 'Switched to "${archive.name}"'),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeCount =
+        widget.controller.courses.where((c) => !c.isDeleted).length;
+    return AlertDialog(
+      title: Text(tr('多学期归档与切换', 'Semester archives')),
+      content: SizedBox(
+        width: 380,
+        height: 360,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(
+                '当前：${_currentDisplayName()}（$activeCount 条课程）',
+                'Current: ${_currentDisplayName()} ($activeCount courses)',
+              ),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _archiveCurrent,
+                  icon: const Icon(Icons.archive_outlined, size: 18),
+                  label: Text(tr('归档当前课表', 'Archive current')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _createBlankSemester,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(tr('新建空白学期', 'New blank semester')),
+                ),
+              ],
+            ),
+            const Divider(height: 20),
+            Expanded(
+              child: _archives.isEmpty
+                  ? Center(
+                      child: Text(
+                        tr('暂无历史学期归档', 'No archived semesters yet'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _archives.length,
+                      itemBuilder: (_, i) {
+                        final a = _archives[i];
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(a.name),
+                          subtitle: Text(
+                            '${a.courses.length} 门课 · 开学 ${CourseTableSettings.dateKey(a.settings.semesterStart)}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _switchToArchive(a),
+                                child: Text(tr('切换', 'Switch')),
+                              ),
+                              IconButton(
+                                tooltip: tr('删除', 'Delete'),
+                                icon: const Icon(Icons.delete_outline, size: 18),
+                                onPressed: _busy
+                                    ? null
+                                    : () async {
+                                        final next = await CourseSemesterStore
+                                            .deleteArchive(a.id);
+                                        if (!mounted) return;
+                                        setState(() => _archives = next);
+                                      },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('关闭', 'Close')),
         ),
       ],
     );

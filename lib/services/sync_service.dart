@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/attachment_item.dart';
+import '../data/course_semester_store.dart';
 import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
@@ -658,7 +659,9 @@ class SyncService {
       }
 
       final localCourses = await db.getAllCourses(includeDeleted: true);
+      final localArchives = await CourseSemesterStore.loadAll();
       List<CourseItem> remoteCourses = [];
+      List<CourseSemesterArchive> remoteArchives = [];
       CourseTableSettings? remoteSettings;
       String? remoteRaw;
 
@@ -680,6 +683,15 @@ class SyncService {
                 Map<String, dynamic>.from(decoded['settings'] as Map),
               );
             }
+            final rawArchives = decoded['semesterArchives'];
+            if (rawArchives is List) {
+              remoteArchives = rawArchives
+                  .whereType<Map>()
+                  .map((e) => CourseSemesterArchive.fromJson(
+                      Map<String, dynamic>.from(e)))
+                  .where((a) => a.id.isNotEmpty)
+                  .toList();
+            }
           }
         }
       } on WebDavException catch (e) {
@@ -698,24 +710,40 @@ class SyncService {
           ? remoteSettings
           : localSettings;
 
-      String canonical(List<CourseItem> list, CourseTableSettings s) {
+      final mergedArchives =
+          CourseSemesterStore.mergeArchives(localArchives, remoteArchives);
+
+      String canonical(
+        List<CourseItem> list,
+        CourseTableSettings s,
+        List<CourseSemesterArchive> archives,
+      ) {
         final sorted = [...list]..sort((a, b) => a.id.compareTo(b.id));
+        final sortedArchives = [...archives]
+          ..sort((a, b) => a.id.compareTo(b.id));
         return jsonEncode({
-          'version': 1,
+          'version': 2,
           'settings': s.toJson(),
           'courses': sorted.map((e) => e.toJson()).toList(),
+          'semesterArchives': sortedArchives.map((e) => e.toJson()).toList(),
         });
       }
 
-      final localJson = canonical(localCourses, localSettings);
-      final mergedJson = canonical(mergedCourses, mergedSettings);
+      final localJson = canonical(localCourses, localSettings, localArchives);
+      final mergedJson =
+          canonical(mergedCourses, mergedSettings, mergedArchives);
       final remoteCanonical = remoteRaw == null
           ? ''
-          : canonical(remoteCourses, remoteSettings ?? localSettings);
+          : canonical(
+              remoteCourses,
+              remoteSettings ?? localSettings,
+              remoteArchives,
+            );
 
       final localChanged = localJson != mergedJson;
       if (localChanged) {
         await db.upsertCourses(mergedCourses);
+        await CourseSemesterStore.replaceAll(mergedArchives);
       }
 
       final needUpload = remoteRaw == null || remoteCanonical != mergedJson;
