@@ -13,7 +13,10 @@ import 'package:onschedule/widgets/widget_settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('NavModuleConfig keeps tasks required and round-trips names', () {
+  test('NavModuleConfig keeps tasks and settings required and round-trips names',
+      () {
+    expect(NavModule.tasks.isRequired, isTrue);
+    expect(NavModule.settings.isRequired, isTrue);
     final normalized = NavModuleConfig.normalize([
       NavModule.matrix,
       NavModule.countdown,
@@ -23,6 +26,7 @@ void main() {
       NavModule.tasks,
       NavModule.matrix,
       NavModule.countdown,
+      NavModule.settings,
     ]);
 
     final disabled = NavModuleConfig.disabledFor(normalized);

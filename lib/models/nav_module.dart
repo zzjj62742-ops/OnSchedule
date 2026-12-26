@@ -13,7 +13,8 @@ enum NavModule {
 }
 
 extension NavModuleExt on NavModule {
-  bool get isRequired => this == NavModule.tasks;
+  bool get isRequired =>
+      this == NavModule.tasks || this == NavModule.settings;
 
   String get label => switch (this) {
         NavModule.tasks => tr('任务', 'Tasks'),
@@ -67,6 +68,9 @@ class NavModuleConfig {
     }
     if (!seen.contains(NavModule.tasks)) {
       result.insert(0, NavModule.tasks);
+    }
+    if (!seen.contains(NavModule.settings)) {
+      result.add(NavModule.settings);
     }
     return result;
   }

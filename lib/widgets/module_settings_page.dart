@@ -61,7 +61,7 @@ class ModuleSettingsPage extends StatelessWidget {
                       children: [
                         IconButton(
                           tooltip: m.isRequired
-                              ? tr('任务为必选模块', 'Tasks is required')
+                              ? tr('${m.label}为必选模块', '${m.label} is required')
                               : tr('停用模块', 'Disable module'),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
