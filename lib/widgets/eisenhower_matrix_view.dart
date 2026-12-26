@@ -236,7 +236,7 @@ class EisenhowerMatrixView extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               GestureDetector(
-                                onTap: () => controller.toggleTaskComplete(task),
+                                onTap: () => controller.toggleTaskCompleted(task),
                                 child: Container(
                                   width: 18,
                                   height: 18,
@@ -300,7 +300,7 @@ class EisenhowerMatrixView extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final active = controller.tasks
+        final active = controller.allTasks
             .where((t) => !t.isDeleted && !t.isTrashed && !t.isCompleted)
             .toList();
         List<TaskItem> forPriority(TaskPriority p) {

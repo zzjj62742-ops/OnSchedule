@@ -1167,7 +1167,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: TaskDetailPanel(
                   controller: ctrl,
                   task: task,
-                  inSheet: true,
+                  isFullScreen: true,
                 ),
               ),
             );
