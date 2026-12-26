@@ -665,14 +665,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ])));
     }
 
-    final hasOverflow = enabled.length > 5;
-    final visible = hasOverflow ? enabled.take(4).toList() : enabled;
+    final nonSettings =
+        enabled.where((m) => m != NavModule.settings).toList();
+    final hasOverflow = nonSettings.length > 4;
+    final visible =
+        hasOverflow ? nonSettings.take(3).toList() : nonSettings;
     final overflow =
-        hasOverflow ? enabled.skip(4).toList() : const <NavModule>[];
+        hasOverflow ? nonSettings.skip(3).toList() : const <NavModule>[];
+    final moreIdx = visible.length;
+    final settingsIdx = visible.length + (hasOverflow ? 1 : 0);
     final activeInVisible = visible.indexOf(active);
-    final selectedIndex = activeInVisible >= 0
-        ? activeInVisible
-        : (hasOverflow ? 4 : 0);
+    final selectedIndex = active == NavModule.settings
+        ? settingsIdx
+        : activeInVisible >= 0
+            ? activeInVisible
+            : (hasOverflow ? moreIdx : 0);
 
     return NavigationBar(
         height: 64,
@@ -681,7 +688,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         indicatorColor: cs.primary.withAlpha(27),
         selectedIndex: selectedIndex,
         onDestinationSelected: (i) {
-          if (hasOverflow && i == 4) {
+          if (i == settingsIdx) {
+            _navigateModule(NavModule.settings);
+          } else if (hasOverflow && i == moreIdx) {
             _openMoreModulesSheet(overflow);
           } else if (i < visible.length) {
             _navigateModule(visible[i]);
@@ -699,9 +708,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             NavigationDestination(
                 icon: Icon(
                   Icons.more_horiz_rounded,
-                  color: selectedIndex == 4 ? cs.primary : cs.outline,
+                  color: selectedIndex == moreIdx ? cs.primary : cs.outline,
                 ),
                 label: tr('更多', 'More')),
+          NavigationDestination(
+              icon: Icon(
+                NavModule.settings.icon,
+                color: selectedIndex == settingsIdx ? cs.primary : cs.outline,
+              ),
+              label: NavModule.settings.label),
         ]);
   }
 

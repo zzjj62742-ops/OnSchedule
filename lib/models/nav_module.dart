@@ -64,14 +64,13 @@ class NavModuleConfig {
     final result = <NavModule>[];
     final seen = <NavModule>{};
     for (final m in raw) {
+      if (m == NavModule.settings) continue;
       if (seen.add(m)) result.add(m);
     }
     if (!seen.contains(NavModule.tasks)) {
       result.insert(0, NavModule.tasks);
     }
-    if (!seen.contains(NavModule.settings)) {
-      result.add(NavModule.settings);
-    }
+    result.add(NavModule.settings);
     return result;
   }
 

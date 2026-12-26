@@ -29,6 +29,16 @@ void main() {
       NavModule.settings,
     ]);
 
+    // Settings is always forced to the end even if passed first.
+    expect(
+      NavModuleConfig.normalize([
+        NavModule.settings,
+        NavModule.tasks,
+        NavModule.matrix,
+      ]),
+      [NavModule.tasks, NavModule.matrix, NavModule.settings],
+    );
+
     final disabled = NavModuleConfig.disabledFor(normalized);
     expect(disabled.contains(NavModule.calendar), isTrue);
     expect(disabled.contains(NavModule.matrix), isFalse);
