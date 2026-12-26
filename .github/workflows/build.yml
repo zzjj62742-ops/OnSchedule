@@ -239,6 +239,17 @@ jobs:
               else:
                   gradle += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
           gradle_path.write_text(gradle, encoding="utf-8")
+
+          for sg_name in ("android/settings.gradle", "android/settings.gradle.kts"):
+              sg_path = Path(sg_name)
+              if sg_path.exists():
+                  sg = sg_path.read_text(encoding="utf-8")
+                  sg = re.sub(
+                      r'(id\s*\(?\s*["\']com\.android\.application["\']\s*\)?\s+version\s+["\'])8\.1\.0(["\'])',
+                      r'\g<1>8.2.2\g<2>',
+                      sg,
+                  )
+                  sg_path.write_text(sg, encoding="utf-8")
           EOF
 
       - name: Install dependencies
