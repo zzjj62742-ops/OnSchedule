@@ -4,9 +4,11 @@ import 'package:onschedule/data/countdown_store.dart';
 import 'package:onschedule/models/countdown_item.dart';
 import 'package:onschedule/models/nav_module.dart';
 import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/widgets/countdown_detail_page.dart';
 import 'package:onschedule/widgets/countdown_view.dart';
 import 'package:onschedule/widgets/eisenhower_matrix_view.dart';
 import 'package:onschedule/widgets/module_settings_page.dart';
+import 'package:onschedule/widgets/widget_settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -55,11 +57,121 @@ void main() {
       repeatYearly: true,
       updatedAt: DateTime.utc(2026, 12, 27),
     );
-    // In non-leap 2027, Feb 29 clamps to Feb 28.
-    expect(
-      leapYearly.effectiveTargetDate(now),
-      DateTime(2027, 2, 28),
+    expect(leapYearly.effectiveTargetDate(now), DateTime(2027, 2, 28));
+  });
+
+  test('CountdownItem lunar conversion and yearly recurrence work', () {
+    // 2027-02-06 is Lunar 2027 正月初一 (Spring Festival).
+    final spring2027 = CountdownItem.lunarToSolar(2027, 1, 1);
+    expect(spring2027, DateTime(2027, 2, 6));
+    final info = CountdownItem.solarToLunar(DateTime(2027, 2, 6));
+    expect(info.month, 1);
+    expect(info.day, 1);
+    expect(info.leap, isFalse);
+    expect(info.label, contains('正月'));
+
+    // 除夕 (12/30) clamps cleanly even in 29-day 腊月 years.
+    final eveItem = CountdownItem(
+      id: 'eve',
+      title: '除夕',
+      targetDate: DateTime(2027, 2, 5),
+      lunarMonth: 12,
+      lunarDay: 30,
+      repeatYearly: true,
+      updatedAt: DateTime.utc(2026, 12, 27),
     );
+    final nextEve = eveItem.effectiveTargetDate(DateTime(2026, 12, 27));
+    expect(nextEve.isAfter(DateTime(2026, 12, 27)), isTrue);
+  });
+
+  test('CountdownItem breakdown phases and 6-slot clock formatting', () {
+    final futureParts = CountdownItem.decompose(
+      DateTime(2026, 12, 27, 10, 0, 0),
+      DateTime(2027, 1, 3, 12, 30, 15),
+    );
+    expect(futureParts.years, 0);
+    expect(futureParts.months, 0);
+    expect(futureParts.days, 7);
+    expect(futureParts.hours, 2);
+    expect(futureParts.minutes, 30);
+    expect(futureParts.seconds, 15);
+    expect(futureParts.formatSlots(), ['----', '--', '07', '02', '30', '15']);
+
+    // Zero between non-zero slots renders as 00, not dashes.
+    const gap = TimeParts(
+      years: 0,
+      months: 0,
+      days: 2,
+      hours: 0,
+      minutes: 0,
+      seconds: 30,
+    );
+    expect(gap.formatSlots(), ['----', '--', '02', '00', '00', '30']);
+
+    final item = CountdownItem(
+      id: 'p1',
+      title: '考试',
+      targetDate: DateTime(2026, 12, 27),
+      targetHour: 9,
+      targetMinute: 0,
+      updatedAt: DateTime.utc(2026, 12, 27),
+    );
+    expect(
+      item.breakdownAt(DateTime(2026, 12, 27, 8, 0)).phase,
+      CountdownPhase.future,
+    );
+    expect(
+      item.breakdownAt(DateTime(2026, 12, 27, 10, 0)).phase,
+      CountdownPhase.today,
+    );
+    expect(
+      item.breakdownAt(DateTime(2026, 12, 28, 10, 0)).phase,
+      CountdownPhase.past,
+    );
+  });
+
+  test('CountdownItem JSON round-trips new fields and legacy v5.3.0 JSON', () {
+    final full = CountdownItem(
+      id: 'j1',
+      title: '生日',
+      targetDate: DateTime(2027, 5, 10),
+      targetHour: 18,
+      targetMinute: 30,
+      lunarMonth: 4,
+      lunarDay: 5,
+      lunarLeap: false,
+      emoji: '🎂',
+      colorHue: 340.0,
+      tags: const ['纪念日', '生日'],
+      repeatYearly: true,
+      isPinned: true,
+      notes: '订蛋糕',
+      updatedAt: DateTime.utc(2026, 12, 27),
+    );
+    final decoded = CountdownItem.fromJson(full.toJson());
+    expect(decoded.targetHour, 18);
+    expect(decoded.targetMinute, 30);
+    expect(decoded.lunarMonth, 4);
+    expect(decoded.lunarDay, 5);
+    expect(decoded.colorHue, 340.0);
+    expect(decoded.tags, ['纪念日', '生日']);
+    expect(decoded.notes, '订蛋糕');
+
+    // Legacy v5.3.0 JSON with colorValue instead of colorHue.
+    final legacy = CountdownItem.fromJson({
+      'id': 'old',
+      'title': '旧记录',
+      'targetDate': '2027-01-01',
+      'emoji': '🎉',
+      'colorValue': 0xFFE55353,
+      'repeatYearly': true,
+      'isPinned': false,
+      'notes': '',
+      'updatedAt': 1000,
+    });
+    expect(legacy.colorHue, isNotNull);
+    expect(legacy.hasTime, isFalse);
+    expect(legacy.isLunar, isFalse);
   });
 
   test('CountdownStore persists and merges by updatedAt', () async {
@@ -109,7 +221,8 @@ void main() {
     expect(find.text('不重要不紧急'), findsOneWidget);
   });
 
-  testWidgets('CountdownView renders saved countdown card', (tester) async {
+  testWidgets('CountdownView shows hero card without duplicate and hides notes',
+      (tester) async {
     SharedPreferences.setMockInitialValues({});
     final ctrl = AppController();
     addTearDown(ctrl.dispose);
@@ -120,6 +233,8 @@ void main() {
         title: '测试倒数日',
         targetDate: DateTime(target.year, target.month, target.day),
         emoji: '🧧',
+        tags: const ['假期'],
+        notes: '这段备注只在详情页显示',
         updatedAt: DateTime.now().toUtc(),
       ),
     );
@@ -132,9 +247,92 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('测试倒数日'), findsOneWidget);
-    expect(find.text('剩余天数'), findsOneWidget);
+    expect(find.text('这段备注只在详情页显示'), findsNothing);
     expect(find.byIcon(Icons.add_rounded), findsNothing);
     expect(find.byType(FloatingActionButton), findsOneWidget);
+  });
+
+  testWidgets('CountdownDetailPage shows 6-slot clock and notes',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final ctrl = AppController();
+    addTearDown(ctrl.dispose);
+    final target = DateTime.now().add(const Duration(days: 5));
+    await ctrl.saveCountdown(
+      CountdownItem(
+        id: 'detail1',
+        title: '详情测试',
+        targetDate: DateTime(target.year, target.month, target.day),
+        notes: '仅详情可见备注',
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CountdownDetailPage(
+          controller: ctrl,
+          countdownId: 'detail1',
+          onEdit: (_) async {},
+          onDelete: (_) async => false,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('详情测试'), findsOneWidget);
+    expect(find.text('精确计时'), findsOneWidget);
+    expect(find.text('仅详情可见备注'), findsOneWidget);
+  });
+
+  testWidgets('WidgetSettingsPage binds countdown by ID with fallback',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final ctrl = AppController();
+    addTearDown(ctrl.dispose);
+    final d1 = DateTime.now().add(const Duration(days: 3));
+    final d2 = DateTime.now().add(const Duration(days: 20));
+    await ctrl.saveCountdown(
+      CountdownItem(
+        id: 'c1',
+        title: '较近',
+        targetDate: DateTime(d1.year, d1.month, d1.day),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+    await ctrl.saveCountdown(
+      CountdownItem(
+        id: 'c2',
+        title: '指定绑定',
+        targetDate: DateTime(d2.year, d2.month, d2.day),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+    expect(ctrl.widgetCountdown?.id, 'c1');
+
+    await ctrl.setWidgetCountdownId('c2');
+    expect(ctrl.widgetCountdown?.id, 'c2');
+
+    // Editing the bound countdown keeps its ID binding intact.
+    await ctrl.saveCountdown(
+      ctrl.countdowns.firstWhere((c) => c.id == 'c2').copyWith(title: '改名后'),
+    );
+    expect(ctrl.widgetCountdown?.title, '改名后');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: WidgetSettingsPage(controller: ctrl),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('倒数日小组件'), findsOneWidget);
+    expect(find.text('待办清单小组件'), findsOneWidget);
   });
 
   testWidgets('ModuleSettingsPage enables disabled modules', (tester) async {

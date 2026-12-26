@@ -123,6 +123,49 @@ class AppController extends ChangeNotifier {
     return active;
   }
 
+  static const String _kWidgetCountdownIdKey = 'widget_countdown_id_v1';
+  String? _widgetCountdownId;
+  String? get widgetCountdownId => _widgetCountdownId;
+
+  CountdownItem? get widgetCountdown {
+    final active = countdowns;
+    if (active.isEmpty) return null;
+    if (_widgetCountdownId != null) {
+      for (final c in active) {
+        if (c.id == _widgetCountdownId) return c;
+      }
+    }
+    return active.first;
+  }
+
+  Future<void> setWidgetCountdownId(String? id) async {
+    final normalized = (id == null || id.trim().isEmpty) ? null : id.trim();
+    _widgetCountdownId = normalized;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    if (normalized == null) {
+      await prefs.remove(_kWidgetCountdownIdKey);
+    } else {
+      await prefs.setString(_kWidgetCountdownIdKey, normalized);
+    }
+    notifyListeners();
+    unawaited(_refreshWidget());
+  }
+
+  Future<bool> requestPinAndroidWidget(String kind) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await const MethodChannel('onschedule/widget')
+          .invokeMethod<bool>('requestPinWidget', {'kind': kind});
+      return ok == true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<void> refreshWidgetsNow() => _refreshWidget();
+
   Future<void> saveCountdown(CountdownItem item) async {
     final now = DateTime.now().toUtc();
     final updated = item.copyWith(updatedAt: now);
@@ -136,6 +179,7 @@ class AppController extends ChangeNotifier {
     _countdowns = next;
     await CountdownStore.replaceAll(_countdowns);
     notifyListeners();
+    unawaited(_refreshWidget());
   }
 
   Future<void> deleteCountdown(String id) async {
@@ -149,6 +193,7 @@ class AppController extends ChangeNotifier {
     _countdowns = next;
     await CountdownStore.replaceAll(_countdowns);
     notifyListeners();
+    unawaited(_refreshWidget());
   }
 
   List<CourseItem> get courses => List.unmodifiable(_courses);
@@ -724,13 +769,53 @@ class AppController extends ChangeNotifier {
 
   Future<void> _refreshWidget() async {
     if (!Platform.isAndroid) return;
+    const channel = MethodChannel('onschedule/widget');
+    final lang = language.value.languageCode;
+    final zh = lang == 'zh';
     try {
       final rows = widgetTasks
           .take(4)
           .map((t) => {'id': t.id, 'title': t.title.replaceAll('\n', ' ')})
           .toList();
-      await const MethodChannel('onschedule/widget').invokeMethod<void>(
-          'refresh', {'rows': rows, 'language': language.value.languageCode});
+      await channel.invokeMethod<void>(
+        'refresh',
+        {'rows': rows, 'language': lang},
+      );
+      final item = widgetCountdown;
+      if (item == null) {
+        await channel.invokeMethod<void>(
+          'refreshCountdown',
+          {'empty': true, 'language': lang},
+        );
+      } else {
+        final now = DateTime.now();
+        final delta = item.daysDelta(now);
+        final lunar = item.lunarDisplayLabel(now);
+        final dateText = lunar != null
+            ? '${item.effectiveDateLabel(now)} · $lunar'
+            : item.effectiveDateLabel(now);
+        final accent = item.resolveAccentColor(
+          Brightness.dark,
+          const Color(0xFF8AB4F8),
+        );
+        await channel.invokeMethod<void>('refreshCountdown', {
+          'empty': false,
+          'id': item.id,
+          'title': item.title,
+          'emoji': item.emoji,
+          'daysText': delta == 0 ? (zh ? '今天' : 'Today') : '${delta.abs()}',
+          'unitText': delta == 0 ? '' : (zh ? '天' : 'd'),
+          'statusText': delta > 0
+              ? (zh ? '还有' : 'Left')
+              : delta == 0
+                  ? (zh ? '就是今天' : 'Today')
+                  : (zh ? '已过去' : 'Ago'),
+          'dateText': dateText,
+          // ignore: deprecated_member_use
+          'accentColor': accent.value,
+          'language': lang,
+        });
+      }
     } on PlatformException catch (e) {
       debugPrint('Widget: $e');
     } on MissingPluginException {
@@ -1013,6 +1098,7 @@ class AppController extends ChangeNotifier {
   Future<void> _reloadFromDb({bool rescheduleReminders = false}) async {
     _loadCourseSettings();
     _loadNavModules();
+    _widgetCountdownId = _prefs?.getString(_kWidgetCountdownIdKey);
     _countdowns = await CountdownStore.loadAll();
     _lists = await _db.getAllLists();
     _courses = await _db.getAllCourses();

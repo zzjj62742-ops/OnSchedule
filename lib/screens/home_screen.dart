@@ -129,6 +129,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _openCountdownFromWidget() {
+    final ctrl = widget.controller;
+    if (!ctrl.enabledModules.contains(NavModule.countdown)) {
+      ctrl.updateEnabledModules([...ctrl.enabledModules, NavModule.countdown]);
+    }
+    ctrl.selectSmartFilter(SmartFilter.countdown);
+  }
+
   void _queueWidgetTask(String id) {
     _pendingTask = id;
     widget.controller.removeListener(_openPendingTask);
@@ -204,11 +212,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _queueWidgetTask(call.arguments as String);
         } else if (call.method == 'openRollover') {
           _queueNightlyRollover();
+        } else if (call.method == 'openCountdown') {
+          _openCountdownFromWidget();
         }
       });
       _takeInitialTask();
       _widgetChannel.invokeMethod<bool>('initialRollover').then((pending) {
         if (pending == true && mounted) _queueNightlyRollover();
+      }).catchError((_) {});
+      _widgetChannel.invokeMethod<bool>('initialCountdown').then((pending) {
+        if (pending == true && mounted) _openCountdownFromWidget();
       }).catchError((_) {});
       if (ReminderService.instance.consumePendingRolloverLaunch()) {
         _queueNightlyRollover();

@@ -20,6 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 
 
 private const val TASK = "onschedule.task"
+private const val COUNTDOWN_OPEN = "onschedule.open_countdown"
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
 
@@ -28,6 +29,10 @@ class MainActivity : FlutterActivity() {
         if (intent.getBooleanExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER, false)) {
             intent.removeExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER)
             channel?.invokeMethod("openRollover", null)
+        }
+        if (intent.getBooleanExtra(COUNTDOWN_OPEN, false)) {
+            intent.removeExtra(COUNTDOWN_OPEN)
+            channel?.invokeMethod("openCountdown", null)
         }
         intent.getStringExtra(TASK)?.let { channel?.invokeMethod("openTask", it) }
     }
@@ -45,6 +50,11 @@ class MainActivity : FlutterActivity() {
                 "initialRollover" -> {
                     val pending = intent.getBooleanExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER, false)
                     intent.removeExtra(NightlyRolloverReceiver.EXTRA_OPEN_ROLLOVER)
+                    result.success(pending)
+                }
+                "initialCountdown" -> {
+                    val pending = intent.getBooleanExtra(COUNTDOWN_OPEN, false)
+                    intent.removeExtra(COUNTDOWN_OPEN)
                     result.success(pending)
                 }
                 "canDrawOverlays" -> {
@@ -175,6 +185,43 @@ class MainActivity : FlutterActivity() {
                         manager.getAppWidgetIds(ComponentName(this, ScheduleWidget::class.java)))
                     result.success(null)
                 }
+                "refreshCountdown" -> {
+                    val empty = call.argument<Boolean>("empty") ?: true
+                    val prefs = getSharedPreferences("countdown_widget", MODE_PRIVATE).edit()
+                    prefs.putBoolean("empty", empty)
+                    prefs.putString("language", call.argument<String>("language"))
+                    if (!empty) {
+                        prefs.putString("id", call.argument<String>("id"))
+                        prefs.putString("title", call.argument<String>("title"))
+                        prefs.putString("emoji", call.argument<String>("emoji"))
+                        prefs.putString("daysText", call.argument<String>("daysText"))
+                        prefs.putString("unitText", call.argument<String>("unitText"))
+                        prefs.putString("statusText", call.argument<String>("statusText"))
+                        prefs.putString("dateText", call.argument<String>("dateText"))
+                        val colorNum = call.argument<Number>("accentColor")
+                        if (colorNum != null) {
+                            prefs.putInt("accentColor", colorNum.toInt())
+                        }
+                    }
+                    prefs.apply()
+                    val manager = AppWidgetManager.getInstance(this)
+                    CountdownWidget().onUpdate(this, manager,
+                        manager.getAppWidgetIds(ComponentName(this, CountdownWidget::class.java)))
+                    result.success(null)
+                }
+                "requestPinWidget" -> {
+                    val kind = call.argument<String>("kind") ?: "countdown"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val manager = AppWidgetManager.getInstance(this)
+                        if (manager.isRequestPinAppWidgetSupported) {
+                            val cls = if (kind == "schedule") ScheduleWidget::class.java else CountdownWidget::class.java
+                            val ok = manager.requestPinAppWidget(ComponentName(this, cls), null, null)
+                            result.success(ok)
+                            return@setMethodCallHandler
+                        }
+                    }
+                    result.success(false)
+                }
                 "setSystemAlarm" -> {
                     val hour = call.argument<Int>("hour")
                     val minute = call.argument<Int>("minute")
@@ -256,6 +303,47 @@ class ScheduleWidget : AppWidgetProvider() {
             view.setTextViewText(row, if (title == null) empty else "○   $title")
             view.setOnClickPendingIntent(row, open(index + 1, prefs.getString("id$index", null)))
         }
+        ids.forEach { manager.updateAppWidget(it, view) }
+    }
+}
+
+class CountdownWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val view = RemoteViews(context.packageName, R.layout.countdown_card)
+        val prefs = context.getSharedPreferences("countdown_widget", Context.MODE_PRIVATE)
+        val zh = prefs.getString("language", java.util.Locale.getDefault().language) == "zh"
+        val empty = prefs.getBoolean("empty", true)
+        if (empty) {
+            view.setTextViewText(R.id.countdown_title, if (zh) "如期清单" else "OnSchedule")
+            view.setTextViewText(R.id.countdown_date, if (zh) "点此添加倒数日" else "Tap to add")
+            view.setTextViewText(R.id.countdown_days, "--")
+            view.setTextViewText(R.id.countdown_unit, "")
+            view.setTextViewText(R.id.countdown_status, if (zh) "暂无倒数日" else "Empty")
+            view.setTextColor(R.id.countdown_days, 0xFF8AB4F8.toInt())
+        } else {
+            val emoji = prefs.getString("emoji", "") ?: ""
+            val title = prefs.getString("title", "") ?: ""
+            val accent = prefs.getInt("accentColor", 0xFF8AB4F8.toInt())
+            view.setTextViewText(R.id.countdown_title, if (emoji.isNotEmpty()) "$emoji $title" else title)
+            view.setTextViewText(R.id.countdown_date, prefs.getString("dateText", "") ?: "")
+            view.setTextViewText(R.id.countdown_days, prefs.getString("daysText", "--") ?: "--")
+            val unit = prefs.getString("unitText", "") ?: ""
+            view.setTextViewText(R.id.countdown_unit, unit)
+            view.setViewVisibility(R.id.countdown_unit, if (unit.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE)
+            view.setTextViewText(R.id.countdown_status, prefs.getString("statusText", "") ?: "")
+            view.setTextColor(R.id.countdown_days, accent)
+            view.setTextColor(R.id.countdown_unit, accent)
+        }
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(COUNTDOWN_OPEN, true)
+        val pi = PendingIntent.getActivity(
+            context,
+            99,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        view.setOnClickPendingIntent(R.id.countdown_card, pi)
         ids.forEach { manager.updateAppWidget(it, view) }
     }
 }
