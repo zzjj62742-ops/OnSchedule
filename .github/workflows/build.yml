@@ -250,6 +250,14 @@ jobs:
                       sg,
                   )
                   sg_path.write_text(sg, encoding="utf-8")
+
+          gp_path = Path("android/gradle.properties")
+          if gp_path.exists():
+              gp = gp_path.read_text(encoding="utf-8")
+              gp = re.sub(r'^android\.enableJetifier\s*=.*$', 'android.enableJetifier=false', gp, flags=re.MULTILINE)
+              if 'android.enableJetifier' not in gp:
+                  gp += '\nandroid.enableJetifier=false\n'
+              gp_path.write_text(gp, encoding="utf-8")
           EOF
 
       - name: Install dependencies
