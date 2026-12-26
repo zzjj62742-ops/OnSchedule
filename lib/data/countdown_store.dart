@@ -13,16 +13,16 @@ class CountdownStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kCountdownsKey);
-      if (raw == null || raw.isEmpty) return const [];
+      if (raw == null || raw.isEmpty) return <CountdownItem>[];
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
+      if (decoded is! List) return <CountdownItem>[];
       return decoded
           .whereType<Map>()
           .map((e) => CountdownItem.fromJson(Map<String, dynamic>.from(e)))
           .where((c) => c.id.isNotEmpty)
           .toList();
     } catch (_) {
-      return const [];
+      return <CountdownItem>[];
     }
   }
 

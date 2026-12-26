@@ -64,12 +64,18 @@ void main() {
 
   test('CountdownStore persists and merges by updatedAt', () async {
     SharedPreferences.setMockInitialValues({});
+    final empty = await CountdownStore.loadAll();
+    expect(empty, isEmpty);
     final oldItem = CountdownItem(
       id: 'a',
       title: '旧标题',
       targetDate: DateTime(2027, 1, 1),
       updatedAt: DateTime.utc(2026, 12, 1),
     );
+    // Ensure empty loadAll() returns a mutable list rather than const [].
+    empty.add(oldItem);
+    expect(empty.length, 1);
+
     final newItem = oldItem.copyWith(
       title: '新标题',
       updatedAt: DateTime.utc(2026, 12, 20),
@@ -120,13 +126,15 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: CountdownView(controller: ctrl),
+        home: CountdownView(controller: ctrl, wide: true),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('测试倒数日'), findsOneWidget);
     expect(find.text('剩余天数'), findsOneWidget);
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
   });
 
   testWidgets('ModuleSettingsPage enables disabled modules', (tester) async {

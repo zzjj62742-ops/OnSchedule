@@ -126,23 +126,27 @@ class AppController extends ChangeNotifier {
   Future<void> saveCountdown(CountdownItem item) async {
     final now = DateTime.now().toUtc();
     final updated = item.copyWith(updatedAt: now);
-    final idx = _countdowns.indexWhere((c) => c.id == updated.id);
+    final next = List<CountdownItem>.from(_countdowns);
+    final idx = next.indexWhere((c) => c.id == updated.id);
     if (idx >= 0) {
-      _countdowns[idx] = updated;
+      next[idx] = updated;
     } else {
-      _countdowns.add(updated);
+      next.add(updated);
     }
+    _countdowns = next;
     await CountdownStore.replaceAll(_countdowns);
     notifyListeners();
   }
 
   Future<void> deleteCountdown(String id) async {
-    final idx = _countdowns.indexWhere((c) => c.id == id);
+    final next = List<CountdownItem>.from(_countdowns);
+    final idx = next.indexWhere((c) => c.id == id);
     if (idx < 0) return;
-    _countdowns[idx] = _countdowns[idx].copyWith(
+    next[idx] = next[idx].copyWith(
       isDeleted: true,
       updatedAt: DateTime.now().toUtc(),
     );
+    _countdowns = next;
     await CountdownStore.replaceAll(_countdowns);
     notifyListeners();
   }

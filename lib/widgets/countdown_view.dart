@@ -63,14 +63,6 @@ class CountdownView extends StatelessWidget {
           appBar: AppBar(
             backgroundColor: cs.surfaceContainerLow,
             title: Text(tr('倒数纪念日', 'Countdowns')),
-            actions: [
-              if (wide)
-                IconButton(
-                  tooltip: tr('添加倒数日', 'Add countdown'),
-                  icon: const Icon(Icons.add_rounded),
-                  onPressed: () => _openEditor(context),
-                ),
-            ],
           ),
           floatingActionButton: FloatingActionButton(
             shape: const CircleBorder(),
