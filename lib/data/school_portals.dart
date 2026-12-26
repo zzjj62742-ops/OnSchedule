@@ -122,7 +122,7 @@ class SchoolPortalRegistry {
       aliases: ['国科大', 'ucas', 'sep', 'gkd'],
       region: '北京',
       systemHint: 'SEP 选课系统',
-      tip: '登录后在选课系统里点开「个人课表」（能看到周一～周日格子课表的页面）再点导入，不要停在「已选课程」列表页。',
+      tip: '登录后进入「选修课程 → 已选课程」页面，待底部提示检测到已选课后，直接点下方按钮即可自动抓取全部课程。',
       recommendedSchedulePresetId: 'ucas_830',
     ),
     SchoolPortal(

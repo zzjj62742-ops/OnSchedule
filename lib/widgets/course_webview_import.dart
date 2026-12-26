@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -32,10 +35,13 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
   SchoolPortal? _currentSchool;
   int _progress = 0;
   int _autoDetectedCount = 0;
+  int _linkedCoursesCount = 0;
   int _probeSeq = 0;
   bool _extracting = false;
   bool _pageLoadError = false;
   bool _desktopMode = false;
+  Completer<String>? _pendingChannelFetch;
+  String? _pendingReqId;
 
   static const String _kDesktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -52,6 +58,27 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
     _urlCtrl = TextEditingController(text: startUrl);
     _webController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel(
+        'OnScheduleExtract',
+        onMessageReceived: (JavaScriptMessage msg) {
+          try {
+            final decoded = jsonDecode(msg.message);
+            if (decoded is Map && decoded['reqId'] == _pendingReqId) {
+              if (_pendingChannelFetch != null &&
+                  !_pendingChannelFetch!.isCompleted) {
+                _pendingChannelFetch!.complete(msg.message);
+              }
+            }
+          } catch (_) {
+            if (_pendingChannelFetch != null &&
+                !_pendingChannelFetch!.isCompleted) {
+              _pendingChannelFetch!.completeError(
+                const FormatException('Invalid detail payload'),
+              );
+            }
+          }
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (p) {
@@ -61,6 +88,7 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
             if (!mounted) return;
             setState(() {
               _autoDetectedCount = 0;
+              _linkedCoursesCount = 0;
               _pageLoadError = false;
               _urlCtrl.text = url;
             });
@@ -96,9 +124,17 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
         CourseParser.webViewExtractTablesJs,
       );
       if (!mounted || seq != _probeSeq) return;
-      final parsed = CourseParser.parseWebViewPayload(raw.toString());
-      if (parsed.length != _autoDetectedCount) {
-        setState(() => _autoDetectedCount = parsed.length);
+      final rawStr = raw.toString();
+      final parsed = CourseParser.parseWebViewPayload(rawStr);
+      final links = parsed.isEmpty
+          ? CourseParser.extractDetailLinks(rawStr)
+          : const <LinkedCourseLink>[];
+      if (parsed.length != _autoDetectedCount ||
+          links.length != _linkedCoursesCount) {
+        setState(() {
+          _autoDetectedCount = parsed.length;
+          _linkedCoursesCount = links.length;
+        });
       }
     } catch (_) {
       // Silent background probe; ignore transient JS errors during navigation.
@@ -230,15 +266,38 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
       final raw = await _webController.runJavaScriptReturningResult(
         CourseParser.webViewExtractTablesJs,
       );
-      final courses = CourseParser.parseWebViewPayload(raw.toString());
+      final rawStr = raw.toString();
+      var courses = CourseParser.parseWebViewPayload(rawStr);
+      if (courses.isEmpty) {
+        final links = CourseParser.extractDetailLinks(rawStr);
+        if (links.isNotEmpty) {
+          final reqId = 'req_${DateTime.now().microsecondsSinceEpoch}';
+          final completer = Completer<String>();
+          _pendingReqId = reqId;
+          _pendingChannelFetch = completer;
+          try {
+            await _webController.runJavaScript(
+              CourseParser.buildFetchLinkedDetailsJs(reqId, links),
+            );
+            final detailPayload =
+                await completer.future.timeout(const Duration(seconds: 25));
+            courses = CourseParser.parseLinkedCourseDetails(detailPayload);
+          } finally {
+            if (_pendingReqId == reqId) {
+              _pendingReqId = null;
+              _pendingChannelFetch = null;
+            }
+          }
+        }
+      }
       if (!mounted) return;
       if (courses.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               tr(
-                '当前页面未识别到课表。请打开能看到「周一～周日」上课时间的「个人课表」页后再试（不要停在仅含学分/「查看」按钮的已选列表页）。',
-                'No timetable found on this page. Open the weekly timetable grid (Mon–Sun) first.',
+                '当前页面未识别到课表。请打开「已选课程」页（含「查看」链接）或显示周一～周日上课时间的课表页后再试。',
+                'No timetable found. Open your selected-courses page (with detail links) or weekly timetable grid.',
               ),
             ),
           ),
@@ -246,7 +305,10 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
         return;
       }
 
-      setState(() => _autoDetectedCount = courses.length);
+      setState(() {
+        _autoDetectedCount = courses.length;
+        _linkedCoursesCount = 0;
+      });
       final confirmed = await showModalBottomSheet<List<CourseItem>>(
         context: context,
         isScrollControlled: true,
@@ -450,22 +512,27 @@ class _CourseWebViewImportScreenState extends State<CourseWebViewImportScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : Icon(
-                          _autoDetectedCount > 0
+                          (_autoDetectedCount > 0 || _linkedCoursesCount > 0)
                               ? Icons.auto_awesome_rounded
                               : Icons.download_done_rounded,
                         ),
                   label: Text(
                     _extracting
-                        ? tr('正在识别课表…', 'Extracting…')
+                        ? tr('正在抓取识别课表…', 'Extracting…')
                         : (_autoDetectedCount > 0
                             ? tr(
                                 '已识别 $_autoDetectedCount 门课 · 预览并导入',
                                 'Found $_autoDetectedCount · Preview & import',
                               )
-                            : tr(
-                                '一键识别并导入课表',
-                                'Extract & import timetable',
-                              )),
+                            : (_linkedCoursesCount > 0
+                                ? tr(
+                                    '检测到 $_linkedCoursesCount 门已选课 · 一键抓取导入',
+                                    'Found $_linkedCoursesCount selected · Fetch & import',
+                                  )
+                                : tr(
+                                    '一键识别并导入课表',
+                                    'Extract & import timetable',
+                                  ))),
                   ),
                 ),
               ),
@@ -566,6 +633,7 @@ class _ImportPreviewSheetState extends State<_ImportPreviewSheet> {
                   if (c.weeksLabel.isNotEmpty) c.weeksLabel,
                   if (c.location.isNotEmpty) c.location,
                   if (c.teacher.isNotEmpty) c.teacher,
+                  if (c.notes.isNotEmpty) c.notes,
                 ].join(' · ');
                 return CheckboxListTile(
                   value: _selected[i],

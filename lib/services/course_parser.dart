@@ -4,6 +4,27 @@ import 'package:uuid/uuid.dart';
 
 import '../models/course_item.dart';
 
+class LinkedCourseLink {
+  final String name;
+  final String url;
+  final String semester;
+  final String teacher;
+
+  const LinkedCourseLink({
+    required this.name,
+    required this.url,
+    this.semester = '',
+    this.teacher = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'url': url,
+        'semester': semester,
+        'teacher': teacher,
+      };
+}
+
 class CourseParser {
   CourseParser._();
 
@@ -84,7 +105,93 @@ class CourseParser {
       if (ctext.length >= 6 && ctext.length <= 400) cards.push(ctext);
     }
   }
-  return JSON.stringify({ url: location.href, title: document.title, tables: tables, cards: cards });
+  var detailLinks = [];
+  var seenLinks = {};
+  for (var d3 = 0; d3 < docs.length; d3++) {
+    var doc3 = docs[d3];
+    var tbls3 = [];
+    try { tbls3 = Array.from(doc3.querySelectorAll('table')); } catch (e) {}
+    for (var t3 = 0; t3 < tbls3.length; t3++) {
+      var trs3 = Array.from(tbls3[t3].querySelectorAll('tr'));
+      if (trs3.length < 2) continue;
+      var hdrs = [];
+      var nameCol = -1;
+      var semCol = -1;
+      var teacherCol = -1;
+      var firstCells = Array.from(trs3[0].children).filter(function(el) {
+        return el.tagName === 'TD' || el.tagName === 'TH';
+      });
+      for (var hc = 0; hc < firstCells.length; hc++) {
+        var ht = (firstCells[hc].textContent || '').replace(/\s+/g, '');
+        hdrs.push(ht);
+        if (nameCol < 0 && (ht.indexOf('课程名') >= 0 || ht === '课程')) nameCol = hc;
+        if (semCol < 0 && ht.indexOf('学期') >= 0) semCol = hc;
+        if (teacherCol < 0 && (ht.indexOf('教师') >= 0 || ht.indexOf('老师') >= 0)) teacherCol = hc;
+      }
+      for (var r3 = 0; r3 < trs3.length; r3++) {
+        var rowEl = trs3[r3];
+        var anchors = Array.from(rowEl.querySelectorAll('a'));
+        var targetUrl = '';
+        for (var ai = 0; ai < anchors.length; ai++) {
+          var a = anchors[ai];
+          var at = (a.textContent || '').replace(/\s+/g, '');
+          var href = a.getAttribute('href') || '';
+          var onclick = a.getAttribute('onclick') || '';
+          var isDetail = /查看|上课时间|时间地点/.test(at) || /coursetime/i.test(href) || /coursetime/i.test(onclick);
+          if (!isDetail) continue;
+          var candidate = '';
+          if (href && href !== '#' && !/^javascript:/i.test(href)) {
+            candidate = href;
+          } else {
+            var qm = onclick.match(/['"]((?:\/|https?:\/\/)[^'"]+)['"]/);
+            if (qm) candidate = qm[1];
+          }
+          if (candidate) {
+            try {
+              targetUrl = new URL(candidate, doc3.baseURI || location.href).href;
+              break;
+            } catch (e) {}
+          }
+        }
+        if (!targetUrl || seenLinks[targetUrl]) continue;
+        var rowCells = Array.from(rowEl.children).filter(function(el) {
+          return el.tagName === 'TD' || el.tagName === 'TH';
+        });
+        var cellTexts = rowCells.map(function(el) {
+          return (el.textContent || '').replace(/\s+/g, ' ').trim();
+        });
+        var cname = '';
+        if (nameCol >= 0 && nameCol < cellTexts.length) {
+          cname = cellTexts[nameCol];
+        } else {
+          for (var ci = 0; ci < cellTexts.length; ci++) {
+            var ct = cellTexts[ci];
+            if (ct.length < 2) continue;
+            if (/^\d+$/.test(ct)) continue;
+            if (/^\d+\.\d+$/.test(ct)) continue;
+            if (/^(是|否|查看)$/.test(ct)) continue;
+            if (/^[A-Za-z0-9\-_]{8,}$/.test(ct)) continue;
+            if (/学年/.test(ct) && /学期/.test(ct)) continue;
+            cname = ct;
+            break;
+          }
+        }
+        if (!cname) continue;
+        seenLinks[targetUrl] = true;
+        detailLinks.push({
+          name: cname,
+          url: targetUrl,
+          semester: (semCol >= 0 && semCol < cellTexts.length) ? cellTexts[semCol] : '',
+          teacher: (teacherCol >= 0 && teacherCol < cellTexts.length) ? cellTexts[teacherCol] : ''
+        });
+      }
+    }
+  }
+  var pageText = '';
+  try {
+    pageText = (document.body && document.body.innerText) ? document.body.innerText.slice(0, 2000) : '';
+  } catch (e) {}
+  return JSON.stringify({ url: location.href, title: document.title, tables: tables, cards: cards, detailLinks: detailLinks, pageText: pageText });
 })();
 ''';
 
@@ -220,11 +327,271 @@ class CourseParser {
       }
     }
 
+    // Strategy D: Single key-value detail page fallback (e.g. UCAS 课程时间地点信息)
+    if (results.isEmpty) {
+      final pageText = (decoded['pageText'] as String? ?? '').trim();
+      final nameMatch =
+          RegExp(r'课程名称[:：]\s*([^\r\n]+)').firstMatch(pageText);
+      final semMatch =
+          RegExp(r'\d{4}[—–-]\d{4}学年[^\r\n:：]*').firstMatch(pageText);
+      final fallbackName = nameMatch?.group(1)?.trim() ?? '';
+      final fallbackSem = semMatch?.group(0)?.trim() ?? '';
+      for (final rawTable in tables) {
+        if (rawTable is! Map) continue;
+        final rows = rawTable['rows'];
+        if (rows is! List || rows.isEmpty) continue;
+        final pairs = <({String label, String value})>[];
+        for (final row in rows) {
+          if (row is! List || row.length < 2) continue;
+          final c0 = row[0];
+          final c1 = row[1];
+          if (c0 is! Map || c1 is! Map) continue;
+          final label = (c0['text'] as String? ?? '').trim();
+          final value = (c1['text'] as String? ?? '').trim();
+          if (label.isNotEmpty) pairs.add((label: label, value: value));
+        }
+        final hasTime = pairs.any((p) => p.label.contains('上课时间'));
+        if (!hasTime) continue;
+        final parsed = _parseDetailPairs(
+          name: fallbackName.isNotEmpty ? fallbackName : '未命名课程',
+          semester: fallbackSem,
+          teacher: '',
+          pairs: pairs,
+          now: now,
+          defaultTotalWeeks: defaultTotalWeeks,
+        );
+        for (final c in parsed) {
+          addUnique(c);
+        }
+      }
+    }
+
     results.sort((a, b) {
       final w = a.weekday.compareTo(b.weekday);
       return w != 0 ? w : a.startSection.compareTo(b.startSection);
     });
     return results;
+  }
+
+  /// Extracts linked course detail URLs (e.g. UCAS `已选课程` rows with `查看` links).
+  static List<LinkedCourseLink> extractDetailLinks(String rawPayload) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(rawPayload);
+      if (decoded is String) decoded = jsonDecode(decoded);
+    } catch (_) {
+      return const [];
+    }
+    if (decoded is! Map) return const [];
+    final rawLinks = decoded['detailLinks'];
+    if (rawLinks is! List) return const [];
+    final out = <LinkedCourseLink>[];
+    final seen = <String>{};
+    for (final item in rawLinks) {
+      if (item is! Map) continue;
+      final url = (item['url'] as String? ?? '').trim();
+      final name = (item['name'] as String? ?? '').trim();
+      if (url.isEmpty || name.isEmpty || !seen.add(url)) continue;
+      out.add(
+        LinkedCourseLink(
+          name: name,
+          url: url,
+          semester: (item['semester'] as String? ?? '').trim(),
+          teacher: (item['teacher'] as String? ?? '').trim(),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Builds an async JS script that fetches all [links] with session cookies,
+  /// extracts key-value detail tables, and posts the JSON back via the
+  /// `OnScheduleExtract` JavaScriptChannel.
+  static String buildFetchLinkedDetailsJs(
+    String reqId,
+    List<LinkedCourseLink> links,
+  ) {
+    final encodedLinks = jsonEncode(links.map((e) => e.toJson()).toList());
+    final encodedReqId = jsonEncode(reqId);
+    return '''
+(async function() {
+  var reqId = $encodedReqId;
+  var links = $encodedLinks;
+  var details = [];
+  function parseDoc(html, item) {
+    var parser = new DOMParser();
+    var doc = parser.parseFromString(html, 'text/html');
+    var bodyText = (doc.body && doc.body.innerText) ? doc.body.innerText : '';
+    var nm = bodyText.match(/课程名称[:：]\\s*([^\\r\\n]+)/);
+    var sm = bodyText.match(/\\d{4}[—–-]\\d{4}学年[^\\r\\n:：]*/);
+    var pairs = [];
+    var trs = Array.from(doc.querySelectorAll('tr'));
+    for (var i = 0; i < trs.length; i++) {
+      var cells = Array.from(trs[i].children).filter(function(el) {
+        return el.tagName === 'TD' || el.tagName === 'TH';
+      });
+      if (cells.length >= 2) {
+        var label = (cells[0].textContent || '').replace(/\\s+/g, ' ').trim();
+        var value = (cells[1].textContent || '').replace(/\\s+/g, ' ').trim();
+        if (label) pairs.push({ label: label, value: value });
+      }
+    }
+    return {
+      name: (nm && nm[1]) ? nm[1].trim() : item.name,
+      semester: item.semester || ((sm && sm[0]) ? sm[0].trim() : ''),
+      teacher: item.teacher || '',
+      pairs: pairs
+    };
+  }
+  try {
+    var batchSize = 4;
+    for (var i = 0; i < links.length; i += batchSize) {
+      var batch = links.slice(i, i + batchSize);
+      var res = await Promise.all(batch.map(async function(item) {
+        try {
+          var resp = await fetch(item.url, { credentials: 'include' });
+          if (!resp.ok) return null;
+          var html = await resp.text();
+          return parseDoc(html, item);
+        } catch (e) {
+          return null;
+        }
+      }));
+      for (var j = 0; j < res.length; j++) {
+        if (res[j]) details.push(res[j]);
+      }
+    }
+  } finally {
+    if (window.OnScheduleExtract && window.OnScheduleExtract.postMessage) {
+      window.OnScheduleExtract.postMessage(JSON.stringify({ reqId: reqId, details: details }));
+    }
+  }
+})();
+''';
+  }
+
+  /// Parses detail payloads returned by [buildFetchLinkedDetailsJs].
+  static List<CourseItem> parseLinkedCourseDetails(
+    String rawJson, {
+    int defaultTotalWeeks = 20,
+  }) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(rawJson);
+      if (decoded is String) decoded = jsonDecode(decoded);
+    } catch (_) {
+      return const [];
+    }
+    final list = decoded is Map
+        ? decoded['details']
+        : (decoded is List ? decoded : null);
+    if (list is! List) return const [];
+
+    final now = DateTime.now().toUtc();
+    final results = <CourseItem>[];
+    final dedup = <String>{};
+
+    for (final entry in list) {
+      if (entry is! Map) continue;
+      final name = (entry['name'] as String? ?? '').trim();
+      final semester = (entry['semester'] as String? ?? '').trim();
+      final teacher = (entry['teacher'] as String? ?? '').trim();
+      final rawPairs = entry['pairs'];
+      if (name.isEmpty || rawPairs is! List) continue;
+      final pairs = <({String label, String value})>[];
+      for (final p in rawPairs) {
+        if (p is! Map) continue;
+        final label = (p['label'] as String? ?? '').trim();
+        final value = (p['value'] as String? ?? '').trim();
+        if (label.isNotEmpty) pairs.add((label: label, value: value));
+      }
+      final parsed = _parseDetailPairs(
+        name: name,
+        semester: semester,
+        teacher: teacher,
+        pairs: pairs,
+        now: now,
+        defaultTotalWeeks: defaultTotalWeeks,
+      );
+      for (final c in parsed) {
+        final key =
+            '${c.name}|${c.weekday}|${c.startSection}|${c.endSection}|${c.weeks.join(",")}|${c.location}';
+        if (dedup.add(key)) results.add(c);
+      }
+    }
+
+    results.sort((a, b) {
+      final w = a.weekday.compareTo(b.weekday);
+      return w != 0 ? w : a.startSection.compareTo(b.startSection);
+    });
+    return results;
+  }
+
+  static List<CourseItem> _parseDetailPairs({
+    required String name,
+    required String semester,
+    required String teacher,
+    required List<({String label, String value})> pairs,
+    required DateTime now,
+    required int defaultTotalWeeks,
+  }) {
+    final cleanName = _cleanCourseName(name);
+    if (cleanName.isEmpty) return const [];
+    final out = <CourseItem>[];
+
+    String curTime = '';
+    String curLocation = '';
+    String curWeeks = '';
+    String curTeacher = teacher;
+
+    void flush() {
+      if (curTime.isEmpty) return;
+      final wd = parseWeekday(curTime);
+      final sec = parseSections(curTime);
+      if (wd != null && sec != null) {
+        final weeks = curWeeks.isNotEmpty
+            ? parseWeeks(curWeeks, defaultTotalWeeks: defaultTotalWeeks)
+            : List<int>.generate(defaultTotalWeeks, (i) => i + 1);
+        out.add(
+          CourseItem(
+            id: _uuid.v4(),
+            name: cleanName,
+            teacher: curTeacher,
+            location: curLocation,
+            weekday: wd,
+            startSection: sec.start,
+            endSection: sec.end,
+            weeks: weeks,
+            colorValue: CourseItem.colorForName(cleanName),
+            notes: semester,
+            updatedAt: now,
+          ),
+        );
+      }
+      curTime = '';
+      curLocation = '';
+      curWeeks = '';
+      curTeacher = teacher;
+    }
+
+    for (final pair in pairs) {
+      final label = pair.label.replaceAll(RegExp(r'\s+'), '');
+      final value = pair.value.trim();
+      if (label.contains('上课时间') || label == '时间') {
+        if (curTime.isNotEmpty) flush();
+        curTime = value;
+      } else if (label.contains('上课地点') ||
+          label.contains('地点') ||
+          label.contains('教室')) {
+        curLocation = value;
+      } else if (label.contains('上课周次') || label.contains('周次')) {
+        curWeeks = value;
+      } else if (label.contains('教师') || label.contains('老师')) {
+        if (value.isNotEmpty) curTeacher = value;
+      }
+    }
+    flush();
+    return out;
   }
 
   static List<CourseItem> _tryParseCardBlocks(

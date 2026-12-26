@@ -555,4 +555,109 @@ END:VCALENDAR
     expect(kept.last, 'task_${SyncService.maxCompletedArchiveIds + 14}');
     expect(prefs.getInt(SyncService.completedArchiveOverflowKey), 15);
   });
+
+  test('CourseParser extracts UCAS detail links and parses single/multi-slot details',
+      () {
+    final payload = jsonEncode({
+      'url': 'https://jwxk.ucas.ac.cn/courseManage/selectedCourse',
+      'tables': [],
+      'detailLinks': [
+        {
+          'name': '学术道德与学术写作规范-分论2班',
+          'url': 'https://jwxk.ucas.ac.cn/course/courseTime/12345',
+          'semester': '2026-2027学年(秋)第一学期',
+          'teacher': '',
+        },
+        {
+          'name': '火成岩石学',
+          'url': 'https://jwxk.ucas.ac.cn/course/courseTime/67890',
+          'semester': '2026-2027学年(秋)第一学期',
+          'teacher': '张三',
+        },
+      ],
+    });
+    final links = CourseParser.extractDetailLinks(payload);
+    expect(links.length, 2);
+    expect(links.first.name, '学术道德与学术写作规范-分论2班');
+    expect(links.first.url, 'https://jwxk.ucas.ac.cn/course/courseTime/12345');
+
+    final detailsJson = jsonEncode({
+      'reqId': 'req_1',
+      'details': [
+        {
+          'name': '学术道德与学术写作规范-分论2班',
+          'semester': '2026-2027学年(秋)第一学期',
+          'teacher': '',
+          'pairs': [
+            {'label': '上课时间', 'value': '星期六： 第5、6节。'},
+            {'label': '上课地点', 'value': '教二楼104'},
+            {'label': '上课周次', 'value': '8、9、10、11、12'},
+          ],
+        },
+        {
+          'name': '火成岩石学',
+          'semester': '2026-2027学年(秋)第一学期',
+          'teacher': '张三',
+          'pairs': [
+            {'label': '上课时间', 'value': '星期二： 第1、2节。'},
+            {'label': '上课地点', 'value': '教一楼201'},
+            {'label': '上课周次', 'value': '1-10'},
+            {'label': '上课时间', 'value': '星期四： 第3、4节。'},
+            {'label': '上课地点', 'value': '教一楼202'},
+            {'label': '上课周次', 'value': '11-16'},
+          ],
+        },
+      ],
+    });
+    final courses = CourseParser.parseLinkedCourseDetails(detailsJson);
+    expect(courses.length, 3);
+
+    final moral = courses.firstWhere((c) => c.name.contains('学术道德'));
+    expect(moral.weekday, 6);
+    expect(moral.startSection, 5);
+    expect(moral.endSection, 6);
+    expect(moral.location, '教二楼104');
+    expect(moral.weeks, [8, 9, 10, 11, 12]);
+    expect(moral.notes, '2026-2027学年(秋)第一学期');
+
+    final igneous = courses.where((c) => c.name == '火成岩石学').toList();
+    expect(igneous.length, 2);
+    expect(igneous.first.weekday, 2);
+    expect(igneous.first.weeks.length, 10);
+    expect(igneous.last.weekday, 4);
+    expect(igneous.last.location, '教一楼202');
+  });
+
+  test('CourseParser parses standalone UCAS detail page via Strategy D', () {
+    final payload = jsonEncode({
+      'url': 'https://jwxk.ucas.ac.cn/course/courseTime/12345',
+      'pageText': '课程时间地点信息\n课程名称： 学术道德与学术写作规范-分论2班\n2026—2027学年(秋)第一学期：',
+      'tables': [
+        {
+          'rows': [
+            [
+              {'text': '上课时间', 'colSpan': 1, 'rowSpan': 1},
+              {'text': '星期六： 第5、6节。', 'colSpan': 1, 'rowSpan': 1},
+            ],
+            [
+              {'text': '上课地点', 'colSpan': 1, 'rowSpan': 1},
+              {'text': '教二楼104', 'colSpan': 1, 'rowSpan': 1},
+            ],
+            [
+              {'text': '上课周次', 'colSpan': 1, 'rowSpan': 1},
+              {'text': '8、9、10、11、12', 'colSpan': 1, 'rowSpan': 1},
+            ],
+          ],
+        },
+      ],
+    });
+    final parsed = CourseParser.parseWebViewPayload(payload);
+    expect(parsed.length, 1);
+    expect(parsed.first.name, '学术道德与学术写作规范-分论2班');
+    expect(parsed.first.weekday, 6);
+    expect(parsed.first.startSection, 5);
+    expect(parsed.first.endSection, 6);
+    expect(parsed.first.location, '教二楼104');
+    expect(parsed.first.weeks, [8, 9, 10, 11, 12]);
+  });
 }
