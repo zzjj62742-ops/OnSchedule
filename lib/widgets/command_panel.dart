@@ -24,18 +24,20 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
                 () => showDialog<void>(
                     context: context,
                     builder: (_) => AddTaskDialog(controller: ctrl)));
-            final views = [
-              tr('全部任务', 'All tasks'),
-              tr('今日', 'Today'),
-              tr('未来 7 天', 'Next 7 days'),
-              tr('日历', 'Calendar'),
-              tr('课表', 'Classes'),
-              tr('专注', 'Focus'),
-              tr('已完成', 'Completed'),
-              tr('回收站', 'Trash')
-            ];
             for (final v in SmartFilter.values) {
-              add(views[v.index], Icons.space_dashboard_outlined,
+              final label = switch (v) {
+                SmartFilter.all => tr('全部任务', 'All tasks'),
+                SmartFilter.today => tr('今日', 'Today'),
+                SmartFilter.next7Days => tr('未来 7 天', 'Next 7 days'),
+                SmartFilter.calendar => tr('日历', 'Calendar'),
+                SmartFilter.courses => tr('课表', 'Classes'),
+                SmartFilter.focus => tr('专注', 'Focus'),
+                SmartFilter.matrix => tr('四象限', 'Matrix'),
+                SmartFilter.countdown => tr('倒数纪念日', 'Countdowns'),
+                SmartFilter.completed => tr('已完成', 'Completed'),
+                SmartFilter.trash => tr('回收站', 'Trash'),
+              };
+              add(label, Icons.space_dashboard_outlined,
                   () => ctrl.selectSmartFilter(v));
             }
             for (final l in ctrl.lists) {
