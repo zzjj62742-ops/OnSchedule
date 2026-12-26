@@ -615,16 +615,50 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: SizedBox(
               width: 56,
               child: Column(children: [
-                const SizedBox(height: 12),
-                for (final m in topModules) ...[
-                  IconButton(
-                      tooltip: m.label,
-                      style: railStyle(m == active),
-                      onPressed: () => _navigateModule(m),
-                      icon: Icon(m.icon, size: 22)),
-                  const SizedBox(height: 4),
-                ],
-                const Spacer(),
+                Expanded(
+                  child: ReorderableListView.builder(
+                    padding: const EdgeInsets.only(top: 12),
+                    buildDefaultDragHandles: false,
+                    proxyDecorator: (child, index, animation) => Material(
+                      color: Colors.transparent,
+                      child: child,
+                    ),
+                    itemCount: topModules.length,
+                    onReorder: (oldIndex, newIndex) {
+                      final nextTop = List<NavModule>.from(topModules);
+                      if (newIndex > oldIndex) newIndex -= 1;
+                      final moved = nextTop.removeAt(oldIndex);
+                      nextTop.insert(newIndex, moved);
+                      final next = [
+                        ...nextTop,
+                        if (enabled.contains(NavModule.settings))
+                          NavModule.settings,
+                      ];
+                      widget.controller.updateEnabledModules(next);
+                    },
+                    itemBuilder: (_, index) {
+                      final m = topModules[index];
+                      return Padding(
+                        key: ValueKey('rail_${m.name}'),
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Center(
+                          child: ReorderableDragStartListener(
+                            index: index,
+                            child: IconButton(
+                              tooltip: tr(
+                                '${m.label}（拖动调整顺序）',
+                                '${m.label} (drag to reorder)',
+                              ),
+                              style: railStyle(m == active),
+                              onPressed: () => _navigateModule(m),
+                              icon: Icon(m.icon, size: 22),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 IconButton(
                     tooltip: NavModule.settings.label,
                     style: railStyle(active == NavModule.settings),

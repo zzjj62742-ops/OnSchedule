@@ -26,8 +26,8 @@ class ModuleSettingsPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
               child: Text(
                 tr(
-                  '拖动右侧图标可调整顺序；启用超过 5 个时，手机端底部第 5 项会自动收起为「更多」。',
-                  'Drag handles to reorder. On mobile, modules past 5 collapse into "More".',
+                  '拖动右侧图标或点击 ↑/↓ 可调整顺序（桌面端左侧导航栏也支持直接拖动排序）；启用超过 5 个时，手机端底部第 5 项会自动收起为「更多」。',
+                  'Drag handles or tap ↑/↓ to reorder (desktop sidebar icons can also be dragged directly). On mobile, modules past 5 collapse into "More".',
                 ),
                 style: Theme.of(context)
                     .textTheme
@@ -96,15 +96,57 @@ class ModuleSettingsPage extends StatelessWidget {
                           .bodySmall
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
-                    trailing: ReorderableDragStartListener(
-                      index: index,
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                          Icons.drag_handle_rounded,
-                          color: cs.outline,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: tr('上移', 'Move up'),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                          onPressed: index == 0
+                              ? null
+                              : () {
+                                  final next = List<NavModule>.from(enabled);
+                                  final moved = next.removeAt(index);
+                                  next.insert(index - 1, moved);
+                                  controller.updateEnabledModules(next);
+                                },
                         ),
-                      ),
+                        IconButton(
+                          tooltip: tr('下移', 'Move down'),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          icon:
+                              const Icon(Icons.arrow_downward_rounded, size: 18),
+                          onPressed: index == enabled.length - 1
+                              ? null
+                              : () {
+                                  final next = List<NavModule>.from(enabled);
+                                  final moved = next.removeAt(index);
+                                  next.insert(index + 1, moved);
+                                  controller.updateEnabledModules(next);
+                                },
+                        ),
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(
+                              Icons.drag_handle_rounded,
+                              color: cs.outline,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },

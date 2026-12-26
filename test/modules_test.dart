@@ -4,6 +4,7 @@ import 'package:onschedule/data/countdown_store.dart';
 import 'package:onschedule/models/countdown_item.dart';
 import 'package:onschedule/models/nav_module.dart';
 import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/widgets/countdown_date_picker.dart';
 import 'package:onschedule/widgets/countdown_detail_page.dart';
 import 'package:onschedule/widgets/countdown_view.dart';
 import 'package:onschedule/widgets/eisenhower_matrix_view.dart';
@@ -359,5 +360,85 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(ctrl.enabledModules.contains(NavModule.matrix), isTrue);
+  });
+
+  testWidgets('ModuleSettingsPage reorders modules via arrow buttons',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final ctrl = AppController();
+    addTearDown(ctrl.dispose);
+    final original = List<NavModule>.from(ctrl.enabledModules);
+    expect(original.length, greaterThanOrEqualTo(3));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ModuleSettingsPage(controller: ctrl),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Move the second module up to index 0.
+    final upButtons = find.byIcon(Icons.arrow_upward_rounded);
+    await tester.tap(upButtons.at(1));
+    await tester.pumpAndSettle();
+
+    expect(ctrl.enabledModules[0], original[1]);
+    expect(ctrl.enabledModules[1], original[0]);
+  });
+
+  testWidgets('showCountdownDatePicker edits year, month, day from left panel',
+      (tester) async {
+    DateTime? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                picked = await showCountdownDatePicker(
+                  context: context,
+                  initialDate: DateTime(2027, 1, 26),
+                  firstDate: DateTime(2020, 1, 1),
+                  lastDate: DateTime(2035, 12, 31),
+                );
+              },
+              child: const Text('OPEN'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('OPEN'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2027年'), findsOneWidget);
+    expect(find.text('1月'), findsOneWidget);
+    expect(find.text('26日'), findsOneWidget);
+    expect(find.text('周二'), findsOneWidget);
+    expect(find.text('2027年1月'), findsNothing);
+    expect(find.byIcon(Icons.edit), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+
+    await tester.tap(find.text('2027年'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2028'));
+    await tester.pumpAndSettle();
+    expect(find.text('2028年'), findsOneWidget);
+
+    await tester.tap(find.text('1月'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5月'));
+    await tester.pumpAndSettle();
+    expect(find.text('5月'), findsOneWidget);
+
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
+    expect(picked, DateTime(2028, 5, 15));
   });
 }

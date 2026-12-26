@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../language.dart';
 import '../models/countdown_item.dart';
 import '../state/app_controller.dart';
+import 'countdown_date_picker.dart';
 import 'countdown_detail_page.dart';
 
 class CountdownView extends StatefulWidget {
@@ -977,7 +978,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
-                    final picked = await showDatePicker(
+                    final picked = await showCountdownDatePicker(
                       context: context,
                       initialDate: _targetDate,
                       firstDate: DateTime(1900),
