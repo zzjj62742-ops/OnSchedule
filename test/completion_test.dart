@@ -5,6 +5,7 @@ import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/course_item.dart';
 import 'package:onschedule/models/subtask_item.dart';
 import 'package:onschedule/models/task_item.dart';
 import 'package:onschedule/models/task_list.dart';
@@ -52,6 +53,29 @@ class _MemoryDb extends Fake implements DatabaseService {
   }
 
   final tasks = <String, TaskItem>{};
+  final courses = <String, CourseItem>{};
+
+  @override
+  Future<List<CourseItem>> getAllCourses({bool includeDeleted = false}) async =>
+      courses.values.where((c) => includeDeleted || !c.isDeleted).toList();
+
+  @override
+  Future<void> upsertCourse(CourseItem course) async =>
+      courses[course.id] = course;
+
+  @override
+  Future<void> upsertCourses(List<CourseItem> items) async {
+    for (final c in items) {
+      courses[c.id] = c;
+    }
+  }
+
+  @override
+  Future<void> markAllCoursesDeleted(DateTime nowUtc) async {
+    for (final id in courses.keys.toList()) {
+      courses[id] = courses[id]!.copyWith(isDeleted: true, updatedAt: nowUtc);
+    }
+  }
 
   @override
   Future<void> upsertTask(TaskItem task) async => tasks[task.id] = task;
