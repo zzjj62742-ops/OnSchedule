@@ -151,7 +151,8 @@ class AppController extends ChangeNotifier {
 
   /// Manual-only WebDAV sync for courses (`courses.json`).
   Future<({bool success, String message})> syncCoursesManually() async {
-    final res = await _syncService.syncCourses(_webDavConfig, _courseSettings);
+    final res =
+        await SyncService.instance.syncCourses(_webDavConfig, _courseSettings);
     if (res.success) {
       if (res.settings != null) {
         _courseSettings = res.settings!;

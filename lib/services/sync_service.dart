@@ -642,7 +642,13 @@ class SyncService {
         dataChanged: false,
       );
     }
-    final client = createClient != null ? createClient!() : WebDavClient(config);
+    final client = createClient != null
+        ? createClient!()
+        : WebDavClient(
+            baseUrl: config.serverUrl,
+            username: config.username,
+            password: config.password,
+          );
     try {
       final folder = config.remoteFolder.replaceAll(RegExp(r'^/+|/+$'), '');
       final remotePath =
