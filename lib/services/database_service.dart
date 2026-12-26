@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show databaseFactoryFfi, sqfliteFfiInit;
 
 import '../models/attachment_item.dart';
+import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
@@ -149,6 +150,23 @@ class DatabaseService {
         )
       ''');
 
+      await db.execute('''
+        CREATE TABLE courses (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          teacher TEXT NOT NULL DEFAULT '',
+          location TEXT NOT NULL DEFAULT '',
+          weekday INTEGER NOT NULL,
+          start_section INTEGER NOT NULL,
+          end_section INTEGER NOT NULL,
+          weeks_json TEXT NOT NULL DEFAULT '[]',
+          color_value INTEGER NOT NULL DEFAULT 4283590302,
+          notes TEXT NOT NULL DEFAULT '',
+          updated_at INTEGER NOT NULL,
+          is_deleted INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+
       await db.execute('CREATE INDEX idx_tasks_list_id ON tasks(list_id)');
       await db
           .execute('CREATE INDEX idx_subtasks_task_id ON subtasks(task_id)');
@@ -193,11 +211,27 @@ class DatabaseService {
               'ALTER TABLE tasks ADD COLUMN $column INTEGER NOT NULL DEFAULT 0');
         }
       }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS courses (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          teacher TEXT NOT NULL DEFAULT '',
+          location TEXT NOT NULL DEFAULT '',
+          weekday INTEGER NOT NULL,
+          start_section INTEGER NOT NULL,
+          end_section INTEGER NOT NULL,
+          weeks_json TEXT NOT NULL DEFAULT '[]',
+          color_value INTEGER NOT NULL DEFAULT 4283590302,
+          notes TEXT NOT NULL DEFAULT '',
+          updated_at INTEGER NOT NULL,
+          is_deleted INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
     }
 
     return factory.openDatabase(dbPath,
         options: OpenDatabaseOptions(
-            version: 4, onCreate: onCreate, onUpgrade: onUpgrade));
+            version: 5, onCreate: onCreate, onUpgrade: onUpgrade));
   }
 
   // ---------- Task Lists ----------
@@ -393,6 +427,55 @@ class DatabaseService {
       }
       await batch.commit(noResult: true);
     });
+  }
+
+  // ---------- Courses ----------
+
+  Future<List<CourseItem>> getAllCourses({bool includeDeleted = false}) async {
+    final db = await database;
+    final rows = await db.query(
+      'courses',
+      where: includeDeleted ? null : 'is_deleted = 0',
+      orderBy: 'weekday ASC, start_section ASC, name ASC',
+    );
+    return rows.map(CourseItem.fromMap).toList();
+  }
+
+  Future<void> upsertCourse(CourseItem course) async {
+    final db = await database;
+    await db.insert(
+      'courses',
+      course.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> upsertCourses(List<CourseItem> courses) async {
+    if (courses.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final c in courses) {
+        batch.insert(
+          'courses',
+          c.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> markAllCoursesDeleted(DateTime nowUtc) async {
+    final db = await database;
+    await db.update(
+      'courses',
+      {
+        'is_deleted': 1,
+        'updated_at': nowUtc.toUtc().millisecondsSinceEpoch,
+      },
+      where: 'is_deleted = 0',
+    );
   }
 }
 

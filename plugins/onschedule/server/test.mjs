@@ -219,7 +219,7 @@ try {
   const initRes = await rpc(1, "initialize", { protocolVersion: "2024-11-05" });
   assert.equal(initRes.result.serverInfo.name, "onschedule-mcp");
   const listRes = await rpc(2, "tools/list", {});
-  assert.equal(listRes.result.tools.length, 7);
+  assert.equal(listRes.result.tools.length, 9);
   const statusRes = await rpc(3, "tools/call", {
     name: "onschedule_status",
     arguments: {},
@@ -228,7 +228,7 @@ try {
   assert.equal(statusJson.dbExists, true);
   assert.equal(stderr, "");
   child.kill();
-  console.log("PASS: MCP stdio handshake, tools/list (7 tools), onschedule_status (read-only)");
+  console.log("PASS: MCP stdio handshake, tools/list (9 tools), onschedule_status (read-only)");
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

@@ -1,7 +1,7 @@
 {
   "name": "onschedule",
   "displayName": "如期清单 · OnSchedule",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "连接本地如期清单（OnSchedule）：聊天时轻量识别待办并询问提醒提前量，写入时自动排查冲突与逾期负荷、优化排期，交由如期清单软件及手机端提醒。",
   "logo": "assets/app_icon.png",
   "suggestedPrompts": [

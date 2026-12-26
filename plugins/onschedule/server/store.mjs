@@ -604,4 +604,138 @@ export class OnScheduleStore {
     await this.updateTask(id, { isTrashed: true });
     return { mode: "sqlite-offline", id, isTrashed: true };
   }
+
+  async listCourses({ date } = {}) {
+    const live = await this._getLiveApi();
+    if (live) {
+      const qs = date ? `?date=${encodeURIComponent(date)}` : "";
+      const res = await httpJson({
+        ...live,
+        method: "GET",
+        reqPath: `/courses${qs}`,
+      });
+      return {
+        mode: "live-api",
+        settings: res.settings || null,
+        courses: res.courses || [],
+      };
+    }
+
+    const db = await this._openDb();
+    try {
+      const exists = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'courses'")
+        .get();
+      if (!exists) return { mode: "sqlite-offline", courses: [] };
+      const rows = db
+        .prepare(
+          "SELECT * FROM courses WHERE is_deleted = 0 ORDER BY weekday ASC, start_section ASC, name ASC",
+        )
+        .all();
+      const courses = rows.map((r) => {
+        let weeks = [];
+        try {
+          weeks = JSON.parse(r.weeks_json || "[]");
+        } catch {
+          weeks = [];
+        }
+        return {
+          id: r.id,
+          name: r.name,
+          teacher: r.teacher || "",
+          location: r.location || "",
+          weekday: r.weekday,
+          startSection: r.start_section,
+          endSection: r.end_section,
+          weeks,
+          colorValue: r.color_value,
+          notes: r.notes || "",
+          updatedAt: r.updated_at,
+        };
+      });
+      return { mode: "sqlite-offline", courses };
+    } finally {
+      db.close();
+    }
+  }
+
+  async importCourses({ courses = [], replace = false } = {}) {
+    if (!Array.isArray(courses) || courses.length === 0) {
+      throw new Error("courses array is required");
+    }
+    const live = await this._getLiveApi();
+    if (live) {
+      const res = await httpJson({
+        ...live,
+        method: "POST",
+        reqPath: "/courses/import",
+        body: { courses, replace: Boolean(replace) },
+      });
+      return { mode: "live-api", ...res };
+    }
+
+    const db = await this._openDb();
+    try {
+      const now = Date.now();
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS courses (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          teacher TEXT NOT NULL DEFAULT '',
+          location TEXT NOT NULL DEFAULT '',
+          weekday INTEGER NOT NULL,
+          start_section INTEGER NOT NULL,
+          end_section INTEGER NOT NULL,
+          weeks_json TEXT NOT NULL DEFAULT '[]',
+          color_value INTEGER NOT NULL DEFAULT 4283590302,
+          notes TEXT NOT NULL DEFAULT '',
+          updated_at INTEGER NOT NULL,
+          is_deleted INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+      db.exec("BEGIN IMMEDIATE;");
+      try {
+        if (replace) {
+          db.prepare("UPDATE courses SET is_deleted = 1, updated_at = ? WHERE is_deleted = 0").run(now);
+        }
+        const ins = db.prepare(
+          `INSERT OR REPLACE INTO courses (
+            id, name, teacher, location, weekday, start_section, end_section,
+            weeks_json, color_value, notes, updated_at, is_deleted
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        );
+        let imported = 0;
+        for (const c of courses) {
+          const name = String(c?.name || "").trim();
+          if (!name) continue;
+          const id = c.id || crypto.randomUUID();
+          const weekday = Math.max(1, Math.min(7, Number(c.weekday) || 1));
+          const startSec = Math.max(1, Math.min(16, Number(c.startSection) || 1));
+          const endSec = Math.max(startSec, Math.min(16, Number(c.endSection) || startSec));
+          const weeks = Array.isArray(c.weeks) ? c.weeks.map(Number).filter((w) => w > 0) : [];
+          ins.run(
+            id,
+            name,
+            String(c.teacher || ""),
+            String(c.location || ""),
+            weekday,
+            startSec,
+            endSec,
+            JSON.stringify(weeks),
+            Number(c.colorValue) || 4283590302,
+            String(c.notes || ""),
+            now,
+          );
+          imported += 1;
+        }
+        db.exec("COMMIT;");
+        return { mode: "sqlite-offline", ok: true, imported, replace: Boolean(replace) };
+      } catch (err) {
+        db.exec("ROLLBACK;");
+        throw err;
+      }
+    } finally {
+      db.close();
+    }
+  }
 }

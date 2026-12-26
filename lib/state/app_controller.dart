@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/attachment_item.dart';
+import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
@@ -34,7 +35,7 @@ enum TaskSort {
   const TaskSort(this.zh, this.en);
 }
 
-enum SmartFilter { all, today, next7Days, calendar, focus, completed, trash }
+enum SmartFilter { all, today, next7Days, calendar, courses, focus, completed, trash }
 
 class AppController extends ChangeNotifier {
   final theme = ValueNotifier(ThemeMode.system);
@@ -69,11 +70,134 @@ class AppController extends ChangeNotifier {
       _prefs?.getString(NightlyAlarmService.prefLastSummary);
   int get nightlyManagedCount => NightlyAlarmService.loadRegistry(_prefs).length;
 
+  static const _kCourseSettingsKey = 'course_table_settings_v1';
+  List<CourseItem> _courses = [];
+  CourseTableSettings _courseSettings = CourseTableSettings.defaults();
+
+  List<CourseItem> get courses => List.unmodifiable(_courses);
+  CourseTableSettings get courseSettings => _courseSettings;
+
+  List<CourseItem> coursesForDate(DateTime date) =>
+      _courseSettings.coursesForDate(date, _courses);
+
+  void _loadCourseSettings() {
+    final raw = _prefs?.getString(_kCourseSettingsKey);
+    if (raw == null || raw.isEmpty) {
+      _courseSettings = CourseTableSettings.defaults();
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        _courseSettings =
+            CourseTableSettings.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {
+      _courseSettings = CourseTableSettings.defaults();
+    }
+  }
+
+  Future<void> _saveCourseSettings() async {
+    await _prefs?.setString(
+      _kCourseSettingsKey,
+      jsonEncode(_courseSettings.toJson()),
+    );
+  }
+
+  Future<void> updateCourseSettings(CourseTableSettings next) async {
+    _courseSettings = next;
+    await _saveCourseSettings();
+    unawaited(_persistAlarmSnapshots());
+    notifyListeners();
+  }
+
+  Future<void> saveCourse(CourseItem course) async {
+    await _db.upsertCourse(course);
+    _courses = await _db.getAllCourses();
+    unawaited(_persistAlarmSnapshots());
+    notifyListeners();
+  }
+
+  Future<void> importCourses(
+    List<CourseItem> items, {
+    bool replace = false,
+  }) async {
+    final now = DateTime.now().toUtc();
+    if (replace) {
+      await _db.markAllCoursesDeleted(now);
+    }
+    await _db.upsertCourses(items);
+    _courses = await _db.getAllCourses();
+    unawaited(_persistAlarmSnapshots());
+    notifyListeners();
+  }
+
+  Future<void> deleteCourse(String id) async {
+    final hit = _courses.where((c) => c.id == id).firstOrNull;
+    if (hit == null) return;
+    await _db.upsertCourse(
+      hit.copyWith(isDeleted: true, updatedAt: DateTime.now().toUtc()),
+    );
+    _courses = await _db.getAllCourses();
+    unawaited(_persistAlarmSnapshots());
+    notifyListeners();
+  }
+
+  /// Manual-only WebDAV sync for courses (`courses.json`).
+  Future<({bool success, String message})> syncCoursesManually() async {
+    final res = await _syncService.syncCourses(_webDavConfig, _courseSettings);
+    if (res.success) {
+      if (res.settings != null) {
+        _courseSettings = res.settings!;
+        await _saveCourseSettings();
+      }
+      if (res.dataChanged) {
+        _courses = await _db.getAllCourses();
+      }
+      unawaited(_persistAlarmSnapshots());
+      notifyListeners();
+    }
+    return (success: res.success, message: res.message);
+  }
+
+  List<TaskItem> _courseReminderVirtualTasks(DateTime refNow, int daysAhead) {
+    if (!_courseSettings.reminderEnabled || _courses.isEmpty) return const [];
+    final local = refNow.toLocal();
+    final created = DateTime.now().toUtc();
+    final out = <TaskItem>[];
+    for (var offset = 0; offset <= daysAhead; offset++) {
+      final day = DateTime(local.year, local.month, local.day + offset);
+      final dayCourses = _courseSettings.coursesForDate(day, _courses);
+      for (final c in dayCourses) {
+        final start = _courseSettings.startTimeFor(day, c);
+        if (start == null) continue;
+        final remindAt = start.subtract(
+          Duration(minutes: _courseSettings.reminderMinutesBefore),
+        );
+        out.add(TaskItem(
+          id: 'course_${c.id}_${NightlyAlarmService.dateKey(day)}',
+          listId: TaskList.inboxId,
+          title: c.name,
+          dueDate: start.toUtc(),
+          reminderAt: remindAt.toUtc(),
+          isFixed: true,
+          createdAt: created,
+          updatedAt: created,
+        ));
+      }
+    }
+    return out;
+  }
+
   List<ManagedAlarm> _upcomingNativeAlarms() {
     final now = DateTime.now().toLocal();
     final cutoff = DateTime(now.year, now.month, now.day + 14);
     final out = <ManagedAlarm>[];
-    for (final t in _tasks) {
+    final combined = <TaskItem>[
+      ..._tasks,
+      ..._courseReminderVirtualTasks(now, 14),
+    ];
+    for (final t in combined) {
       if (t.isCompleted || t.isTrashed || t.isDeleted) continue;
       final when = ReminderService.instance.effectiveTime(t)?.toLocal();
       if (when == null || when.isAfter(cutoff)) continue;
@@ -164,7 +288,7 @@ class AppController extends ChangeNotifier {
       final existing = NightlyAlarmService.loadRegistry(_prefs);
       final plan = NightlyAlarmService.planRollover(
         now: refNow,
-        tasks: _tasks,
+        tasks: <TaskItem>[..._tasks, ..._courseReminderVirtualTasks(refNow, 2)],
         existing: existing,
         effectiveTimeOf: ReminderService.instance.effectiveTime,
         includeToday: true,
@@ -198,7 +322,7 @@ class AppController extends ChangeNotifier {
       final existing = NightlyAlarmService.loadRegistry(_prefs);
       final plan = NightlyAlarmService.planRollover(
         now: refNow,
-        tasks: _tasks,
+        tasks: <TaskItem>[..._tasks, ..._courseReminderVirtualTasks(refNow, 2)],
         existing: existing,
         effectiveTimeOf: ReminderService.instance.effectiveTime,
         includeToday: includeToday,
@@ -445,6 +569,8 @@ class AppController extends ChangeNotifier {
           return tr('番茄钟', 'Focus');
         case SmartFilter.calendar:
           return tr('视图', 'Calendar');
+        case SmartFilter.courses:
+          return tr('课表', 'Classes');
         case SmartFilter.completed:
           return tr('已完成', 'Completed');
         case SmartFilter.trash:
@@ -593,6 +719,7 @@ class AppController extends ChangeNotifier {
           });
           break;
         case SmartFilter.focus:
+        case SmartFilter.courses:
           return [];
         case SmartFilter.calendar:
           items = items.where((t) => !t.isTrashed && t.dueDate != null);
@@ -734,6 +861,9 @@ class AppController extends ChangeNotifier {
               updateTask: updateTask,
               completeTask: toggleTaskCompleted,
               addSubtask: addSubtask,
+              getCourses: () => _courses,
+              getCourseSettings: () => _courseSettings,
+              importCourses: importCourses,
               syncNow: () => syncNow(silent: true),
               showWindow: () => DesktopService.instance.showWindow(),
             ),
@@ -789,7 +919,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _reloadFromDb({bool rescheduleReminders = false}) async {
+    _loadCourseSettings();
     _lists = await _db.getAllLists();
+    _courses = await _db.getAllCourses();
     final rows = await _db.getAllTasks(includeDeleted: true);
     _tasks = rows.where((t) => !t.isDeleted).toList();
     _past = {

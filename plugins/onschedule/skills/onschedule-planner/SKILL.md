@@ -42,11 +42,13 @@ description: Plan tasks into the user's OnSchedule (如期清单) app, check dai
 - `onschedule_add_task`：写入新任务；支持 `isFixed: true` 标记固定时间不可重排任务，并通过 `reminderAt` 写入提醒时间（由如期清单软件及手机端负责提醒）。
 - `onschedule_update_task`：修改任务时间、备注、清单或提醒时间。
 - `onschedule_complete_task` / `onschedule_delete_task`：完成或移入回收站。
+- `onschedule_list_courses`：读取用户课表（可按 `date` 查某天要上的课），规划日程时自动把上课时间视为固定安排避开。
+- `onschedule_import_courses`：将 Excel/截图/PDF 解析出的结构化课程批量写入课表。
 
 ## 标准执行步骤
 
 1. **确认时间基准**：结合系统提供的当前本地时间（或调用 `onschedule_status`），把“明天下午 2 点”换算成带时区偏移的 ISO-8601 时间（如 `2026-12-26T14:00:00+08:00`）。
-2. **查清单、前后负荷与逾期未完成**：并行调用 `onschedule_list_lists` 和 `onschedule_list_tasks(dateFrom="min(今天-7天, 目标日期-3天)", dateTo="目标日期+3天", includeCompleted=false)`（绝不把昨日/过去未完成任务当成已完成；若无冲突无逾期且不扎堆则不打扰；有冲突、逾期积压或扎堆时给出确认/弹性优化建议，严禁动 `isFixed: true` 固定任务）。
+2. **查清单、课表、前后负荷与逾期未完成**：并行调用 `onschedule_list_lists`、`onschedule_list_courses(date="目标日期")` 和 `onschedule_list_tasks(dateFrom="min(今天-7天, 目标日期-3天)", dateTo="目标日期+3天", includeCompleted=false)`（绝不把昨日/过去未完成任务当成已完成，且将课表时段视为固定时间自动避开；若无冲突无逾期且不扎堆则不打扰；有冲突、逾期积压或扎堆时给出确认/弹性优化建议，严禁动 `isFixed: true` 固定任务）。
 3. **确认提醒时间**：若用户还没定提前量，向用户确认“任务时间 + 提前多久提醒 + 备注内容”（如有冲突或昨日未完成任务一并提醒）。
 4. **写入任务**：
    - `dueDate` = 日程开始/截止时间。

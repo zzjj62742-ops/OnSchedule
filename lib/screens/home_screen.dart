@@ -24,6 +24,7 @@ import '../services/reminder_service.dart';
 import '../state/app_controller.dart';
 import '../widgets/add_task_dialog.dart';
 import '../widgets/calendar_view.dart';
+import '../widgets/course_timetable_view.dart';
 import '../widgets/sync_settings_dialog.dart';
 import '../widgets/task_detail_panel.dart';
 import '../widgets/task_tile.dart';
@@ -55,7 +56,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool? _sidebarVisible;
   bool get _taskView =>
       widget.controller.activeSmartFilter != SmartFilter.focus &&
-      widget.controller.activeSmartFilter != SmartFilter.calendar;
+      widget.controller.activeSmartFilter != SmartFilter.calendar &&
+      widget.controller.activeSmartFilter != SmartFilter.courses;
   bool get _showDesktopSidebar => _sidebarVisible ?? _taskView;
   bool _isMultiSelectMode = false;
   final Set<String> _batchSelectedIds = {};
@@ -439,31 +441,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   SmartFilter _lastFilter = SmartFilter.today;
   void _navigate(int index) {
     final c = widget.controller;
-    if (index == 3 && MediaQuery.sizeOf(context).width >= 900) {
+    if (index == 4 && MediaQuery.sizeOf(context).width >= 900) {
       _openSyncSettings();
       return;
     }
     if (c.activeSmartFilter != SmartFilter.calendar &&
+        c.activeSmartFilter != SmartFilter.courses &&
         c.activeSmartFilter != SmartFilter.focus) {
       _lastList = c.activeListId;
       _lastFilter = c.activeSmartFilter ?? SmartFilter.today;
     }
     setState(() {
-      _settings = index == 3;
+      _settings = index == 4;
       _showSearch = false;
       _searchCtrl.clear();
       _batchSelectedIds.clear();
       _isMultiSelectMode = false;
     });
     c.setSearchQuery('');
-    if (index == 3) return;
+    if (index == 4) return;
     if (index == 0 && _lastList != null && c.getListById(_lastList) != null) {
       c.selectList(_lastList!);
       return;
     }
-    if (index == 2) _clock.suggest(c.selectedTask);
-    c.selectSmartFilter(
-        [_lastFilter, SmartFilter.calendar, SmartFilter.focus][index]);
+    if (index == 3) _clock.suggest(c.selectedTask);
+    c.selectSmartFilter([
+      _lastFilter,
+      SmartFilter.calendar,
+      SmartFilter.courses,
+      SmartFilter.focus,
+    ][index]);
   }
 
   Widget _sidebarHandle() {
@@ -497,21 +504,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _navigation(bool wide) {
     final f = widget.controller.activeSmartFilter;
     final tab = _settings
-        ? 3
+        ? 4
         : f == SmartFilter.focus
-            ? 2
-            : f == SmartFilter.calendar
-                ? 1
-                : 0;
+            ? 3
+            : f == SmartFilter.courses
+                ? 2
+                : f == SmartFilter.calendar
+                    ? 1
+                    : 0;
     final labels = [
       tr('任务', 'Tasks'),
       tr('视图', 'Calendar'),
+      tr('课表', 'Classes'),
       tr('番茄钟', 'Focus'),
       tr('设置', 'Settings')
     ];
     final icons = [
       Icons.check_box_outlined,
       Icons.calendar_month_outlined,
+      Icons.school_outlined,
       Icons.timer_outlined,
       Icons.settings_outlined
     ];
@@ -532,7 +543,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Column(children: [
                 const SizedBox(height: 12),
                 for (var i = 0; i < icons.length; i++) ...[
-                  if (i == 3) const Spacer(),
+                  if (i == 4) const Spacer(),
                   IconButton(
                       tooltip: labels[i],
                       style: railStyle(i == tab),
@@ -550,7 +561,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         selectedIndex: tab,
         onDestinationSelected: _navigate,
         destinations: [
-          for (var i = 0; i < 4; i++)
+          for (var i = 0; i < 5; i++)
             NavigationDestination(
                 icon: Icon(icons[i], color: i == tab ? cs.primary : cs.outline),
                 label: labels[i])
@@ -560,11 +571,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildSidebar({bool inDrawer = false}) => HomeSidebar(
         ctrl: widget.controller,
         inDrawer: inDrawer,
-        onSettings: () => _navigate(3),
+        onSettings: () => _navigate(4),
         onAccount: () => openSyncSettings(context, widget.controller,
             page: PrefPage.account),
         onSearch: () {
-          if ([SmartFilter.calendar, SmartFilter.focus]
+          if ([SmartFilter.calendar, SmartFilter.courses, SmartFilter.focus]
               .contains(widget.controller.activeSmartFilter)) {
             widget.controller.selectSmartFilter(SmartFilter.all);
           }
@@ -838,6 +849,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           )
         else ...[
+          if (ctrl.activeSmartFilter == SmartFilter.today &&
+              ctrl.searchQuery.trim().isEmpty)
+            TodayCoursesBanner(
+              controller: ctrl,
+              onOpenTimetable: () => _navigate(2),
+            ),
           if (_isMultiSelectMode)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1037,6 +1054,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
         final focus = ctrl.activeSmartFilter == SmartFilter.focus;
+        final inCourses = ctrl.activeSmartFilter == SmartFilter.courses;
         final page = FocusPage(
             clock: _clock,
             controller: ctrl,
@@ -1049,6 +1067,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             !_showSearch &&
             !const [
               SmartFilter.focus,
+              SmartFilter.courses,
               SmartFilter.trash,
               SmartFilter.completed,
               SmartFilter.calendar
@@ -1070,7 +1089,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: const Icon(Icons.add, size: 32))
               : null,
           drawer: isWide ? null : Drawer(child: _buildSidebar(inDrawer: true)),
-          appBar: isWide || (focus && !_settings)
+          appBar: isWide || ((focus || inCourses) && !_settings)
               ? null
               : AppBar(
                   leading: Platform.isAndroid
@@ -1098,6 +1117,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     _sidebarHandle(),
                     if (focus)
                       Expanded(child: page)
+                    else if (inCourses)
+                      Expanded(child: CourseTimetableView(controller: ctrl))
                     else if (ctrl.activeSmartFilter == SmartFilter.calendar &&
                         ctrl.searchQuery.trim().isEmpty)
                       Expanded(
@@ -1122,7 +1143,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? SettingsHub(ctrl)
                   : focus
                       ? page
-                      : _buildTaskListPane(isWide: false)),
+                      : inCourses
+                          ? SafeArea(child: CourseTimetableView(controller: ctrl))
+                          : _buildTaskListPane(isWide: false)),
         );
 
         final scaffold = Stack(children: [

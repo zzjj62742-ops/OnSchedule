@@ -139,6 +139,52 @@ const TOOLS = [
       properties: { id: { type: "string" } },
     },
   },
+  {
+    name: "onschedule_list_courses",
+    description:
+      "List courses from the user's OnSchedule timetable (optionally filtered by a local date YYYY-MM-DD) so AI avoids scheduling tasks during class times.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: {
+          type: "string",
+          description: "Optional local date YYYY-MM-DD to return only classes scheduled on that day.",
+        },
+      },
+    },
+  },
+  {
+    name: "onschedule_import_courses",
+    description:
+      "Import structured courses (parsed from Excel, screenshot, or PDF) into the user's OnSchedule timetable.",
+    inputSchema: {
+      type: "object",
+      required: ["courses"],
+      properties: {
+        replace: {
+          type: "boolean",
+          description: "If true, replace existing courses instead of appending (default false).",
+        },
+        courses: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["name", "weekday", "startSection", "endSection", "weeks"],
+            properties: {
+              name: { type: "string" },
+              teacher: { type: "string" },
+              location: { type: "string" },
+              weekday: { type: "integer", minimum: 1, maximum: 7 },
+              startSection: { type: "integer", minimum: 1, maximum: 16 },
+              endSection: { type: "integer", minimum: 1, maximum: 16 },
+              weeks: { type: "array", items: { type: "integer" } },
+              notes: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  },
 ];
 
 async function executeTool(name, args = {}) {
@@ -159,6 +205,10 @@ async function executeTool(name, args = {}) {
       return await store.completeTask(args.id);
     case "onschedule_delete_task":
       return await store.deleteTask(args.id);
+    case "onschedule_list_courses":
+      return await store.listCourses(args);
+    case "onschedule_import_courses":
+      return await store.importCourses(args);
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

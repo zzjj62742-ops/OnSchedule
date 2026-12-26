@@ -51,6 +51,12 @@ Right-click a custom list on Windows or long-press it on Android to rename it, c
 <img src="docs/screenshots/focus.png" width="31%" alt="Focus" />
 </p>
 
+## Timetable & Focus
+
+- **Class timetable (new in v5.0.0)**: Dedicated weekly grid view (Mon–Sun × 12 sections) with week switching, odd/even weeks, customizable semester start date, optional pre-class reminders (integrated with Android system alarms), and a collapsible "Today's classes" banner at the top of Today.
+  - **Import**: Android includes an in-app WebView portal importer (with UCAS SEP preset and custom school URLs) to sign in and extract your timetable locally without storing passwords; both platforms also support manual entry, `.ics` import, and AI plugin import.
+  - **Manual-only sync**: Courses sync via a tiny standalone `courses.json` only when you tap sync, keeping free WebDAV bandwidth usage minimal.
+
 ## Focus and views
 
 Choose a task above the hourglass or start a free focus session. Select a duration, then start the timer. Pause, resume, reset or switch music while you work.

@@ -29,6 +29,7 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
               tr('今日', 'Today'),
               tr('未来 7 天', 'Next 7 days'),
               tr('日历', 'Calendar'),
+              tr('课表', 'Classes'),
               tr('专注', 'Focus'),
               tr('已完成', 'Completed'),
               tr('回收站', 'Trash')

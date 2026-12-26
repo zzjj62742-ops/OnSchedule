@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/attachment_item.dart';
+import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
@@ -619,6 +620,124 @@ class SyncService {
                 : tr('同步失败：${e.runtimeType}，请检查服务器与本地数据',
                     'Sync failed: ${e.runtimeType}. Check server and local data.'),
         syncedAt: DateTime.now(),
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Manual-only WebDAV sync for courses & timetable settings (`courses.json`).
+  /// Kept separate from tasks so courses never trigger background auto-sync
+  /// traffic on free WebDAV plans.
+  Future<({bool success, String message, CourseTableSettings? settings, bool dataChanged})>
+      syncCourses(
+    WebDavConfig config,
+    CourseTableSettings localSettings,
+  ) async {
+    if (!config.isConfigured) {
+      return (
+        success: false,
+        message: tr('未配置 WebDAV 同步信息', 'WebDAV is not configured'),
+        settings: null,
+        dataChanged: false,
+      );
+    }
+    final client = createClient != null ? createClient!() : WebDavClient(config);
+    try {
+      final folder = config.remoteFolder.replaceAll(RegExp(r'^/+|/+$'), '');
+      final remotePath =
+          folder.isEmpty ? 'courses.json' : '$folder/courses.json';
+      if (folder.isNotEmpty) {
+        await client.ensureFolder(folder);
+      }
+
+      final localCourses = await db.getAllCourses(includeDeleted: true);
+      List<CourseItem> remoteCourses = [];
+      CourseTableSettings? remoteSettings;
+      String? remoteRaw;
+
+      try {
+        final bytes = await client.downloadBytes(remotePath);
+        if (bytes != null && bytes.isNotEmpty) {
+          remoteRaw = utf8.decode(bytes);
+          final decoded = jsonDecode(remoteRaw);
+          if (decoded is Map<String, dynamic>) {
+            final rawList = decoded['courses'];
+            if (rawList is List) {
+              remoteCourses = rawList
+                  .whereType<Map>()
+                  .map((e) => CourseItem.fromJson(Map<String, dynamic>.from(e)))
+                  .toList();
+            }
+            if (decoded['settings'] is Map) {
+              remoteSettings = CourseTableSettings.fromJson(
+                Map<String, dynamic>.from(decoded['settings'] as Map),
+              );
+            }
+          }
+        }
+      } on WebDavException catch (e) {
+        if (e.statusCode != 404) rethrow;
+      }
+
+      final mergedCourses = mergeByUpdatedAt<CourseItem>(
+        local: localCourses,
+        remote: remoteCourses,
+        getId: (c) => c.id,
+        getUpdatedAt: (c) => c.updatedAt,
+      );
+
+      final mergedSettings = (remoteSettings != null &&
+              remoteSettings.updatedAt.isAfter(localSettings.updatedAt))
+          ? remoteSettings
+          : localSettings;
+
+      String canonical(List<CourseItem> list, CourseTableSettings s) {
+        final sorted = [...list]..sort((a, b) => a.id.compareTo(b.id));
+        return jsonEncode({
+          'version': 1,
+          'settings': s.toJson(),
+          'courses': sorted.map((e) => e.toJson()).toList(),
+        });
+      }
+
+      final localJson = canonical(localCourses, localSettings);
+      final mergedJson = canonical(mergedCourses, mergedSettings);
+      final remoteCanonical = remoteRaw == null
+          ? ''
+          : canonical(remoteCourses, remoteSettings ?? localSettings);
+
+      final localChanged = localJson != mergedJson;
+      if (localChanged) {
+        await db.upsertCourses(mergedCourses);
+      }
+
+      final needUpload = remoteRaw == null || remoteCanonical != mergedJson;
+      if (needUpload) {
+        await client.uploadBytes(
+          remotePath,
+          Uint8List.fromList(utf8.encode(mergedJson)),
+          contentType: 'application/json; charset=utf-8',
+        );
+      }
+
+      final activeCount = mergedCourses.where((c) => !c.isDeleted).length;
+      return (
+        success: true,
+        message: needUpload || localChanged
+            ? tr('课表同步成功（共 $activeCount 门课）',
+                'Courses synced ($activeCount courses)')
+            : tr('课表已是最新（共 $activeCount 门课）',
+                'Courses up to date ($activeCount courses)'),
+        settings: mergedSettings,
+        dataChanged: localChanged,
+      );
+    } catch (e) {
+      return (
+        success: false,
+        message: tr('课表同步失败：$e', 'Course sync failed: $e'),
+        settings: null,
+        dataChanged: false,
       );
     } finally {
       client.close();

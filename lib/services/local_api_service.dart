@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
@@ -30,6 +31,10 @@ class LocalApiAdapter {
   final Future<void> Function(TaskItem updated) updateTask;
   final Future<void> Function(TaskItem task) completeTask;
   final Future<void> Function(String taskId, String title)? addSubtask;
+  final List<CourseItem> Function()? getCourses;
+  final CourseTableSettings Function()? getCourseSettings;
+  final Future<void> Function(List<CourseItem> items, {bool replace})?
+      importCourses;
   final Future<void> Function()? syncNow;
   final Future<void> Function()? showWindow;
 
@@ -41,6 +46,9 @@ class LocalApiAdapter {
     required this.updateTask,
     required this.completeTask,
     this.addSubtask,
+    this.getCourses,
+    this.getCourseSettings,
+    this.importCourses,
     this.syncNow,
     this.showWindow,
   });
@@ -635,6 +643,77 @@ class LocalApiService {
         });
         return;
       }
+    }
+
+    if (method == 'GET' && segments.length == 1 && segments[0] == 'courses') {
+      final all = (adapter.getCourses?.call() ?? const <CourseItem>[])
+          .where((c) => !c.isDeleted)
+          .toList();
+      final settings =
+          adapter.getCourseSettings?.call() ?? CourseTableSettings.defaults();
+      final dateStr = req.uri.queryParameters['date']?.trim();
+      List<CourseItem> filtered = all;
+      if (dateStr != null && dateStr.isNotEmpty) {
+        final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(dateStr);
+        if (m != null) {
+          final dt = DateTime(
+            int.parse(m.group(1)!),
+            int.parse(m.group(2)!),
+            int.parse(m.group(3)!),
+          );
+          filtered = settings.coursesForDate(dt, all);
+        }
+      }
+      await _sendJson(req.response, HttpStatus.ok, {
+        'ok': true,
+        'settings': settings.toJson(),
+        'courses': filtered.map((c) => c.toJson()).toList(),
+      });
+      return;
+    }
+
+    if (method == 'POST' &&
+        segments.length == 2 &&
+        segments[0] == 'courses' &&
+        segments[1] == 'import') {
+      if (adapter.importCourses == null) {
+        await _sendJson(req.response, HttpStatus.notImplemented, {
+          'ok': false,
+          'error': 'Course import not enabled',
+        });
+        return;
+      }
+      final body = await _readJsonBody(req);
+      if (body == null) return;
+      final rawCourses = body['courses'];
+      if (rawCourses is! List) {
+        await _sendJson(req.response, HttpStatus.badRequest, {
+          'ok': false,
+          'error': 'courses array is required',
+        });
+        return;
+      }
+      final replace = body['replace'] == true;
+      final now = DateTime.now().toUtc();
+      final parsed = <CourseItem>[];
+      for (final raw in rawCourses) {
+        if (raw is! Map) continue;
+        final map = Map<String, dynamic>.from(raw);
+        final name = (map['name'] as String? ?? '').trim();
+        if (name.isEmpty) continue;
+        map['id'] = (map['id'] as String?)?.trim().isNotEmpty == true
+            ? map['id']
+            : 'course_${now.microsecondsSinceEpoch}_${parsed.length}';
+        map['updatedAt'] = now.millisecondsSinceEpoch;
+        parsed.add(CourseItem.fromJson(map));
+      }
+      await adapter.importCourses!(parsed, replace: replace);
+      await _sendJson(req.response, HttpStatus.ok, {
+        'ok': true,
+        'imported': parsed.length,
+        'replace': replace,
+      });
+      return;
     }
 
     if (method == 'POST' && segments.length == 1 && segments[0] == 'sync') {
