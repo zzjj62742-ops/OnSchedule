@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:onschedule/data/countdown_store.dart';
 import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/countdown_item.dart';
 import 'package:onschedule/models/course_item.dart';
 import 'package:onschedule/models/subtask_item.dart';
 import 'package:onschedule/models/task_item.dart';
@@ -503,6 +505,83 @@ void main() {
       expect(gets, 2);
       final all = await db.getAllCourses();
       expect(all.map((c) => c.id).toSet(), {'c1', 'c2'});
+    });
+
+    test('syncNow merges countdowns bidirectionally via sync_data.json',
+        () async {
+      final newer = now.add(const Duration(minutes: 5));
+      await CountdownStore.replaceAll([
+        CountdownItem(
+          id: 'cd_local',
+          title: '本地新版纪念日',
+          targetDate: DateTime(2027, 2, 6),
+          emoji: '❤️',
+          tags: const ['纪念日'],
+          updatedAt: newer,
+        ),
+      ]);
+
+      Map<String, dynamic>? uploadedPayload;
+      final sync = service((r) async {
+        if (r.method == 'GET' && r.url.path.endsWith('sync_data.json')) {
+          final remoteBody = jsonEncode({
+            'version': 1,
+            'syncedAt': now.millisecondsSinceEpoch,
+            'retiredIds': const [],
+            'attachmentSha256': const {},
+            'lists': const [],
+            'tasks': const [],
+            'subtasks': const [],
+            'attachments': const [],
+            'countdowns': [
+              CountdownItem(
+                id: 'cd_local',
+                title: '远端旧版纪念日',
+                targetDate: DateTime(2027, 2, 6),
+                updatedAt: now,
+              ).toJson(),
+              CountdownItem(
+                id: 'cd_remote',
+                title: '远端新增生日',
+                targetDate: DateTime(2027, 5, 1),
+                emoji: '🎂',
+                tags: const ['生日'],
+                updatedAt: newer,
+              ).toJson(),
+            ],
+          });
+          return http.Response.bytes(
+            utf8.encode(remoteBody),
+            200,
+            headers: {
+              'etag': '"cd-v1"',
+              'content-type': 'application/json; charset=utf-8',
+            },
+          );
+        }
+        if (r.method == 'PUT' && r.url.path.endsWith('sync_data.json')) {
+          uploadedPayload =
+              jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          return http.Response('', 204, headers: {'etag': '"cd-v2"'});
+        }
+        return http.Response('', 201);
+      });
+
+      final res = await sync.syncNow(config);
+      expect(res.success, isTrue, reason: res.message);
+      expect(res.dataChanged, isTrue);
+
+      final uploadedCountdowns = (uploadedPayload?['countdowns'] as List)
+          .map((e) => CountdownItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      final uploadedById = {for (final c in uploadedCountdowns) c.id: c};
+      expect(uploadedById['cd_local']?.title, '本地新版纪念日');
+      expect(uploadedById['cd_remote']?.title, '远端新增生日');
+
+      final localAfter = await CountdownStore.loadAll();
+      final localById = {for (final c in localAfter) c.id: c};
+      expect(localById['cd_local']?.title, '本地新版纪念日');
+      expect(localById['cd_remote']?.title, '远端新增生日');
     });
   });
 }

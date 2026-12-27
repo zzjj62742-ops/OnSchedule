@@ -11,7 +11,9 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/attachment_item.dart';
+import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
+import '../models/countdown_item.dart';
 import '../models/course_item.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
@@ -134,11 +136,14 @@ class SyncService {
     required List<TaskItem> tasks,
     required List<SubtaskItem> subtasks,
     required List<AttachmentItem> attachments,
+    List<CountdownItem> countdowns = const [],
   }) {
     final sortedLists = [...lists]..sort((a, b) => a.id.compareTo(b.id));
     final sortedTasks = [...tasks]..sort((a, b) => a.id.compareTo(b.id));
     final sortedSubtasks = [...subtasks]..sort((a, b) => a.id.compareTo(b.id));
     final sortedAttachments = [...attachments]
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final sortedCountdowns = [...countdowns]
       ..sort((a, b) => a.id.compareTo(b.id));
 
     final rawJson = jsonEncode({
@@ -146,6 +151,7 @@ class SyncService {
       'tasks': sortedTasks.map((e) => e.toJson()).toList(),
       'subtasks': sortedSubtasks.map((e) => e.toJson()).toList(),
       'attachments': sortedAttachments.map((e) => e.toJson()).toList(),
+      'countdowns': sortedCountdowns.map((e) => e.toJson()).toList(),
     });
     return sha256.convert(utf8.encode(rawJson)).toString();
   }
@@ -215,12 +221,14 @@ class SyncService {
       final localTasks = await db.getAllTasks(includeDeleted: true);
       final localSubtasks = await db.getAllSubtasks(includeDeleted: true);
       final localAttachments = await db.getAllAttachments(includeDeleted: true);
+      final localCountdowns = await CountdownStore.loadAll();
 
       final localDigest = _canonicalDigest(
         lists: localLists,
         tasks: localTasks,
         subtasks: localSubtasks,
         attachments: localAttachments,
+        countdowns: localCountdowns,
       );
 
       final prefs = await SharedPreferences.getInstance();
@@ -248,6 +256,8 @@ class SyncService {
           localSubtasks.any(
               (e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)) ||
           localAttachments
+              .any((e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)) ||
+          localCountdowns
               .any((e) => e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff));
       var hasPendingAttachmentWork = false;
       for (final att in localAttachments) {
@@ -296,6 +306,7 @@ class SyncService {
       var remoteTasks = <TaskItem>[];
       var remoteSubtasks = <SubtaskItem>[];
       var remoteAttachments = <AttachmentItem>[];
+      var remoteCountdowns = <CountdownItem>[];
       final retired = <String>{};
       final hashes = <String, String>{};
       var hashesChanged = false;
@@ -321,6 +332,11 @@ class SyncService {
         remoteAttachments = (decoded['attachments'] as List<dynamic>? ?? [])
             .map((e) => AttachmentItem.fromJson(e as Map<String, dynamic>))
             .toList();
+        remoteCountdowns = (decoded['countdowns'] as List<dynamic>? ?? [])
+            .whereType<Map>()
+            .map((e) => CountdownItem.fromJson(Map<String, dynamic>.from(e)))
+            .where((c) => c.id.isNotEmpty)
+            .toList();
       }
 
       final remoteDigest = hasRemoteSnapshot
@@ -329,6 +345,7 @@ class SyncService {
               tasks: remoteTasks,
               subtasks: remoteSubtasks,
               attachments: remoteAttachments,
+              countdowns: remoteCountdowns,
             )
           : '';
 
@@ -357,6 +374,8 @@ class SyncService {
         getId: (e) => e.id,
         getUpdatedAt: (e) => e.updatedAt,
       );
+      final mergedCountdowns =
+          CountdownStore.merge(localCountdowns, remoteCountdowns);
 
       final removed = <String, Set<String>>{};
       void exclude<T>(String table, List<T> rows, String Function(T) id,
@@ -503,11 +522,15 @@ class SyncService {
           retired.add('a:${t.id}');
         }
       }
+      final prunedCountdowns = mergedCountdowns
+          .where((e) => !(e.isDeleted && e.updatedAt.isBefore(tombstoneCutoff)))
+          .toList();
       final finalDigest = _canonicalDigest(
         lists: prunedLists,
         tasks: prunedTasks,
         subtasks: prunedSubtasks,
         attachments: prunedAttachments,
+        countdowns: prunedCountdowns,
       );
 
       final localChanged = finalDigest != localDigest;
@@ -560,6 +583,7 @@ class SyncService {
             'tasks': prunedTasks.map((e) => e.toJson()).toList(),
             'subtasks': prunedSubtasks.map((e) => e.toJson()).toList(),
             'attachments': prunedAttachments.map((e) => e.toJson()).toList(),
+            'countdowns': prunedCountdowns.map((e) => e.toJson()).toList(),
           };
           final jsonBytes =
               Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -585,6 +609,7 @@ class SyncService {
             tasks: prunedTasks,
             subtasks: prunedSubtasks,
             attachments: prunedAttachments);
+        await CountdownStore.replaceAll(prunedCountdowns);
       } else {
         await db.verifySnapshot(expected);
       }

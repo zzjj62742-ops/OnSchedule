@@ -210,6 +210,7 @@ class AppController extends ChangeNotifier {
     await CountdownStore.replaceAll(_countdowns);
     notifyListeners();
     unawaited(_refreshWidget());
+    _scheduleAutoSync();
   }
 
   Future<void> deleteCountdown(String id) async {
@@ -224,6 +225,7 @@ class AppController extends ChangeNotifier {
     await CountdownStore.replaceAll(_countdowns);
     notifyListeners();
     unawaited(_refreshWidget());
+    _scheduleAutoSync();
   }
 
   List<CourseItem> get courses => List.unmodifiable(_courses);
