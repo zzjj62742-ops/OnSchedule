@@ -507,7 +507,7 @@ class _CountdownViewState extends State<CountdownView> {
           });
         }
 
-        // Top 2 enlarged cards with live 6-slot clock
+        // Top 2 enlarged cards with live 4-slot (day/hour/minute/second) clock
         final spotlights = ordered.take(2).toList();
         final rest = ordered.length > 2
             ? ordered.sublist(2)
@@ -880,12 +880,9 @@ class _CountdownHeroCard extends StatelessWidget {
         ? '${item.effectiveDateLabel(now)} ${item.timeLabel}'
         : item.effectiveDateLabel(now);
     final subtitle = lunarLabel != null ? '$dateText · $lunarLabel' : dateText;
-    final bd = showLiveClock ? item.breakdownAt(now) : null;
-    final slots = bd?.parts.formatSlots();
+    final slots = showLiveClock ? item.formatDayTimeSlotsAt(now) : null;
     final slotLabels = [
-      tr('年', 'Y'),
-      tr('月', 'M'),
-      tr('日', 'D'),
+      tr('天', 'D'),
       tr('时', 'H'),
       tr('分', 'm'),
       tr('秒', 's'),
@@ -1051,10 +1048,9 @@ class _CountdownHeroCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    for (var i = 0; i < 6; i++) ...[
-                      if (i > 0) const SizedBox(width: 6),
+                    for (var i = 0; i < 4; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
                       Expanded(
-                        flex: i == 0 ? 13 : 10,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             vertical: 7,
@@ -1070,11 +1066,9 @@ class _CountdownHeroCard extends StatelessWidget {
                               Text(
                                 slots[i],
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: slots[i].contains('-')
-                                      ? cs.outline
-                                      : cs.onSurface,
+                                  color: cs.onSurface,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],

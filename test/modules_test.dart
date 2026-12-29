@@ -263,8 +263,51 @@ void main() {
 
     expect(find.text('测试倒数日'), findsOneWidget);
     expect(find.text('这段备注只在详情页显示'), findsNothing);
+    expect(find.text('时'), findsWidgets);
+    expect(find.text('分'), findsWidgets);
+    expect(find.text('秒'), findsWidgets);
+    expect(find.text('年'), findsNothing);
+    expect(find.text('月'), findsNothing);
     expect(find.byIcon(Icons.add_rounded), findsNothing);
     expect(find.byType(FloatingActionButton), findsOneWidget);
+  });
+
+  test('CountdownItem.formatDayTimeSlotsAt uses total days and HH:mm:ss', () {
+    final stamp = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    final past = CountdownItem(
+      id: 'past',
+      title: '纪念日',
+      targetDate: DateTime(2023, 10, 21),
+      updatedAt: stamp,
+    );
+    expect(
+      past.formatDayTimeSlotsAt(DateTime(2026, 12, 30, 3, 15, 14)),
+      ['1166', '03', '15', '14'],
+    );
+
+    final future = CountdownItem(
+      id: 'future',
+      title: '春节',
+      targetDate: DateTime(2027, 2, 6),
+      updatedAt: stamp,
+    );
+    expect(
+      future.formatDayTimeSlotsAt(DateTime(2026, 12, 30, 3, 15, 14)),
+      ['37', '20', '44', '46'],
+    );
+
+    final sameDay = CountdownItem(
+      id: 'today',
+      title: '晚间活动',
+      targetDate: DateTime(2026, 12, 30),
+      targetHour: 8,
+      targetMinute: 27,
+      updatedAt: stamp,
+    );
+    expect(
+      sameDay.formatDayTimeSlotsAt(DateTime(2026, 12, 30, 3, 14, 26)),
+      ['00', '05', '12', '34'],
+    );
   });
 
   testWidgets('CountdownDetailPage shows 6-slot clock and notes',

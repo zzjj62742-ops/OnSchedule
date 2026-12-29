@@ -833,6 +833,27 @@ class CountdownItem {
     );
   }
 
+  /// Formats elapsed/remaining time into 4 slots `[days, HH, mm, ss]`
+  /// using total days rather than year/month calendar decomposition.
+  List<String> formatDayTimeSlotsAt(DateTime now) {
+    final localNow = now.toLocal();
+    final target = effectiveTargetDateTime(localNow);
+    final diff = target.isAfter(localNow)
+        ? target.difference(localNow)
+        : localNow.difference(target);
+    final totalSeconds = diff.inSeconds < 0 ? 0 : diff.inSeconds;
+    final days = totalSeconds ~/ 86400;
+    final hours = (totalSeconds % 86400) ~/ 3600;
+    final minutes = (totalSeconds % 3600) ~/ 60;
+    final seconds = totalSeconds % 60;
+    return [
+      days.toString().padLeft(2, '0'),
+      hours.toString().padLeft(2, '0'),
+      minutes.toString().padLeft(2, '0'),
+      seconds.toString().padLeft(2, '0'),
+    ];
+  }
+
   String get dateLabel =>
       '${targetDate.year.toString().padLeft(4, '0')}-${targetDate.month.toString().padLeft(2, '0')}-${targetDate.day.toString().padLeft(2, '0')}';
 
