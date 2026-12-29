@@ -467,7 +467,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(ctrl.visibleTasks.length, 2);
     tester.view.physicalSize = const Size(1240, 800);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
     expect(find.text('复盘'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byIcon(Icons.drag_indicator), findsNothing);
