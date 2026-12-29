@@ -297,7 +297,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _clock.tick(DateTime.now());
       widget.controller.refreshDay();
       if (Platform.isAndroid) {
-        unawaited(widget.controller.refreshNightlyStatusFromNative());
+        unawaited(widget.controller.refreshBuiltInAlarmsNow());
       }
       UpdateService.instance.poll();
       widget.controller.syncIfDue();

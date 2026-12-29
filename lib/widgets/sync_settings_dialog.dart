@@ -965,9 +965,10 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             )),
             trailing: const Icon(Icons.play_arrow_rounded),
             onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
               final ok = await widget.controller.triggerTestAlarm();
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
+              messenger.showSnackBar(
                 SnackBar(
                   content: Text(
                     ok
