@@ -296,8 +296,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('详情测试'), findsOneWidget);
-    expect(find.text('精确计时'), findsOneWidget);
     expect(find.text('仅详情可见备注'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
   });
 
   testWidgets('WidgetSettingsPage binds countdown by ID with fallback',

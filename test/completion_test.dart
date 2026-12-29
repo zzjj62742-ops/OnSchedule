@@ -459,10 +459,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctrl.visibleTasks.first.title, 'second');
     await tester.tap(find.byTooltip('标记为已完成').first);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
     expect(ctrl.visibleTasks.length, 1);
     await tester.tap(find.text('撤销'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(ctrl.visibleTasks.length, 2);
     tester.view.physicalSize = const Size(1240, 800);
     await tester.pumpAndSettle();

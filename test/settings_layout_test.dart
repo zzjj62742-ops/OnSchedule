@@ -109,7 +109,8 @@ void main() {
       await tester.pumpAndSettle();
       final profile = find.byType(ProfileIcon);
       await tester.scrollUntilVisible(profile, -200,
-          scrollable: find.byType(Scrollable).first);
+          scrollable: find.descendant(
+              of: find.byType(ListView), matching: find.byType(Scrollable)));
       await tester.pumpAndSettle();
       await tester.tap(profile);
       await tester.pumpAndSettle();
