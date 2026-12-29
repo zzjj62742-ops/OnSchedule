@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../models/task_item.dart';
 import '../models/task_list.dart';
+import '../services/built_in_alarm_service.dart';
 
 class TaskTile extends StatelessWidget {
   final TaskItem task;
@@ -18,6 +19,7 @@ class TaskTile extends StatelessWidget {
   final bool isCheckedForBatch;
   final bool showCompleteButton;
   final bool isCompleting;
+  final TaskAlarmBadgeState alarmBadge;
   final VoidCallback onToggle;
   final VoidCallback onTap;
   final void Function(TapDownDetails details)? onSecondaryTapDown;
@@ -34,6 +36,7 @@ class TaskTile extends StatelessWidget {
     this.isCheckedForBatch = false,
     this.showCompleteButton = true,
     this.isCompleting = false,
+    this.alarmBadge = TaskAlarmBadgeState.none,
     required this.onToggle,
     required this.onTap,
     this.onSecondaryTapDown,
@@ -143,8 +146,37 @@ class TaskTile extends StatelessWidget {
                                     mark(
                                         Icons.notes_rounded, tr('备注', 'Notes')),
                                   if (task.reminderAt != null)
-                                    mark(Icons.notifications_none_rounded,
-                                        _formatDueDate(task.reminderAt!)),
+                                    switch (alarmBadge) {
+                                      TaskAlarmBadgeState.activeScheduled =>
+                                        Tooltip(
+                                          message: tr('闹钟已生效', 'Alarm active'),
+                                          child: Icon(Icons.alarm_on_rounded,
+                                              size: 15, color: cs.primary),
+                                        ),
+                                      TaskAlarmBadgeState.snoozed => Tooltip(
+                                          message: tr('稍后提醒中', 'Snoozed'),
+                                          child: Icon(Icons.snooze_rounded,
+                                              size: 15, color: cs.tertiary),
+                                        ),
+                                      TaskAlarmBadgeState.firedToday => Tooltip(
+                                          message: tr('已响过', 'Fired'),
+                                          child: Icon(Icons.alarm_off_rounded,
+                                              size: 15, color: muted),
+                                        ),
+                                      TaskAlarmBadgeState.missingPermission =>
+                                        Tooltip(
+                                          message: tr('待授权精确闹钟',
+                                              'Exact alarm permission needed'),
+                                          child: Icon(Icons.alarm_rounded,
+                                              size: 15, color: cs.error),
+                                        ),
+                                      TaskAlarmBadgeState.pendingFutureWindow =>
+                                        mark(Icons.alarm_add_outlined,
+                                            tr('届时自动设闹钟', 'Will arm automatically')),
+                                      TaskAlarmBadgeState.none => mark(
+                                          Icons.notifications_none_rounded,
+                                          _formatDueDate(task.reminderAt!)),
+                                    },
                                   if (task.repeatRule != RepeatRule.none)
                                     mark(Icons.repeat, task.repeatRule.label),
                                   if (attachmentCount > 0)

@@ -1,11 +1,341 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../language.dart';
 import '../models/countdown_item.dart';
+import '../models/holiday_engine.dart';
 import '../state/app_controller.dart';
 import 'countdown_date_picker.dart';
 import 'countdown_detail_page.dart';
+
+Future<void> openHolidaySettingsDialog(
+  BuildContext context,
+  AppController controller,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(tr('节日提醒设置', 'Holiday settings')),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: HolidaySettingsContent(controller: controller),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text(tr('完成', 'Done')),
+        ),
+      ],
+    ),
+  );
+}
+
+class HolidaySettingsContent extends StatelessWidget {
+  final AppController controller;
+
+  const HolidaySettingsContent({super.key, required this.controller});
+
+  Future<void> _addCustomLeadDay(
+    BuildContext context,
+    List<int> current,
+    ValueChanged<List<int>> onChanged,
+  ) async {
+    final textCtrl = TextEditingController();
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('自定义提前天数', 'Custom lead days')),
+        content: TextField(
+          controller: textCtrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            hintText: tr('输入 0–90（0 表示当天）', 'Enter 0–90 (0 = on day)'),
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (v) {
+            final parsed = int.tryParse(v.trim());
+            if (parsed != null && parsed >= 0 && parsed <= 90) {
+              Navigator.of(ctx).pop(parsed);
+            }
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = int.tryParse(textCtrl.text.trim());
+              if (parsed != null && parsed >= 0 && parsed <= 90) {
+                Navigator.of(ctx).pop(parsed);
+              }
+            },
+            child: Text(tr('添加', 'Add')),
+          ),
+        ],
+      ),
+    );
+    textCtrl.dispose();
+    if (picked == null) return;
+    final next = {...current, picked}.toList()..sort((a, b) => b.compareTo(a));
+    onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (ctx, _) {
+        final prefs = controller.holidayPrefs;
+        final cs = Theme.of(ctx).colorScheme;
+
+        Widget buildCategoryGroup(HolidayCategory category) {
+          final enabled = prefs.isCategoryEnabled(category);
+          final specs = HolidayEngine.specsForCategory(category);
+          return ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(left: 12),
+            initiallyExpanded: enabled,
+            title: Text(
+              category.label,
+              style: Theme.of(ctx)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              tr('${specs.length} 个', '${specs.length} items'),
+              style: Theme.of(ctx)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Switch(
+                  value: enabled,
+                  onChanged: (v) {
+                    final next = switch (category) {
+                      HolidayCategory.publicHoliday =>
+                        prefs.copyWith(showPublicHolidays: v),
+                      HolidayCategory.commonFestival =>
+                        prefs.copyWith(showCommonFestivals: v),
+                    };
+                    controller.updateHolidayPrefs(next);
+                  },
+                ),
+                const Icon(Icons.expand_more, size: 18),
+              ],
+            ),
+            children: [
+              for (final spec in specs)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  enabled: enabled,
+                  value: !prefs.disabledIds.contains(spec.id),
+                  title: Text('${spec.emoji} ${spec.title}'),
+                  onChanged: enabled
+                      ? (checked) {
+                          final nextDisabled =
+                              Set<String>.from(prefs.disabledIds);
+                          if (checked == true) {
+                            nextDisabled.remove(spec.id);
+                          } else {
+                            nextDisabled.add(spec.id);
+                          }
+                          controller.updateHolidayPrefs(
+                            prefs.copyWith(disabledIds: nextDisabled),
+                          );
+                        }
+                      : null,
+                ),
+            ],
+          );
+        }
+
+        Widget buildLeadChips({
+          required String label,
+          required List<int> selected,
+          required ValueChanged<List<int>> onChanged,
+        }) {
+          final allOptions = {7, 3, 1, 0, ...selected}.toList()
+            ..sort((a, b) => b.compareTo(a));
+          return Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final days in allOptions)
+                      FilterChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          days == 0
+                              ? tr('当天', 'On day')
+                              : tr('提前$days天', '${days}d before'),
+                        ),
+                        selected: selected.contains(days),
+                        onSelected: (sel) {
+                          final next = Set<int>.from(selected);
+                          if (sel) {
+                            next.add(days);
+                          } else {
+                            next.remove(days);
+                          }
+                          onChanged(
+                            next.toList()..sort((a, b) => b.compareTo(a)),
+                          );
+                        },
+                      ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: const Icon(Icons.add, size: 15),
+                      label: Text(tr('自定义', 'Custom')),
+                      onPressed: () =>
+                          _addCustomLeadDay(ctx, selected, onChanged),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            buildCategoryGroup(HolidayCategory.publicHoliday),
+            buildCategoryGroup(HolidayCategory.commonFestival),
+            const Divider(height: 20),
+            Text(
+              tr('通知提醒', 'Notifications'),
+              style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('开启节日系统通知提醒', 'Send holiday notifications')),
+              subtitle: Text(tr(
+                '法定节假日默认提前 7 天，常见节日默认提前 3 天',
+                'Defaults: 7 days before public holidays, 3 days before festivals',
+              )),
+              value: prefs.notifyHolidays,
+              onChanged: (v) => controller.updateHolidayPrefs(
+                prefs.copyWith(notifyHolidays: v),
+              ),
+            ),
+            if (prefs.notifyHolidays) ...[
+              buildLeadChips(
+                label: tr('法定节假日提醒提前量', 'Public holiday lead days'),
+                selected: prefs.publicHolidayLeadDays,
+                onChanged: (next) => controller.updateHolidayPrefs(
+                  prefs.copyWith(publicHolidayLeadDays: next),
+                ),
+              ),
+              buildLeadChips(
+                label: tr('常见节日提醒提前量', 'Common festival lead days'),
+                selected: prefs.commonFestivalLeadDays,
+                onChanged: (next) => controller.updateHolidayPrefs(
+                  prefs.copyWith(commonFestivalLeadDays: next),
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('日常提醒时刻', 'Alert time')),
+                trailing: Text(
+                  prefs.notifyTimeLabel,
+                  style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                onTap: () async {
+                  final picked = await showTimePicker(
+                    context: ctx,
+                    initialTime: TimeOfDay(
+                      hour: prefs.notifyHour,
+                      minute: prefs.notifyMinute,
+                    ),
+                  );
+                  if (picked == null) return;
+                  await controller.updateHolidayPrefs(
+                    prefs.copyWith(
+                      notifyHour: picked.hour,
+                      notifyMinute: picked.minute,
+                    ),
+                  );
+                },
+              ),
+            ],
+            const Divider(height: 20),
+            Text(
+              tr('展示与月历', 'Display & Calendar'),
+              style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('收纳折叠多余节假日', 'Stack extra holidays')),
+              subtitle: Text(tr(
+                '「全部」页展示最近 2 个节假日，其余收进下方叠卡收纳箱',
+                'Show the next 2 holidays on All tab; stack the rest below',
+              )),
+              value: prefs.compactHolidayList,
+              onChanged: (v) => controller.updateHolidayPrefs(
+                prefs.copyWith(compactHolidayList: v),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                tr('焦点与小组件优先个人倒数日', 'Prefer personal items for hero & widget'),
+              ),
+              value: prefs.preferPersonalForHeroAndWidget,
+              onChanged: (v) => controller.updateHolidayPrefs(
+                prefs.copyWith(preferPersonalForHeroAndWidget: v),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                tr('月历显示农历、节气、节日与倒数日', 'Show lunar, festivals & countdowns in Calendar'),
+              ),
+              value: prefs.showCalendarDecorations,
+              onChanged: (v) => controller.updateHolidayPrefs(
+                prefs.copyWith(showCalendarDecorations: v),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 class CountdownView extends StatefulWidget {
   final AppController controller;
@@ -22,56 +352,22 @@ class CountdownView extends StatefulWidget {
 }
 
 class _CountdownViewState extends State<CountdownView> {
-  String _filter = 'all'; // 'all' | 'week' | 'tag:<name>'
+  String _filter = 'all'; // 'all' | 'personal' | 'holidays' | 'week' | 'tag:<name>'
+  Timer? _ticker;
+  DateTime _now = DateTime.now();
 
-  Future<void> _openHolidaySettings(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => ListenableBuilder(
-        listenable: widget.controller,
-        builder: (ctx, _) => AlertDialog(
-          title: Text(tr('节日提醒设置', 'Holiday settings')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('允许节假日提醒吗？', 'Show public holidays?')),
-                subtitle: Text(
-                  tr(
-                    '元旦、除夕、春节、清明、劳动、端午、中秋、国庆',
-                    'New Year, Spring, Qingming, Labor, Dragon Boat, Mid-Autumn, National Day',
-                  ),
-                ),
-                value: widget.controller.showPublicHolidays,
-                onChanged: (v) => widget.controller.setShowPublicHolidays(v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  tr('允许重要节日提醒吗？（非假日）', 'Show non-holiday festivals?'),
-                ),
-                subtitle: Text(
-                  tr(
-                    '元宵、情人节、儿童节、七夕、重阳、圣诞',
-                    'Lantern, Valentine, Children, Qixi, Double Ninth, Christmas',
-                  ),
-                ),
-                value: widget.controller.showImportantFestivals,
-                onChanged: (v) =>
-                    widget.controller.setShowImportantFestivals(v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(tr('完成', 'Done')),
-            ),
-          ],
-        ),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
   }
 
   Future<void> _openEditor(BuildContext context, [CountdownItem? existing]) async {
@@ -84,9 +380,22 @@ class _CountdownViewState extends State<CountdownView> {
     }
   }
 
+  Future<void> _togglePin(CountdownItem item) async {
+    if (item.isBuiltIn) {
+      await widget.controller.setBuiltInHolidayOverride(
+        item.id,
+        isPinned: !item.isPinned,
+      );
+    } else {
+      await widget.controller.saveCountdown(
+        item.copyWith(isPinned: !item.isPinned),
+      );
+    }
+  }
+
   Future<bool> _confirmDelete(BuildContext context, CountdownItem item) async {
     if (item.isBuiltIn) {
-      await _openHolidaySettings(context);
+      await openHolidaySettingsDialog(context, widget.controller);
       return false;
     }
     final ok = await showDialog<bool>(
@@ -131,11 +440,13 @@ class _CountdownViewState extends State<CountdownView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final now = DateTime.now();
+    final now = _now;
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
         final allItems = widget.controller.countdowns;
+        final holidayPrefs = widget.controller.holidayPrefs;
+        final hasBuiltIns = allItems.any((c) => c.isBuiltIn);
         final tagSet = <String>{};
         for (final item in allItems) {
           tagSet.addAll(item.tags);
@@ -145,24 +456,63 @@ class _CountdownViewState extends State<CountdownView> {
             !tags.contains(_filter.substring(4))) {
           _filter = 'all';
         }
+        if (_filter == 'holidays' && !hasBuiltIns) {
+          _filter = 'all';
+        }
 
-        final filtered = allItems.where((item) {
+        final collapsedHolidays = <CountdownItem>[];
+        final filtered = () {
+          if (_filter == 'personal') {
+            return allItems.where((item) => !item.isBuiltIn).toList();
+          }
+          if (_filter == 'holidays') {
+            return allItems.where((item) => item.isBuiltIn).toList();
+          }
           if (_filter == 'week') {
-            final d = item.daysDelta(now);
-            return d >= 0 && d <= 7;
+            return allItems.where((item) {
+              final d = item.daysDelta(now);
+              return d >= 0 && d <= 7;
+            }).toList();
           }
           if (_filter.startsWith('tag:')) {
-            return item.tags.contains(_filter.substring(4));
+            final tag = _filter.substring(4);
+            return allItems.where((item) => item.tags.contains(tag)).toList();
           }
-          return true;
-        }).toList();
+          if (!holidayPrefs.compactHolidayList) return allItems;
+          final kept = <CountdownItem>[];
+          var shownHolidays = 0;
+          for (final item in allItems) {
+            if (!item.isBuiltIn || item.isPinned) {
+              kept.add(item);
+              continue;
+            }
+            if (shownHolidays < 2) {
+              kept.add(item);
+              shownHolidays++;
+            } else {
+              collapsedHolidays.add(item);
+            }
+          }
+          return kept;
+        }();
 
-        final hero = filtered.isNotEmpty ? filtered.first : null;
-        final rest = filtered.length > 1
-            ? filtered.sublist(1)
+        // Order spotlight candidates: personal/pinned first when preference is enabled
+        final ordered = List<CountdownItem>.from(filtered);
+        if (_filter == 'all' && holidayPrefs.preferPersonalForHeroAndWidget) {
+          ordered.sort((a, b) {
+            final aPref = a.isPinned || !a.isBuiltIn;
+            final bPref = b.isPinned || !b.isBuiltIn;
+            if (aPref != bPref) return aPref ? -1 : 1;
+            return 0;
+          });
+        }
+
+        // Top 2 enlarged cards with live 6-slot clock
+        final spotlights = ordered.take(2).toList();
+        final rest = ordered.length > 2
+            ? ordered.sublist(2)
             : const <CountdownItem>[];
-        final restUpcoming =
-            rest.where((c) => c.daysDelta(now) >= 0).toList();
+        final restUpcoming = rest.where((c) => c.daysDelta(now) >= 0).toList();
         final restPast = rest.where((c) => c.daysDelta(now) < 0).toList();
 
         return Scaffold(
@@ -174,7 +524,8 @@ class _CountdownViewState extends State<CountdownView> {
               IconButton(
                 tooltip: tr('节日提醒设置', 'Holiday settings'),
                 icon: const Icon(Icons.tune_rounded),
-                onPressed: () => _openHolidaySettings(context),
+                onPressed: () =>
+                    openHolidaySettingsDialog(context, widget.controller),
               ),
             ],
           ),
@@ -209,11 +560,10 @@ class _CountdownViewState extends State<CountdownView> {
                         ),
                         const SizedBox(height: 18),
                         OutlinedButton.icon(
-                          onPressed: () => _openHolidaySettings(context),
+                          onPressed: () => openHolidaySettingsDialog(
+                              context, widget.controller),
                           icon: const Icon(Icons.tune_rounded, size: 18),
-                          label: Text(
-                            tr('开启节假日 / 节日提醒', 'Holiday settings'),
-                          ),
+                          label: Text(tr('开启节假日提醒', 'Holiday settings')),
                         ),
                       ],
                     ),
@@ -242,6 +592,25 @@ class _CountdownViewState extends State<CountdownView> {
                                       setState(() => _filter = 'all'),
                                 ),
                               ),
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(tr('我的', 'Personal')),
+                                  selected: _filter == 'personal',
+                                  onSelected: (_) =>
+                                      setState(() => _filter = 'personal'),
+                                ),
+                              ),
+                              if (hasBuiltIns)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(tr('节假日', 'Holidays')),
+                                    selected: _filter == 'holidays',
+                                    onSelected: (_) =>
+                                        setState(() => _filter = 'holidays'),
+                                  ),
+                                ),
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),
                                 child: ChoiceChip(
@@ -277,20 +646,22 @@ class _CountdownViewState extends State<CountdownView> {
                                   ),
                                 )
                               : ListView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      16, 8, 16, 96),
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 8, 16, 96),
                                   children: [
-                                    if (hero != null)
+                                    for (final item in spotlights)
                                       Padding(
                                         padding:
                                             const EdgeInsets.only(bottom: 12),
                                         child: _CountdownHeroCard(
-                                          item: hero,
+                                          item: item,
                                           now: now,
+                                          showLiveClock: true,
+                                          onTogglePin: () => _togglePin(item),
                                           onTap: () =>
-                                              _openDetail(context, hero),
+                                              _openDetail(context, item),
                                           onLongPress: () =>
-                                              _confirmDelete(context, hero),
+                                              _confirmDelete(context, item),
                                         ),
                                       ),
                                     for (final item in restUpcoming)
@@ -300,6 +671,7 @@ class _CountdownViewState extends State<CountdownView> {
                                         child: _CountdownCard(
                                           item: item,
                                           now: now,
+                                          onTogglePin: () => _togglePin(item),
                                           onTap: () =>
                                               _openDetail(context, item),
                                           onLongPress: () =>
@@ -325,6 +697,7 @@ class _CountdownViewState extends State<CountdownView> {
                                           child: _CountdownCard(
                                             item: item,
                                             now: now,
+                                            onTogglePin: () => _togglePin(item),
                                             onTap: () =>
                                                 _openDetail(context, item),
                                             onLongPress: () =>
@@ -332,6 +705,16 @@ class _CountdownViewState extends State<CountdownView> {
                                           ),
                                         ),
                                     ],
+                                    if (collapsedHolidays.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: _HolidayDeckCard(
+                                          holidays: collapsedHolidays,
+                                          onTap: () => setState(
+                                            () => _filter = 'holidays',
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                         ),
@@ -345,15 +728,133 @@ class _CountdownViewState extends State<CountdownView> {
   }
 }
 
+class _HolidayDeckCard extends StatelessWidget {
+  final List<CountdownItem> holidays;
+  final VoidCallback onTap;
+
+  const _HolidayDeckCard({
+    required this.holidays,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final backLayers = (holidays.length - 1).clamp(0, 2);
+    final previewNames = holidays.take(3).map((h) => h.title).join(' · ');
+    final previewEmojis = holidays.take(3).map((h) => h.emoji).join(' ');
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (var layer = backLayers; layer >= 1; layer--)
+          Positioned(
+            left: layer * 10.0,
+            right: layer * 10.0,
+            top: layer * 7.0,
+            bottom: -layer * 7.0,
+            child: Container(
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerLowest.withValues(
+                  alpha: layer == 1 ? 0.85 : 0.65,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(
+                    alpha: layer == 1 ? 0.45 : 0.28,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Material(
+          color: cs.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      previewEmojis,
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr(
+                            '还有 ${holidays.length} 个节假日',
+                            '${holidays.length} more holidays',
+                          ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          previewNames,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    tr('展开', 'View'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: cs.primary,
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: cs.primary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _CountdownHeroCard extends StatelessWidget {
   final CountdownItem item;
   final DateTime now;
+  final bool showLiveClock;
+  final VoidCallback? onTogglePin;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
   const _CountdownHeroCard({
     required this.item,
     required this.now,
+    this.showLiveClock = false,
+    this.onTogglePin,
     this.onTap,
     this.onLongPress,
   });
@@ -364,17 +865,31 @@ class _CountdownHeroCard extends StatelessWidget {
     final accent = item.resolveAccentColor(cs.brightness, cs.primary);
     final bg = item.resolveContainerColor(cs);
     final delta = item.daysDelta(now);
-    final phaseText = delta > 0
-        ? tr('还有', 'Left')
-        : delta == 0
-            ? tr('就是今天', 'Today')
-            : tr('已过去', 'Elapsed');
+    final isPublicToday =
+        delta == 0 && HolidayEngine.isPublicHolidayId(item.id);
+    final phaseText = isPublicToday
+        ? tr('就是今天 · 享受假期吧', 'Today · Enjoy!')
+        : delta > 0
+            ? tr('还有', 'Left')
+            : delta == 0
+                ? tr('就是今天', 'Today')
+                : tr('已过去', 'Elapsed');
     final displayNumber = delta == 0 ? tr('今天', 'Today') : '${delta.abs()}';
     final lunarLabel = item.lunarDisplayLabel(now);
     final dateText = item.hasTime
         ? '${item.effectiveDateLabel(now)} ${item.timeLabel}'
         : item.effectiveDateLabel(now);
     final subtitle = lunarLabel != null ? '$dateText · $lunarLabel' : dateText;
+    final bd = showLiveClock ? item.breakdownAt(now) : null;
+    final slots = bd?.parts.formatSlots();
+    final slotLabels = [
+      tr('年', 'Y'),
+      tr('月', 'M'),
+      tr('日', 'D'),
+      tr('时', 'H'),
+      tr('分', 'm'),
+      tr('秒', 's'),
+    ];
 
     return Material(
       color: bg,
@@ -384,7 +899,7 @@ class _CountdownHeroCard extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         child: Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: accent.withValues(alpha: 0.24)),
@@ -395,8 +910,8 @@ class _CountdownHeroCard extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    width: 48,
-                    height: 48,
+                    width: 46,
+                    height: 46,
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(14),
@@ -404,7 +919,7 @@ class _CountdownHeroCard extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Text(
                       item.emoji,
-                      style: const TextStyle(fontSize: 25),
+                      style: const TextStyle(fontSize: 24),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -412,28 +927,18 @@ class _CountdownHeroCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            if (item.isPinned) ...[
-                              Icon(Icons.push_pin, size: 14, color: accent),
-                              const SizedBox(width: 4),
-                            ],
-                            Flexible(
-                              child: Text(
-                                item.title.isEmpty
-                                    ? tr('未命名倒数日', 'Untitled')
-                                    : item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          item.title.isEmpty
+                              ? tr('未命名倒数日', 'Untitled')
+                              : item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           subtitle,
                           maxLines: 1,
@@ -456,31 +961,39 @@ class _CountdownHeroCard extends StatelessWidget {
                     child: Text(
                       phaseText,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: accent,
                       ),
                     ),
                   ),
+                  if (onTogglePin != null)
+                    IconButton(
+                      tooltip: item.isPinned
+                          ? tr('取消置顶', 'Unpin')
+                          : tr('置顶', 'Pin'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
+                      icon: Icon(
+                        item.isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        size: 18,
+                        color: item.isPinned ? accent : cs.outline,
+                      ),
+                      onPressed: onTogglePin,
+                    ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: item.tags.isEmpty
-                        ? Text(
-                            item.repeatYearly
-                                ? (item.isLunar
-                                    ? tr('每年农历重复', 'Yearly lunar')
-                                    : tr('每年重复', 'Yearly'))
-                                : tr('点击查看精确计时', 'Tap for live clock'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: cs.onSurfaceVariant),
-                          )
+                        ? const SizedBox.shrink()
                         : Wrap(
                             spacing: 6,
                             runSpacing: 4,
@@ -512,7 +1025,7 @@ class _CountdownHeroCard extends StatelessWidget {
                       Text(
                         displayNumber,
                         style: TextStyle(
-                          fontSize: delta == 0 ? 34 : 46,
+                          fontSize: delta == 0 ? 30 : 42,
                           height: 1.0,
                           fontWeight: FontWeight.w800,
                           color: accent,
@@ -524,7 +1037,7 @@ class _CountdownHeroCard extends StatelessWidget {
                         Text(
                           tr('天', 'd'),
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: accent.withValues(alpha: 0.85),
                           ),
@@ -534,6 +1047,54 @@ class _CountdownHeroCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (slots != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    for (var i = 0; i < 6; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        flex: i == 0 ? 13 : 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 7,
+                            horizontal: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerLowest
+                                .withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                slots[i],
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: slots[i].contains('-')
+                                      ? cs.outline
+                                      : cs.onSurface,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                slotLabels[i],
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -545,12 +1106,14 @@ class _CountdownHeroCard extends StatelessWidget {
 class _CountdownCard extends StatelessWidget {
   final CountdownItem item;
   final DateTime now;
+  final VoidCallback? onTogglePin;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
   const _CountdownCard({
     required this.item,
     required this.now,
+    this.onTogglePin,
     this.onTap,
     this.onLongPress,
   });
@@ -562,12 +1125,15 @@ class _CountdownCard extends StatelessWidget {
     final delta = item.daysDelta(now);
     final isToday = delta == 0;
     final isFuture = delta > 0;
+    final isPublicToday = isToday && HolidayEngine.isPublicHolidayId(item.id);
     final displayNumber = isToday ? tr('今天', 'Today') : '${delta.abs()}';
-    final statusLabel = isToday
-        ? tr('就是今天', 'Today')
-        : isFuture
-            ? tr('剩余天数', 'Days left')
-            : tr('已过去', 'Days ago');
+    final statusLabel = isPublicToday
+        ? tr('享受假期吧', 'Enjoy!')
+        : isToday
+            ? tr('就是今天', 'Today')
+            : isFuture
+                ? tr('剩余天数', 'Days left')
+                : tr('已过去', 'Days ago');
     final lunarLabel = item.lunarDisplayLabel(now);
     final dateText = item.hasTime
         ? '${item.effectiveDateLabel(now)} ${item.timeLabel}'
@@ -582,12 +1148,12 @@ class _CountdownCard extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
               Container(
-                width: 46,
-                height: 46,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.14),
                   shape: BoxShape.circle,
@@ -595,10 +1161,10 @@ class _CountdownCard extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Text(
                   item.emoji,
-                  style: const TextStyle(fontSize: 22),
+                  style: const TextStyle(fontSize: 21),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,8 +1172,8 @@ class _CountdownCard extends StatelessWidget {
                     Row(
                       children: [
                         if (item.isPinned) ...[
-                          Icon(Icons.push_pin, size: 14, color: accent),
-                          const SizedBox(width: 4),
+                          Icon(Icons.push_pin_rounded, size: 13, color: accent),
+                          const SizedBox(width: 3),
                         ],
                         Flexible(
                           child: Text(
@@ -622,7 +1188,7 @@ class _CountdownCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       subtitle,
                       maxLines: 1,
@@ -633,7 +1199,7 @@ class _CountdownCard extends StatelessWidget {
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                     if (item.tags.isNotEmpty) ...[
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 4),
                       Wrap(
                         spacing: 4,
                         runSpacing: 4,
@@ -663,14 +1229,31 @@ class _CountdownCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              if (onTogglePin != null)
+                IconButton(
+                  tooltip:
+                      item.isPinned ? tr('取消置顶', 'Unpin') : tr('置顶', 'Pin'),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  icon: Icon(
+                    item.isPinned
+                        ? Icons.push_pin_rounded
+                        : Icons.push_pin_outlined,
+                    size: 16,
+                    color: item.isPinned ? accent : cs.outline,
+                  ),
+                  onPressed: onTogglePin,
+                ),
+              const SizedBox(width: 6),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
                     displayNumber,
                     style: TextStyle(
-                      fontSize: isToday ? 22 : 28,
+                      fontSize: isToday ? 20 : 26,
                       height: 1.05,
                       fontWeight: FontWeight.w700,
                       color: isFuture || isToday ? accent : cs.onSurfaceVariant,
@@ -682,7 +1265,7 @@ class _CountdownCard extends StatelessWidget {
                     statusLabel,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: isFuture || isToday
-                              ? accent.withValues(alpha: 0.8)
+                              ? accent.withValues(alpha: 0.85)
                               : cs.outline,
                           fontSize: 11,
                         ),
@@ -707,26 +1290,25 @@ class _CountdownEditDialog extends StatefulWidget {
 }
 
 class _CountdownEditDialogState extends State<_CountdownEditDialog> {
+  static const _uuid = Uuid();
+
   late final TextEditingController _titleCtrl;
   late final TextEditingController _notesCtrl;
   late final TextEditingController _tagCtrl;
-
   late DateTime _targetDate;
   late bool _hasTime;
   late TimeOfDay _time;
-
   late bool _isLunar;
   late int _lunarYear;
   late int _lunarMonth;
   late int _lunarDay;
   late bool _lunarLeap;
-
   late String _emoji;
-  bool _showAllEmojis = false;
   double? _colorHue;
   late List<String> _tags;
   late bool _repeatYearly;
   late bool _isPinned;
+  bool _showAllEmojis = false;
 
   @override
   void initState() {
@@ -736,7 +1318,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
     _titleCtrl = TextEditingController(text: e?.title ?? '');
     _notesCtrl = TextEditingController(text: e?.notes ?? '');
     _tagCtrl = TextEditingController();
-    _targetDate = e?.targetDate ?? DateTime(now.year, now.month, now.day + 30);
+    _targetDate = e?.targetDate ?? DateTime(now.year, now.month, now.day);
     _hasTime = e?.hasTime ?? false;
     _time = TimeOfDay(
       hour: e?.targetHour ?? 9,
@@ -753,6 +1335,9 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
     _tags = List<String>.from(e?.tags ?? const []);
     _repeatYearly = e?.repeatYearly ?? false;
     _isPinned = e?.isPinned ?? false;
+    if (_isLunar) {
+      _syncSolarFromLunar();
+    }
   }
 
   @override
@@ -764,17 +1349,15 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
   }
 
   void _syncSolarFromLunar() {
-    final leapOfYear = CountdownItem.lunarLeapMonthOfYear(_lunarYear);
-    if (_lunarLeap && leapOfYear != _lunarMonth) {
-      _lunarLeap = false;
-    }
     final maxDay = CountdownItem.lunarDaysInMonth(
       _lunarYear,
       _lunarMonth,
       leap: _lunarLeap,
     );
-    if (_lunarDay > maxDay) {
-      _lunarDay = maxDay;
+    if (_lunarDay > maxDay) _lunarDay = maxDay;
+    final leapOfYear = CountdownItem.lunarLeapMonthOfYear(_lunarYear);
+    if (_lunarLeap && leapOfYear != _lunarMonth) {
+      _lunarLeap = false;
     }
     final converted = CountdownItem.lunarToSolar(
       _lunarYear,
@@ -790,7 +1373,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
   CountdownItem _buildDraft({String? id}) {
     final now = DateTime.now().toUtc();
     return CountdownItem(
-      id: id ?? widget.existing?.id ?? const Uuid().v4(),
+      id: id ?? widget.existing?.id ?? _uuid.v4(),
       title: _titleCtrl.text.trim(),
       targetDate: DateTime(
         _targetDate.year,
@@ -832,11 +1415,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
     final leapMonth = CountdownItem.lunarLeapMonthOfYear(_lunarYear);
     final monthChoices = <({int month, bool leap, String label})>[
       for (var m = 1; m <= 12; m++) ...[
-        (
-          month: m,
-          leap: false,
-          label: CountdownItem.lunarMonthNames[m - 1],
-        ),
+        (month: m, leap: false, label: CountdownItem.lunarMonthNames[m - 1]),
         if (leapMonth == m)
           (
             month: m,
@@ -865,7 +1444,6 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Live preview card at top
               _CountdownHeroCard(item: draft, now: now),
               const SizedBox(height: 14),
               TextField(
@@ -881,19 +1459,12 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                 ),
               ),
               const SizedBox(height: 14),
-              // Solar / Lunar toggle
               SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<bool>(
                   segments: [
-                    ButtonSegment(
-                      value: false,
-                      label: Text(tr('公历', 'Solar')),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      label: Text(tr('农历', 'Lunar')),
-                    ),
+                    ButtonSegment(value: false, label: Text(tr('公历', 'Solar'))),
+                    ButtonSegment(value: true, label: Text(tr('农历', 'Lunar'))),
                   ],
                   selected: {_isLunar},
                   onSelectionChanged: (sel) {
@@ -917,9 +1488,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today_outlined),
                   title: Text(tr('目标日期', 'Target date')),
-                  subtitle: Text(
-                    '${draft.dateLabel} · ${lunarInfo.label}',
-                  ),
+                  subtitle: Text('${draft.dateLabel} · ${lunarInfo.label}'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
                     final picked = await showCountdownDatePicker(
@@ -1015,10 +1584,8 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  tr(
-                    '对应公历：${draft.dateLabel}',
-                    'Solar date: ${draft.dateLabel}',
-                  ),
+                  tr('对应公历：${draft.dateLabel}',
+                      'Solar date: ${draft.dateLabel}'),
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
@@ -1056,93 +1623,78 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                   },
                 ),
               const SizedBox(height: 8),
-              Text(
-                tr('图标', 'Icon'),
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
+              Text(tr('图标', 'Icon'),
+                  style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 6),
-              Builder(
-                builder: (context) {
-                  final rowIcons = List<String>.from(
-                    CountdownItem.quickEmojiPresets,
-                  );
-                  if (!rowIcons.contains(_emoji)) {
-                    rowIcons[rowIcons.length - 1] = _emoji;
-                  }
-                  final extraIcons = CountdownItem.emojiPresets
-                      .where((em) => !rowIcons.contains(em))
-                      .toList();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final em in rowIcons)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text(
-                                    em,
-                                    style: const TextStyle(fontSize: 16),
-                                  ),
-                                  selected: _emoji == em,
-                                  showCheckmark: false,
-                                  onSelected: (_) =>
-                                      setState(() => _emoji = em),
-                                ),
-                              ),
-                            ActionChip(
-                              avatar: Icon(
-                                _showAllEmojis
-                                    ? Icons.expand_less_rounded
-                                    : Icons.more_horiz_rounded,
-                                size: 18,
-                              ),
-                              label: Text(
-                                _showAllEmojis
-                                    ? tr('收起', 'Less')
-                                    : tr('更多', 'More'),
-                              ),
-                              onPressed: () => setState(
-                                () => _showAllEmojis = !_showAllEmojis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_showAllEmojis) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final em in extraIcons)
-                              ChoiceChip(
-                                label: Text(
-                                  em,
-                                  style: const TextStyle(fontSize: 16),
-                                ),
+              Builder(builder: (context) {
+                final rowIcons =
+                    List<String>.from(CountdownItem.quickEmojiPresets);
+                if (!rowIcons.contains(_emoji)) {
+                  rowIcons[rowIcons.length - 1] = _emoji;
+                }
+                final extraIcons = CountdownItem.emojiPresets
+                    .where((em) => !rowIcons.contains(em))
+                    .toList();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final em in rowIcons)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(em,
+                                    style: const TextStyle(fontSize: 16)),
                                 selected: _emoji == em,
                                 showCheckmark: false,
-                                onSelected: (_) => setState(() {
-                                  _emoji = em;
-                                  _showAllEmojis = false;
-                                }),
+                                onSelected: (_) => setState(() => _emoji = em),
                               ),
-                          ],
-                        ),
-                      ],
+                            ),
+                          ActionChip(
+                            avatar: Icon(
+                              _showAllEmojis
+                                  ? Icons.expand_less_rounded
+                                  : Icons.more_horiz_rounded,
+                              size: 18,
+                            ),
+                            label: Text(_showAllEmojis
+                                ? tr('收起', 'Less')
+                                : tr('更多', 'More')),
+                            onPressed: () => setState(
+                                () => _showAllEmojis = !_showAllEmojis),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_showAllEmojis) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final em in extraIcons)
+                            ChoiceChip(
+                              label: Text(em,
+                                  style: const TextStyle(fontSize: 16)),
+                              selected: _emoji == em,
+                              showCheckmark: false,
+                              onSelected: (_) => setState(() {
+                                _emoji = em;
+                                _showAllEmojis = false;
+                              }),
+                            ),
+                        ],
+                      ),
                     ],
-                  );
-                },
-              ),
+                  ],
+                );
+              }),
               const SizedBox(height: 12),
-              Text(
-                tr('主题色（自适应深浅色）', 'Accent hue (adaptive)'),
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
+              Text(tr('主题色（自适应深浅色）', 'Accent hue (adaptive)'),
+                  style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 10,
@@ -1188,19 +1740,14 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              Text(
-                tr('标签', 'Tags'),
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
+              Text(tr('标签', 'Tags'),
+                  style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final tag in {
-                    ...CountdownItem.tagPresets,
-                    ..._tags,
-                  })
+                  for (final tag in {...CountdownItem.tagPresets, ..._tags})
                     FilterChip(
                       label: Text(tag),
                       selected: _tags.contains(tag),
@@ -1241,14 +1788,11 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(
-                  _isLunar
-                      ? tr('每年农历重复', 'Repeat yearly (lunar)')
-                      : tr('每年重复', 'Repeat yearly'),
-                ),
+                title: Text(_isLunar
+                    ? tr('每年农历重复', 'Repeat yearly (lunar)')
+                    : tr('每年重复', 'Repeat yearly')),
                 subtitle: Text(
-                  tr('适合生日、节日和纪念日', 'Great for birthdays and holidays'),
-                ),
+                    tr('适合生日、节日和纪念日', 'Great for birthdays and holidays')),
                 value: _repeatYearly,
                 onChanged: (v) => setState(() => _repeatYearly = v),
               ),

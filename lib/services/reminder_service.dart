@@ -1,21 +1,22 @@
-import '../models/planning.dart';
-import 'nightly_alarm_service.dart';
-import 'package:flutter/services.dart';
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
-import 'package:onschedule/language.dart';
 import 'dart:async';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/foundation.dart';
-import 'package:local_notifier/local_notifier.dart';
-import 'desktop_service.dart';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:local_notifier/local_notifier.dart';
+import 'package:onschedule/language.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../models/holiday_engine.dart';
+import '../models/planning.dart';
 import '../models/task_item.dart';
+import 'built_in_alarm_service.dart';
+import 'desktop_service.dart';
 
 class ReminderService {
   ReminderService._();
@@ -26,11 +27,29 @@ class ReminderService {
   bool _initialized = false;
   Timer? _desktopTimer;
   VoidCallback? onWindowsAlarm;
-  VoidCallback? onNightlyRolloverRequested;
-  bool _pendingRolloverLaunch = false;
   final Set<String> _firedKeys = {};
   SharedPreferences? _prefs;
   int defaultHour = 8;
+
+  bool get taskAlarmEnabled =>
+      _prefs?.getBool(BuiltInAlarmService.prefTaskAlarmEnabled) ?? true;
+  bool get courseAlarmEnabled =>
+      _prefs?.getBool(BuiltInAlarmService.prefCourseAlarmEnabled) ?? true;
+  bool get fullScreenAlarmEnabled =>
+      _prefs?.getBool(BuiltInAlarmService.prefFullScreenEnabled) ?? true;
+
+  Future<void> setTaskAlarmEnabled(bool value) async {
+    await _prefs?.setBool(BuiltInAlarmService.prefTaskAlarmEnabled, value);
+  }
+
+  Future<void> setCourseAlarmEnabled(bool value) async {
+    await _prefs?.setBool(BuiltInAlarmService.prefCourseAlarmEnabled, value);
+  }
+
+  Future<void> setFullScreenAlarmEnabled(bool value) async {
+    await _prefs?.setBool(BuiltInAlarmService.prefFullScreenEnabled, value);
+  }
+
   Future<void> setHour(int hour, List<TaskItem> tasks) async {
     defaultHour = hour;
     await _prefs?.setInt('dueHour', hour);
@@ -55,8 +74,9 @@ class ReminderService {
     final time = automaticTime(deadline, created);
     if (time == null) return tr('定时提醒', 'Reminder');
     return tr(
-        '自动 ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}',
-        'Auto ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}');
+      '自动 ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}',
+      'Auto ${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}',
+    );
   }
 
   Future<void> init() async {
@@ -76,26 +96,11 @@ class ReminderService {
         const androidInit =
             AndroidInitializationSettings('@mipmap/ic_launcher');
         const initSettings = InitializationSettings(android: androidInit);
-        await _plugin.initialize(
-          initSettings,
-          onDidReceiveNotificationResponse: (response) {
-            if (response.payload == rolloverPayload) {
-              onNightlyRolloverRequested?.call();
-            }
-          },
-        );
-        final launch = await _plugin.getNotificationAppLaunchDetails();
-        if (launch?.didNotificationLaunchApp == true &&
-            launch?.notificationResponse?.payload == rolloverPayload) {
-          _pendingRolloverLaunch = true;
-        }
-
+        await _plugin.initialize(initSettings);
         final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
         await androidPlugin?.requestNotificationsPermission();
-      } catch (_) {
-        // Never crash app startup if notification init fails on an Android OEM ROM
-      }
+      } catch (_) {}
     }
 
     _initialized = true;
@@ -104,6 +109,15 @@ class ReminderService {
   AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
+
+  Future<bool> canScheduleExactAlarms() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _android?.canScheduleExactNotifications() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> requestExact(List<TaskItem> tasks) async {
     try {
@@ -154,15 +168,37 @@ class ReminderService {
     }
   }
 
+  static const _holidayIdBase = 0x70000000;
+  static const _holidayIdSpan = 0x0ffff000;
+  static const _focusId = 0x7fffffff;
+
   static int notificationId(String taskId) {
     final bytes = sha256.convert(utf8.encode(taskId)).bytes;
     return 1 +
         (((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) %
-            (_rolloverId - 1));
+            (_holidayIdBase - 1));
+  }
+
+  static int holidayNotificationId(String eventKey) {
+    final bytes = sha256.convert(utf8.encode(eventKey)).bytes;
+    final raw =
+        (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+    return _holidayIdBase + (raw.abs() % _holidayIdSpan);
+  }
+
+  bool _handledByBuiltInAlarm(TaskItem task) {
+    if (!Platform.isAndroid || !taskAlarmEnabled || task.reminderAt == null) {
+      return false;
+    }
+    return BuiltInAlarmService.isInWindow(
+      BuiltInAlarmService.dateKey(task.reminderAt!),
+      DateTime.now(),
+    );
   }
 
   Future<void> scheduleForTask(TaskItem task) async {
     await cancelForTask(task.id);
+    if (_handledByBuiltInAlarm(task)) return;
     final localTime = effectiveTime(task);
     if (localTime == null) return;
     if (localTime.isBefore(DateTime.now())) return;
@@ -171,13 +207,11 @@ class ReminderService {
       final scheduledDate = tz.TZDateTime.from(localTime, tz.local);
       final androidDetails = AndroidNotificationDetails(
         'onschedule_alarms_v2',
-        tr('任务闹钟提醒', 'Task alarm reminder'),
+        tr('任务提醒通知', 'Task reminders'),
         channelDescription:
-            tr('如期清单的任务到期与闹钟提醒通知', 'OnSchedule due and alarm reminders'),
-        importance: Importance.max,
-        priority: Priority.max,
-        category: AndroidNotificationCategory.alarm,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
+            tr('如期清单的任务到期提醒通知', 'OnSchedule due reminders'),
+        importance: Importance.high,
+        priority: Priority.high,
       );
       final details = NotificationDetails(android: androidDetails);
 
@@ -192,9 +226,7 @@ class ReminderService {
               uiLocalNotificationDateInterpretation:
                   UILocalNotificationDateInterpretation.absoluteTime,
             ));
-      } catch (_) {
-        // Ignore if user denied notification permissions on Android
-      }
+      } catch (_) {}
     }
   }
 
@@ -206,61 +238,6 @@ class ReminderService {
 
   DateTime? _focusEnd;
   String _focusMessage = '';
-  static const _focusId = 0x7fffffff;
-  static const _rolloverId = 0x7ffffffd;
-  static const rolloverPayload = 'nightly_alarm_rollover';
-
-  bool get nightlyRolloverEnabled =>
-      _prefs?.getBool(NightlyAlarmService.prefEnabled) ?? true;
-  int get nightlyRolloverHour => NightlyAlarmService.rolloverHourOf(_prefs);
-  int get nightlyRolloverMinute => NightlyAlarmService.rolloverMinuteOf(_prefs);
-  String get nightlyRolloverTimeLabel => NightlyAlarmService.formatTime(
-        nightlyRolloverHour,
-        nightlyRolloverMinute,
-      );
-
-  bool consumePendingRolloverLaunch() {
-    if (!_pendingRolloverLaunch) return false;
-    _pendingRolloverLaunch = false;
-    return true;
-  }
-
-  Future<void> setNightlyRolloverEnabled(bool enabled) async {
-    await _prefs?.setBool(NightlyAlarmService.prefEnabled, enabled);
-    if (!Platform.isAndroid || !_initialized) return;
-    await _plugin.cancel(_rolloverId);
-  }
-
-  Future<void> setNightlyRolloverTime(int hour, int minute) async {
-    final h = hour.clamp(0, 23);
-    final m = minute.clamp(0, 59);
-    await _prefs?.setInt(NightlyAlarmService.prefRolloverHour, h);
-    await _prefs?.setInt(NightlyAlarmService.prefRolloverMinute, m);
-    if (!Platform.isAndroid || !_initialized) return;
-    await _plugin.cancel(_rolloverId);
-  }
-
-  Future<bool> canDrawOverlays() async {
-    if (!Platform.isAndroid) return false;
-    try {
-      return await const MethodChannel('onschedule/widget')
-              .invokeMethod<bool>('canDrawOverlays') ??
-          false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> openOverlaySettings() async {
-    if (!Platform.isAndroid) return false;
-    try {
-      return await const MethodChannel('onschedule/widget')
-              .invokeMethod<bool>('openOverlaySettings') ??
-          false;
-    } catch (_) {
-      return false;
-    }
-  }
 
   Future<bool> isIgnoringBatteryOptimizations() async {
     if (!Platform.isAndroid) return false;
@@ -295,55 +272,94 @@ class ReminderService {
     }
   }
 
-  Future<void> configureNativeNightlyRollover({
-    required bool enabled,
-    required int hour,
-    required int minute,
-    required List<ManagedAlarm> upcomingTasks,
-    List<ManagedAlarm>? managed,
-  }) async {
-    if (!Platform.isAndroid) return;
+  Future<bool> openFullScreenIntentSettings() async {
+    if (!Platform.isAndroid) return false;
     try {
-      await const MethodChannel('onschedule/widget')
-          .invokeMethod<bool>('configureNightlyRollover', {
-        'enabled': enabled,
-        'hour': hour,
-        'minute': minute,
-        'tasks': upcomingTasks.map((e) => e.toJson()).toList(),
-        if (managed != null) 'managed': managed.map((e) => e.toJson()).toList(),
-      });
-    } catch (e) {
-      debugPrint('configureNightlyRollover: $e');
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('openFullScreenIntentSettings') ??
+          false;
+    } catch (_) {
+      return false;
     }
   }
 
-  Future<({List<ManagedAlarm> managed, String lastDate, String lastSummary})?>
-      getNativeNightlyRolloverStatus() async {
+  Future<({bool ok, bool canScheduleExact})> syncBuiltInAlarms({
+    required List<BuiltInAlarmEntry> entries,
+    required bool fullScreenEnabled,
+  }) async {
+    if (!Platform.isAndroid) {
+      return (ok: true, canScheduleExact: true);
+    }
+    try {
+      final res = await const MethodChannel('onschedule/widget')
+          .invokeMapMethod<String, dynamic>('syncBuiltInAlarms', {
+        'entries': entries.map((e) => e.toJson()).toList(),
+        'fullScreenEnabled': fullScreenEnabled,
+      });
+      return (
+        ok: res?['ok'] == true,
+        canScheduleExact: res?['canScheduleExact'] != false,
+      );
+    } catch (e) {
+      debugPrint('syncBuiltInAlarms: $e');
+      return (ok: false, canScheduleExact: false);
+    }
+  }
+
+  Future<
+      ({
+        List<BuiltInAlarmEntry> entries,
+        String lastSummary,
+        bool canScheduleExact,
+        bool canUseFullScreenIntent,
+      })?> getBuiltInAlarmsStatus() async {
     if (!Platform.isAndroid) return null;
     try {
       final res = await const MethodChannel('onschedule/widget')
-          .invokeMapMethod<String, dynamic>('getNightlyRolloverStatus');
+          .invokeMapMethod<String, dynamic>('getBuiltInAlarms');
       if (res == null) return null;
-      final rawList = res['managed'] as List? ?? const [];
-      final managed = rawList
+      final rawList = res['entries'] as List? ?? const [];
+      final entries = rawList
           .whereType<Map>()
-          .map((e) => ManagedAlarm.fromJson(Map<String, dynamic>.from(e)))
+          .map((e) => BuiltInAlarmEntry.fromJson(Map<String, dynamic>.from(e)))
+          .where((e) => e.id.isNotEmpty)
           .toList();
       return (
-        managed: managed,
-        lastDate: res['lastDate'] as String? ?? '',
+        entries: entries,
         lastSummary: res['lastSummary'] as String? ?? '',
+        canScheduleExact: res['canScheduleExact'] != false,
+        canUseFullScreenIntent: res['canUseFullScreenIntent'] != false,
       );
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> scheduleNightlyRollover() async {
-    // Native AlarmManager (NightlyRolloverReceiver) handles scheduling directly;
-    // ensure any legacy local notification trigger is cleared to avoid duplicates.
-    if (!Platform.isAndroid || !_initialized) return;
-    await _plugin.cancel(_rolloverId);
+  Future<bool> triggerTestAlarm({
+    required bool fullScreenEnabled,
+    String title = '测试闹钟 · 响铃正常',
+  }) async {
+    if (!Platform.isAndroid) {
+      if (Platform.isWindows) {
+        onWindowsAlarm?.call();
+        await showWindowsToast(
+          tr('测试闹钟', 'Test alarm'),
+          title,
+        );
+        return true;
+      }
+      return false;
+    }
+    try {
+      return await const MethodChannel('onschedule/widget')
+              .invokeMethod<bool>('triggerTestAlarm', {
+            'fullScreenEnabled': fullScreenEnabled,
+            'title': title,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> scheduleFocus(DateTime? end, String message) async {
@@ -356,95 +372,65 @@ class ReminderService {
         return;
       }
       await _schedule((mode) => _plugin.zonedSchedule(
-          _focusId,
-          tr('如期清单 · 番茄钟', 'OnSchedule · Focus'),
-          message,
-          tz.TZDateTime.from(end, tz.local),
-          NotificationDetails(
+            _focusId,
+            tr('如期清单 · 番茄钟', 'OnSchedule · Focus'),
+            message,
+            tz.TZDateTime.from(end, tz.local),
+            NotificationDetails(
               android: AndroidNotificationDetails(
-                  'focus_timer', tr('番茄钟', 'Focus'),
-                  importance: Importance.high, priority: Priority.high)),
-          androidScheduleMode: mode,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime));
+                'focus_timer',
+                tr('番茄钟', 'Focus'),
+                importance: Importance.high,
+                priority: Priority.high,
+              ),
+            ),
+            androidScheduleMode: mode,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+          ));
     } catch (e) {
       debugPrint('番茄钟通知未能设置：$e');
     }
   }
 
-  Future<void> rescheduleAll(List<TaskItem> tasks) async {
+  Future<void> rescheduleAll(
+    List<TaskItem> tasks, {
+    List<HolidayNotificationEvent> holidayEvents = const [],
+  }) async {
     if (!Platform.isAndroid || !_initialized) return;
     await _plugin.cancelAll();
     if (_focusEnd != null) await scheduleFocus(_focusEnd, _focusMessage);
-    if (nightlyRolloverEnabled) await scheduleNightlyRollover();
     for (final task in tasks) {
       if (effectiveTime(task) != null) {
         await scheduleForTask(task);
       }
     }
-  }
-
-  static String alarmLabel(TaskItem task) =>
-      NightlyAlarmService.formatLabel(task);
-
-  Future<({bool ok, String? error})> dismissAndroidSystemAlarm({
-    required String message,
-  }) async {
-    if (!Platform.isAndroid) {
-      return (ok: false, error: tr('仅支持 Android 手机端', 'Android only'));
-    }
-    try {
-      final result = await const MethodChannel('onschedule/widget')
-          .invokeMapMethod<String, dynamic>('dismissSystemAlarm', {
-        'message': message.trim(),
-      });
-      if (result?['ok'] == true) {
-        return (ok: true, error: null);
-      }
-      return (
-        ok: false,
-        error: result?['error'] as String? ??
-            tr('无法清理系统闹钟', 'Could not dismiss system alarm'),
+    final now = DateTime.now();
+    for (final event in holidayEvents) {
+      if (!event.scheduledAt.isAfter(now)) continue;
+      final scheduledDate = tz.TZDateTime.from(event.scheduledAt, tz.local);
+      final androidDetails = AndroidNotificationDetails(
+        'onschedule_holidays_v1',
+        tr('节日提醒', 'Holiday alerts'),
+        channelDescription: tr(
+          '法定节假日与常见节日的提前提醒通知',
+          'Notifications before public holidays and common festivals',
+        ),
+        importance: Importance.high,
+        priority: Priority.high,
       );
-    } on PlatformException catch (e) {
-      return (ok: false, error: e.message ?? e.code);
-    } on MissingPluginException {
-      return (
-        ok: false,
-        error: tr('当前版本不支持清理系统闹钟', 'Clock dismiss bridge unavailable'),
-      );
-    }
-  }
-
-  Future<({bool ok, String? error})> setAndroidSystemAlarm({
-    required DateTime when,
-    required String message,
-    bool skipUi = true,
-  }) async {
-    if (!Platform.isAndroid) {
-      return (ok: false, error: tr('仅支持 Android 手机端', 'Android only'));
-    }
-    final local = when.toLocal();
-    try {
-      final result = await const MethodChannel('onschedule/widget')
-          .invokeMapMethod<String, dynamic>('setSystemAlarm', {
-        'hour': local.hour,
-        'minute': local.minute,
-        'message': message.trim(),
-        'skipUi': skipUi,
-      });
-      if (result?['ok'] == true) {
-        return (ok: true, error: null);
-      }
-      return (
-        ok: false,
-        error: result?['error'] as String? ??
-            tr('无法调用系统闹钟', 'Could not open system clock'),
-      );
-    } on PlatformException catch (e) {
-      return (ok: false, error: e.message ?? e.code);
-    } on MissingPluginException {
-      return (ok: false, error: tr('当前版本不支持系统闹钟桥接', 'Clock bridge unavailable'));
+      try {
+        await _schedule((mode) => _plugin.zonedSchedule(
+              holidayNotificationId(event.key),
+              event.title,
+              event.body,
+              scheduledDate,
+              NotificationDetails(android: androidDetails),
+              androidScheduleMode: mode,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+            ));
+      } catch (_) {}
     }
   }
 
@@ -493,6 +479,7 @@ class ReminderService {
   void startForegroundWatcher({
     required List<TaskItem> Function() getTasks,
     required void Function(List<TaskItem> tasks) onReminderTriggered,
+    List<HolidayNotificationEvent> Function()? getHolidayEvents,
   }) {
     _desktopTimer?.cancel();
     if (Platform.isAndroid) return;
@@ -500,33 +487,53 @@ class ReminderService {
       final now = DateTime.now();
       final pending = <TaskItem>[];
       final today = DateTime(now.year, now.month, now.day);
+      var firedChanged = false;
       for (final task in getTasks()) {
         final target = effectiveTime(task);
         if (target == null || target.isAfter(now)) continue;
-
         if (now.difference(target).inMinutes > 2 &&
             !(Platform.isWindows && !target.isBefore(today))) {
           continue;
         }
         final key = '${target.millisecondsSinceEpoch}_${task.id}';
-        if (_firedKeys.add(key)) pending.add(task);
+        if (_firedKeys.add(key)) {
+          pending.add(task);
+          firedChanged = true;
+        }
       }
-      if (pending.isEmpty) return;
+      if (Platform.isWindows && getHolidayEvents != null) {
+        for (final event in getHolidayEvents()) {
+          final target = event.scheduledAt;
+          if (target.isAfter(now)) continue;
+          if (now.difference(target).inMinutes > 2 &&
+              target.isBefore(today)) {
+            continue;
+          }
+          final key = '${target.millisecondsSinceEpoch}_holiday_${event.key}';
+          if (_firedKeys.add(key)) {
+            firedChanged = true;
+            unawaited(showWindowsToast(event.title, event.body));
+          }
+        }
+      }
+      if (!firedChanged) return;
       _firedKeys.removeWhere((key) =>
           (int.tryParse(key.split('_').first) ?? 0) <
           today.subtract(const Duration(days: 1)).millisecondsSinceEpoch);
       unawaited(_prefs?.setStringList('remindersSent', _firedKeys.toList()));
+      if (pending.isEmpty) return;
       if (Platform.isWindows) {
         onWindowsAlarm?.call();
         final first = pending.first;
         unawaited(showWindowsToast(
-            pending.length == 1
-                ? tr('任务提醒：${first.title}', 'Reminder: ${first.title}')
-                : tr('有 ${pending.length} 条任务待处理',
-                    'Tasks due: ${pending.length}'),
-            pending.length == 1
-                ? first.notes
-                : pending.take(4).map((t) => t.title).join('、')));
+          pending.length == 1
+              ? tr('任务提醒：${first.title}', 'Reminder: ${first.title}')
+              : tr('有 ${pending.length} 条任务待处理',
+                  'Tasks due: ${pending.length}'),
+          pending.length == 1
+              ? first.notes
+              : pending.take(4).map((t) => t.title).join('、'),
+        ));
       }
       onReminderTriggered(pending);
     });

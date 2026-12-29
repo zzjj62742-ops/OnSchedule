@@ -19,6 +19,7 @@ import '../models/attachment_item.dart';
 import '../models/task_item.dart';
 import '../services/attachment_service.dart';
 import '../state/app_controller.dart';
+import '../services/built_in_alarm_service.dart';
 import '../services/reminder_service.dart';
 import 'image_viewer_page.dart';
 
@@ -609,70 +610,58 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
               onTap: () => widget.controller
                   .updateTask(task.copyWith(isFixed: !task.isFixed)),
             ),
-            if (Platform.isAndroid &&
-                (task.reminderAt != null || task.dueDate != null))
-              _SchedulePill(
-                icon: Icons.alarm_add_outlined,
-                label: tr('设为系统闹钟', 'System alarm'),
-                isActive: false,
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final target =
-                      (task.reminderAt ?? task.dueDate)!.toLocal();
-                  final farAhead =
-                      target.difference(DateTime.now()) >
-                      const Duration(hours: 24);
-                  if (farAhead) {
-                    final go = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text(tr('任务超过 24 小时', 'More than 24 hours away')),
-                        content: Text(
-                          tr(
-                            'Android 系统闹钟只能设定最近 24 小时内的时:分，无法指定具体日期。建议开启「设置 → 声音、提醒与通知 → 每晚 ${widget.controller.nightlyRolloverTimeLabel} 同步明日系统闹钟」，到期前一晚会自动为你订好。\n\n仍要现在先把最近的 ${target.hour.toString().padLeft(2, "0")}:${target.minute.toString().padLeft(2, "0")} 设为系统闹钟吗？',
-                            'Android system alarms only support HH:mm within the next 24 hours. Consider enabling "Settings → Sound & alerts → Daily ${widget.controller.nightlyRolloverTimeLabel} alarm sync".\n\nSet the next ${target.hour.toString().padLeft(2, "0")}:${target.minute.toString().padLeft(2, "0")} alarm anyway?',
-                          ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: Text(tr('取消', 'Cancel')),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: Text(tr('仍然设置', 'Set anyway')),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (go != true || !mounted) return;
-                  }
-                  final label = ReminderService.alarmLabel(task);
-                  final res = await ReminderService.instance
-                      .setAndroidSystemAlarm(when: target, message: label);
-                  if (res.ok) {
-                    await widget.controller.recordManualSystemAlarm(
-                      task,
-                      farAhead ? DateTime.now() : target,
-                      label,
-                    );
-                  }
-                  if (!mounted) return;
-                  final hh = target.hour.toString().padLeft(2, '0');
-                  final mm = target.minute.toString().padLeft(2, '0');
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        res.ok
-                            ? tr('已发送系统闹钟：$hh:$mm · $label',
-                                'System alarm set: $hh:$mm · $label')
-                            : (res.error ??
-                                tr('无法设置系统闹钟', 'Could not set alarm')),
-                      ),
+            if (task.reminderAt != null)
+              Builder(builder: (ctx) {
+                final badge = widget.controller.alarmBadgeForTask(task);
+                final (icon, label, active, onTap) = switch (badge) {
+                  TaskAlarmBadgeState.activeScheduled => (
+                      Icons.alarm_on_rounded,
+                      tr('闹钟已生效', 'Alarm active'),
+                      true,
+                      null,
                     ),
-                  );
-                },
-              ),
+                  TaskAlarmBadgeState.snoozed => (
+                      Icons.snooze_rounded,
+                      tr('稍后提醒中', 'Snoozed'),
+                      true,
+                      null,
+                    ),
+                  TaskAlarmBadgeState.firedToday => (
+                      Icons.alarm_off_rounded,
+                      tr('已响过', 'Fired'),
+                      false,
+                      null,
+                    ),
+                  TaskAlarmBadgeState.pendingFutureWindow => (
+                      Icons.alarm_add_outlined,
+                      tr('届时自动设闹钟', 'Auto-arms in window'),
+                      false,
+                      null,
+                    ),
+                  TaskAlarmBadgeState.missingPermission => (
+                      Icons.warning_amber_rounded,
+                      tr('待授权精确闹钟', 'Needs permission'),
+                      true,
+                      () async {
+                        await ReminderService.instance
+                            .requestExact(widget.controller.allTasks);
+                        await widget.controller.refreshBuiltInAlarmsNow();
+                      },
+                    ),
+                  TaskAlarmBadgeState.none => (
+                      Icons.notifications_none_rounded,
+                      tr('仅通知', 'Notify only'),
+                      false,
+                      null,
+                    ),
+                };
+                return _SchedulePill(
+                  icon: icon,
+                  label: label,
+                  isActive: active,
+                  onTap: onTap ?? () {},
+                );
+              }),
           ],
         ),
 

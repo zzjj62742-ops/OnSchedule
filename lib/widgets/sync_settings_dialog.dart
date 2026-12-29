@@ -20,7 +20,9 @@ import '../state/app_controller.dart';
 import 'module_settings_page.dart';
 import 'widget_settings_page.dart';
 import 'update_panel.dart';
+import '../services/built_in_alarm_service.dart';
 import '../services/reminder_service.dart';
+import 'countdown_view.dart';
 
 enum PrefPage {
   account,
@@ -30,6 +32,7 @@ enum PrefPage {
   language,
   date,
   alerts,
+  holidays,
   desktop,
   data,
   update,
@@ -44,6 +47,7 @@ String prefLabel(PrefPage p) => [
       tr('语言', 'Language'),
       tr('日期与时间', 'Date & time'),
       tr('声音、提醒与通知', 'Sound & alerts'),
+      tr('节日提醒', 'Holiday alerts'),
       tr('更多设置', 'More settings'),
       tr('同步与数据管理', 'Sync & data management'),
       tr('检查更新', 'Updates'),
@@ -100,79 +104,319 @@ class ProfileIcon extends StatelessWidget {
       child: Icon(Icons.person_rounded, size: radius * 1.25));
 }
 
-class SettingsHub extends StatelessWidget {
+class SettingsHub extends StatefulWidget {
   final AppController ctrl;
   const SettingsHub(this.ctrl, {super.key});
+
+  @override
+  State<SettingsHub> createState() => _SettingsHubState();
+}
+
+class _SettingsHubState extends State<SettingsHub> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final ctrl = widget.ctrl;
     final cs = Theme.of(context).colorScheme;
+
+    Widget sectionLabel(String title) => Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        );
+
     Widget card(List<Widget> children) => Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
             color: cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(19)),
-        child: Column(children: children));
-    Widget row(IconData icon, String label, VoidCallback tap, [Color? color]) =>
+            borderRadius: BorderRadius.circular(19),
+          ),
+          child: Column(children: children),
+        );
+
+    Widget row(
+      IconData icon,
+      String label,
+      VoidCallback tap, {
+      Color? color,
+      String? subtitle,
+    }) =>
         ListTile(
-            leading: Icon(icon, color: color ?? cs.primary),
-            title: Text(label),
-            trailing: Icon(Icons.chevron_right, size: 19, color: cs.outline),
-            onTap: tap);
+          leading: Icon(icon, color: color ?? cs.primary),
+          title: Text(label),
+          subtitle: subtitle != null
+              ? Text(
+                  subtitle,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                )
+              : null,
+          trailing: Icon(Icons.chevron_right, size: 19, color: cs.outline),
+          onTap: tap,
+        );
+
     Widget link(PrefPage p, IconData icon) =>
         row(icon, prefLabel(p), () => openSyncSettings(context, ctrl, page: p));
+
+    final searchItems = <({
+      PrefPage page,
+      IconData icon,
+      String category,
+      String keywords,
+    })>[
+      (
+        page: PrefPage.account,
+        icon: Icons.person_outline,
+        category: tr('同步与数据', 'Sync & data'),
+        keywords: '账号 昵称 头像 account profile nickname avatar',
+      ),
+      (
+        page: PrefPage.modules,
+        icon: Icons.widgets_outlined,
+        category: tr('外观与模块', 'Appearance & modules'),
+        keywords: '功能模块 导航 排序 隐藏 课表 番茄钟 四象限 倒数纪念日 modules nav reorder',
+      ),
+      (
+        page: PrefPage.widgets,
+        icon: Icons.space_dashboard_outlined,
+        category: tr('外观与模块', 'Appearance & modules'),
+        keywords: '桌面小组件 手机 widget home screen countdown pin',
+      ),
+      (
+        page: PrefPage.look,
+        icon: Icons.palette_outlined,
+        category: tr('外观与模块', 'Appearance & modules'),
+        keywords: '外观 主题 深色 浅色 夜间 跟随系统 theme dark light appearance',
+      ),
+      (
+        page: PrefPage.language,
+        icon: Icons.translate,
+        category: tr('外观与模块', 'Appearance & modules'),
+        keywords: '语言 中文 英文 language english chinese',
+      ),
+      (
+        page: PrefPage.alerts,
+        icon: Icons.alarm_outlined,
+        category: tr('闹钟与提醒', 'Alarms & alerts'),
+        keywords:
+            '声音 提醒 通知 闹钟 任务闹钟 课表闹钟 全屏 响铃 铃声 震动 测试响铃 精确提醒 省电 白名单 alarm sound ringtone fullscreen test exact battery',
+      ),
+      (
+        page: PrefPage.holidays,
+        icon: Icons.celebration_outlined,
+        category: tr('闹钟与提醒', 'Alarms & alerts'),
+        keywords:
+            '节日 法定节假日 常见节日 农历 节气 倒数日 提前7天 提前3天 收纳 holiday festival lunar countdown',
+      ),
+      (
+        page: PrefPage.date,
+        icon: Icons.schedule,
+        category: tr('闹钟与提醒', 'Alarms & alerts'),
+        keywords: '日期 时间 自动提醒 默认提醒 早上 date time morning default hour',
+      ),
+      (
+        page: PrefPage.data,
+        icon: Icons.inventory_2_outlined,
+        category: tr('同步与数据', 'Sync & data'),
+        keywords:
+            '同步 数据 WebDAV 坚果云 备份 恢复 导出 导入 冲突 日志 sync backup restore zip webdav conflict',
+      ),
+      if (Platform.isWindows)
+        (
+          page: PrefPage.desktop,
+          icon: Icons.tune,
+          category: tr('系统与关于', 'System & about'),
+          keywords: '更多设置 开机自启 静默启动 托盘 桌面 startup silent tray windows',
+        ),
+      (
+        page: PrefPage.update,
+        icon: Icons.system_update_alt,
+        category: tr('系统与关于', 'System & about'),
+        keywords: '检查更新 版本 升级 update version',
+      ),
+      (
+        page: PrefPage.about,
+        icon: Icons.info_outline,
+        category: tr('系统与关于', 'System & about'),
+        keywords: '关于 许可 开源 about license',
+      ),
+    ];
+
+    final q = _query.trim().toLowerCase();
+    final matched = q.isEmpty
+        ? const <({
+            PrefPage page,
+            IconData icon,
+            String category,
+            String keywords,
+          })>[]
+        : searchItems
+            .where((item) =>
+                prefLabel(item.page).toLowerCase().contains(q) ||
+                item.category.toLowerCase().contains(q) ||
+                item.keywords.toLowerCase().contains(q))
+            .toList();
+
     return ListenableBuilder(
-        listenable: ctrl,
-        builder: (ctx, _) => ColoredBox(
-            color: cs.surfaceContainerLow,
-            child: ListView(padding: const EdgeInsets.all(16), children: [
-              ListTile(
-                  contentPadding: const EdgeInsets.only(bottom: 18),
-                  leading: ProfileIcon(ctrl, radius: 28),
-                  title: Text(ctrl.nickname,
-                      style: Theme.of(context).textTheme.titleLarge),
-                  subtitle: Text(tr('累计完成 ${ctrl.completedCount} 项任务',
-                      '${ctrl.completedCount} tasks completed')),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      openSyncSettings(context, ctrl, page: PrefPage.account)),
-              card([
-                link(PrefPage.modules, Icons.widgets_outlined),
-                link(PrefPage.widgets, Icons.space_dashboard_outlined),
-                link(PrefPage.look, Icons.palette_outlined),
-                link(PrefPage.language, Icons.translate),
-                link(PrefPage.date, Icons.schedule),
-                link(PrefPage.alerts, Icons.notifications_none),
-                if (Platform.isWindows) link(PrefPage.desktop, Icons.tune)
-              ]),
-              card([link(PrefPage.data, Icons.inventory_2_outlined)]),
-              card([
-                row(Icons.favorite_rounded, tr('支持我们', 'Support us'),
-                    () => openSupportPage(context), Colors.redAccent),
-                row(
-                    Icons.help_outline,
-                    tr('帮助与反馈', 'Help & feedback'),
-                    () => launchUrl(Uri.parse(
-                        'https://github.com/zzjj62742-ops/OnSchedule/issues'))),
-                link(PrefPage.update, Icons.system_update_alt),
-                link(PrefPage.about, Icons.info_outline)
-              ]),
-              if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 8),
-                  child: Center(
-                    child: Text(
-                      ctrl.localApiRunning
-                          ? tr('AI 本地联动：已就绪（端口 ${ctrl.localApiPort}）',
-                              'AI local link: Ready (port ${ctrl.localApiPort})')
-                          : tr('AI 本地联动：未启动', 'AI local link: Offline'),
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: cs.outline),
-                    ),
+      listenable: ctrl,
+      builder: (ctx, _) => ColoredBox(
+        color: cs.surfaceContainerLow,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: cs.surfaceContainerLowest,
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  hintText: tr('搜索设置项…', 'Search settings...'),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
                   ),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          tooltip: tr('清除', 'Clear'),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
                 ),
-            ])));
+              ),
+            ),
+            Expanded(
+              child: q.isNotEmpty
+                  ? (matched.isEmpty
+                      ? Center(
+                          child: Text(
+                            tr('未找到匹配的设置项', 'No matching settings'),
+                            style: TextStyle(color: cs.onSurfaceVariant),
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            card([
+                              for (final item in matched)
+                                row(
+                                  item.icon,
+                                  prefLabel(item.page),
+                                  () => openSyncSettings(
+                                    context,
+                                    ctrl,
+                                    page: item.page,
+                                  ),
+                                  subtitle: item.category,
+                                ),
+                            ]),
+                          ],
+                        ))
+                  : ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        ListTile(
+                          contentPadding: const EdgeInsets.only(bottom: 14),
+                          leading: ProfileIcon(ctrl, radius: 28),
+                          title: Text(
+                            ctrl.nickname,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          subtitle: Text(
+                            tr('累计完成 ${ctrl.completedCount} 项任务',
+                                '${ctrl.completedCount} tasks completed'),
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => openSyncSettings(
+                            context,
+                            ctrl,
+                            page: PrefPage.account,
+                          ),
+                        ),
+                        sectionLabel(tr('外观与模块', 'Appearance & modules')),
+                        card([
+                          link(PrefPage.modules, Icons.widgets_outlined),
+                          link(
+                              PrefPage.widgets, Icons.space_dashboard_outlined),
+                          link(PrefPage.look, Icons.palette_outlined),
+                          link(PrefPage.language, Icons.translate),
+                        ]),
+                        sectionLabel(tr('闹钟与提醒', 'Alarms & alerts')),
+                        card([
+                          link(PrefPage.alerts, Icons.alarm_outlined),
+                          link(PrefPage.holidays, Icons.celebration_outlined),
+                          link(PrefPage.date, Icons.schedule),
+                        ]),
+                        sectionLabel(tr('同步与数据', 'Sync & data')),
+                        card([
+                          link(PrefPage.data, Icons.inventory_2_outlined),
+                        ]),
+                        sectionLabel(tr('系统与关于', 'System & about')),
+                        card([
+                          if (Platform.isWindows)
+                            link(PrefPage.desktop, Icons.tune),
+                          row(
+                            Icons.favorite_rounded,
+                            tr('支持我们', 'Support us'),
+                            () => openSupportPage(context),
+                            color: Colors.redAccent,
+                          ),
+                          row(
+                            Icons.help_outline,
+                            tr('帮助与反馈', 'Help & feedback'),
+                            () => launchUrl(Uri.parse(
+                                'https://github.com/zzjj62742-ops/OnSchedule/issues')),
+                          ),
+                          link(PrefPage.update, Icons.system_update_alt),
+                          link(PrefPage.about, Icons.info_outline),
+                        ]),
+                        if (Platform.isWindows ||
+                            Platform.isLinux ||
+                            Platform.isMacOS)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4, bottom: 8),
+                            child: Center(
+                              child: Text(
+                                ctrl.localApiRunning
+                                    ? tr('AI 本地联动：已就绪（端口 ${ctrl.localApiPort}）',
+                                        'AI local link: Ready (port ${ctrl.localApiPort})')
+                                    : tr('AI 本地联动：未启动',
+                                        'AI local link: Offline'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: cs.outline),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -217,9 +461,6 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   }
 
   String? _alarmMessage;
-  bool _runningRollover = false;
-  String? _rolloverMessage;
-  bool _canOverlay = false;
   bool _ignoringBatteryOpt = false;
 
   bool _statusIsError = false;
@@ -266,10 +507,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     _silentStart = DesktopService.instance.silentStart;
     _minimizeToTray = DesktopService.instance.minimizeToTray;
     if (Platform.isAndroid && widget.page == PrefPage.alerts) {
-      unawaited(widget.controller.refreshNightlyStatusFromNative());
-      unawaited(ReminderService.instance.canDrawOverlays().then((ok) {
-        if (mounted) setState(() => _canOverlay = ok);
-      }));
+      unawaited(widget.controller.refreshBuiltInAlarmsNow());
       unawaited(
         ReminderService.instance.isIgnoringBatteryOptimizations().then((ok) {
           if (mounted) setState(() => _ignoringBatteryOpt = ok);
@@ -675,25 +913,84 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 if (v != null) widget.controller.setDueHour(v);
               }),
         ],
+        if (p == PrefPage.holidays)
+          HolidaySettingsContent(controller: widget.controller),
         if (p == PrefPage.alerts) ...[
           SwitchListTile(
-              title: Text(tr('完成任务提示音', 'Completion sound')),
-              value: widget.controller.soundEnabled,
-              onChanged: (v) {
-                widget.controller.setSound(v);
-                setState(() {});
-              }),
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('任务闹钟', 'Task alarms')),
+            subtitle: Text(tr(
+              '开启后，明确设置了「提醒时间」的任务使用内置闹钟响铃；未设提醒时间、仅设了日期的任务仅发普通通知。',
+              'Tasks with explicit reminder times use built-in ringing alarms; date-only tasks use normal notifications.',
+            )),
+            value: widget.controller.taskAlarmEnabled,
+            onChanged: (v) async {
+              await widget.controller.setTaskAlarmEnabled(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('课程表课前闹钟', 'Class alarms')),
+            subtitle: Text(tr(
+              '开启后，已开启课前提醒的课程使用内置闹钟响铃。',
+              'Upcoming classes with reminders enabled use built-in ringing alarms.',
+            )),
+            value: widget.controller.courseAlarmEnabled,
+            onChanged: (v) async {
+              await widget.controller.setCourseAlarmEnabled(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('锁屏全屏响铃页', 'Full-screen ring screen')),
+            subtitle: Text(tr(
+              '开启时到点自动亮屏弹全屏响铃页（关闭 / 稍后5或10分钟）；关闭时改为高优先级持续响铃通知。',
+              'Show full-screen lockscreen alarm with Dismiss & Snooze 5/10m; otherwise use a high-priority notification.',
+            )),
+            value: widget.controller.fullScreenAlarmEnabled,
+            onChanged: (v) async {
+              await widget.controller.setFullScreenAlarmEnabled(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_active_outlined),
+            title: Text(tr('测试响铃', 'Test alarm')),
+            subtitle: Text(tr(
+              '使用系统默认闹钟铃声试听响铃、震动与全屏页效果',
+              'Preview ringtone, vibration, and full-screen ring UI',
+            )),
+            trailing: const Icon(Icons.play_arrow_rounded),
+            onTap: () async {
+              final ok = await widget.controller.triggerTestAlarm();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    ok
+                        ? tr('已触发测试响铃', 'Test alarm started')
+                        : tr('当前设备不支持触发测试闹钟', 'Test alarm unavailable'),
+                  ),
+                ),
+              );
+            },
+          ),
           if (mobile && Theme.of(context).platform == TargetPlatform.android) ...[
+            const Divider(height: 20),
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(tr('精确提醒', 'Exact alarms')),
               subtitle: Text(_alarmMessage ??
-                  tr('允许「闹钟和提醒」可减少延迟。未授权时仍使用普通提醒。',
-                      'Allow alarms to reduce delays. Standard reminders work without permission.')),
+                  tr('允许「闹钟和提醒」可确保内置闹钟准点响铃。',
+                      'Allow exact alarms so built-in alarms fire on time.')),
               trailing: const Icon(Icons.alarm),
               onTap: () async {
                 final ok = await ReminderService.instance
                     .requestExact(widget.controller.allTasks);
+                await widget.controller.refreshBuiltInAlarmsNow();
                 if (!mounted) return;
                 setState(() {
                   _alarmMessage = ok
@@ -702,75 +999,28 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 });
               },
             ),
-            const Divider(height: 20),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(tr(
-                  '每晚 ${widget.controller.nightlyRolloverTimeLabel} 同步明日系统闹钟',
-                  'Daily ${widget.controller.nightlyRolloverTimeLabel} system alarm sync')),
-              subtitle: Text(tr(
-                '每天定时提醒清理昨日由如期清单设定的系统闹钟，并按明日日程更新闹钟（仅处理带“如期 · ”标记的闹钟）。',
-                'Daily prompt to clear yesterday\'s OnSchedule alarms and set tomorrow\'s.',
-              )),
-              value: widget.controller.nightlyRolloverEnabled,
-              onChanged: (v) async {
-                await widget.controller.setNightlyRolloverEnabled(v);
-                if (mounted) setState(() {});
-              },
-            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              enabled: widget.controller.nightlyRolloverEnabled,
-              title: Text(tr('每晚同步时间', 'Daily sync time')),
-              subtitle: Text(tr(
-                '默认 20:00，点击可改成 21:00、22:00 或任意时刻',
-                'Default 20:00. Tap to pick any time.',
-              )),
-              trailing: Text(
-                widget.controller.nightlyRolloverTimeLabel,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: widget.controller.nightlyRolloverEnabled
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.outline,
-                    ),
-              ),
-              onTap: () async {
-                final picked = await showTimePicker(
-                  context: context,
-                  initialTime: TimeOfDay(
-                    hour: widget.controller.nightlyRolloverHour,
-                    minute: widget.controller.nightlyRolloverMinute,
-                  ),
-                );
-                if (picked == null) return;
-                await widget.controller
-                    .setNightlyRolloverTime(picked.hour, picked.minute);
-                if (mounted) setState(() {});
-              },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(tr('后台自动设置权限', 'Background alarm permission')),
+              title: Text(tr('全屏响铃权限（Android 14+）', 'Full-screen alarm permission')),
               subtitle: Text(
-                _canOverlay
-                    ? tr(
-                        '已开启：到点将直接在后台清理旧闹钟并设定明日系统闹钟（无需点击通知）。',
-                        'Enabled: system alarms roll over automatically in the background.',
-                      )
-                    : tr(
-                        '未开启：Android 10+ 会拦截后台拉起系统闹钟。点此开启「显示在其他应用上层」即可全自动执行。',
-                        'Off: tap to allow overlay permission so alarms roll over automatically without tapping notifications.',
-                      ),
+                widget.controller.canUseFullScreenIntent
+                    ? tr('已允许锁屏全屏弹出响铃界面。', 'Allowed to show full-screen alarm.')
+                    : tr('点此允许「全屏通知」，确保锁屏时能自动亮屏弹出响铃页。',
+                        'Tap to allow full-screen intents for lockscreen ringing.'),
               ),
               trailing: Icon(
-                _canOverlay ? Icons.check_circle_outline : Icons.open_in_new,
-                color: _canOverlay ? Colors.green : null,
+                widget.controller.canUseFullScreenIntent
+                    ? Icons.check_circle_outline
+                    : Icons.open_in_new,
+                color: widget.controller.canUseFullScreenIntent
+                    ? Colors.green
+                    : null,
               ),
               onTap: () async {
-                await ReminderService.instance.openOverlaySettings();
-                await Future<void>.delayed(const Duration(milliseconds: 600));
-                final ok = await ReminderService.instance.canDrawOverlays();
-                if (mounted) setState(() => _canOverlay = ok);
+                await ReminderService.instance.openFullScreenIntentSettings();
+                await Future<void>.delayed(const Duration(milliseconds: 500));
+                await widget.controller.refreshBuiltInAlarmsNow();
+                if (mounted) setState(() {});
               },
             ),
             ListTile(
@@ -778,14 +1028,10 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               title: Text(tr('省电白名单（无限制）', 'Battery optimization exemption')),
               subtitle: Text(
                 _ignoringBatteryOpt
-                    ? tr(
-                        '已加入白名单：系统不会冻结 20:00 后台定时同步。',
-                        'Exempted: system will not freeze background alarm sync.',
-                      )
-                    : tr(
-                        '未开启：国产机型可能冻结后台定时任务。点此设为「无限制」以保证按时自动设闹钟。',
-                        'Not exempted: tap to allow unrestricted background battery usage.',
-                      ),
+                    ? tr('已加入白名单：后台闹钟不会被系统冻结。',
+                        'Exempted: background alarms stay active.')
+                    : tr('未开启：国产机型可能冻结后台闹钟。点此设为「无限制」。',
+                        'Tap to allow unrestricted background battery usage.'),
               ),
               trailing: Icon(
                 _ignoringBatteryOpt
@@ -804,62 +1050,122 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(
-                tr('自启动与后台弹出界面（国产机型必开）', 'Autostart & background popup'),
-              ),
-              subtitle: Text(
-                tr(
-                  '小米/HyperOS、OPPO、vivo、华为等请点此进入应用信息，同时开启「自启动」与「后台弹出界面」权限。',
-                  'On MIUI/HyperOS, ColorOS, OriginOS, or EMUI, open app info and enable Autostart and Background pop-up.',
-                ),
-              ),
+              title: Text(tr('自启动与后台权限', 'Autostart & background settings')),
+              subtitle: Text(tr(
+                '小米/OPPO/vivo/华为等机型建议开启「自启动」，保证重启后闹钟自动恢复。',
+                'Enable Autostart on OEM ROMs so alarms restore after reboot.',
+              )),
               trailing: const Icon(Icons.open_in_new),
               onTap: () async {
                 await ReminderService.instance.openAppDetailsSettings();
               },
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              enabled: !_runningRollover,
-              title: Text(tr('立即同步今明系统闹钟', 'Sync today & tomorrow alarms now')),
-              subtitle: Text(
-                _rolloverMessage ??
-                    widget.controller.nightlyLastSummary ??
-                    tr(
-                      '当前托管 ${widget.controller.nightlyManagedCount} 个闹钟（含今日剩余与明日任务）',
-                      '${widget.controller.nightlyManagedCount} managed alarms (today remaining & tomorrow)',
-                    ),
-              ),
-              trailing: _runningRollover
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync),
-              onTap: () async {
-                setState(() => _runningRollover = true);
-                try {
-                  final res = await widget.controller
-                      .runNightlyRollover(includeToday: true);
-                  if (!mounted) return;
-                  setState(() {
-                    _rolloverMessage = res.errors.isEmpty
-                        ? tr(
-                            '已清理 ${res.dismissed} 个旧闹钟，新设 ${res.created} 个今明闹钟（保留 ${res.skippedExisting} 个）',
-                            'Cleared ${res.dismissed}, set ${res.created} (${res.skippedExisting} kept)',
-                          )
-                        : tr(
-                            '已清理 ${res.dismissed} 个，新设 ${res.created} 个，${res.errors.length} 个未完成',
-                            'Cleared ${res.dismissed}, set ${res.created}, ${res.errors.length} failed',
-                          );
-                  });
-                } finally {
-                  if (mounted) setState(() => _runningRollover = false);
-                }
-              },
-            ),
           ],
+          const Divider(height: 20),
+          ListenableBuilder(
+            listenable: widget.controller,
+            builder: (ctx, _) {
+              final cs = Theme.of(ctx).colorScheme;
+              final now = DateTime.now();
+              final todayKey = BuiltInAlarmService.dateKey(now);
+              final entries = widget.controller.windowAlarms;
+              final todayItems =
+                  entries.where((e) => e.date == todayKey).toList();
+              final tomorrowItems =
+                  entries.where((e) => e.date != todayKey).toList();
+
+              Widget group(String title, List<BuiltInAlarmEntry> list) {
+                if (list.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 4),
+                      child: Text(
+                        title,
+                        style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ),
+                    for (final item in list)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          item.status == AlarmStatus.fired
+                              ? Icons.alarm_off_rounded
+                              : item.status == AlarmStatus.snoozed
+                                  ? Icons.snooze_rounded
+                                  : Icons.alarm_on_rounded,
+                          size: 19,
+                          color: item.status == AlarmStatus.fired
+                              ? cs.outline
+                              : cs.primary,
+                        ),
+                        title: Text(
+                          '${item.formattedTime} · ${item.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${item.source == AlarmSource.course ? tr("课表", "Class") : tr("任务", "Task")} · ${switch (item.status) {
+                            AlarmStatus.scheduled => tr("已生效 · 待响铃", "Scheduled"),
+                            AlarmStatus.snoozed => tr("稍后提醒中", "Snoozed"),
+                            AlarmStatus.fired => tr("已响过", "Fired"),
+                          }}',
+                        ),
+                      ),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          tr('今明托管闹钟一览', 'Today & tomorrow alarms'),
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: widget.controller.refreshBuiltInAlarmsNow,
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: Text(tr('巡检刷新', 'Refresh')),
+                      ),
+                    ],
+                  ),
+                  if (widget.controller.builtInAlarmLastSummary != null)
+                    Text(
+                      widget.controller.builtInAlarmLastSummary!,
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  if (entries.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        tr('今明两天暂无托管闹钟', 'No alarms in today/tomorrow window'),
+                        style: TextStyle(color: cs.outline, fontSize: 13),
+                      ),
+                    )
+                  else ...[
+                    group(tr('今天', 'Today'), todayItems),
+                    group(tr('明天', 'Tomorrow'), tomorrowItems),
+                  ],
+                ],
+              );
+            },
+          ),
         ],
         if (p == PrefPage.update) UpdatePanel(widget.controller),
         if (p == PrefPage.about) ...[

@@ -497,7 +497,8 @@ void main() {
     expect(find.byTooltip('下个月'), findsOneWidget);
     await tester.tap(find.byTooltip('任务'));
     await tester.pumpAndSettle();
-    expect(find.text('收集箱'), findsWidgets);
+    expect(find.text('全部任务'), findsWidgets);
+    expect(find.text('逾期'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     ctrl.dispose();
   });

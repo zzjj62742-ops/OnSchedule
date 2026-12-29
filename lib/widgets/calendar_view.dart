@@ -3,6 +3,8 @@ import 'package:onschedule/language.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/countdown_item.dart';
+import '../models/holiday_engine.dart';
 import '../models/task_item.dart';
 import '../state/app_controller.dart';
 import 'task_detail_panel.dart';
@@ -165,9 +167,20 @@ class _CalendarViewState extends State<CalendarView> {
 
   Future<void> _openDayPopup(DateTime date) async {
     final ctrl = widget.controller;
-    final label = tr(
+    final baseLabel = tr(
         '${DateFormat('yyyy年M月d日').format(date)} · ${_weekdayLabel(date)}',
         '${DateFormat('MMM d, yyyy').format(date)} · ${_weekdayLabel(date)}');
+    final showDeco = ctrl.holidayPrefs.showCalendarDecorations;
+    final lunarInfo = showDeco ? CountdownItem.solarToLunar(date) : null;
+    final label =
+        lunarInfo != null ? '$baseLabel · ${lunarInfo.label}' : baseLabel;
+    final dayDeco = showDeco
+        ? HolidayEngine.calendarDecoration(
+            date,
+            ctrl.holidayPrefs,
+            ctrl.personalCountdowns,
+          )
+        : null;
 
     await showDialog<void>(
       context: context,
@@ -194,11 +207,15 @@ class _CalendarViewState extends State<CalendarView> {
                           Icon(Icons.event_outlined,
                               size: 20, color: cs.primary),
                           const SizedBox(width: 8),
-                          Text(
-                            label,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -234,6 +251,23 @@ class _CalendarViewState extends State<CalendarView> {
                       height: 1,
                       color: cs.outlineVariant.withAlpha(100),
                     ),
+                    if (dayDeco != null &&
+                        dayDeco.dayCountdowns.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final cd in dayDeco.dayCountdowns)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: Text(cd.emoji),
+                                label: Text(cd.title),
+                              ),
+                          ],
+                        ),
+                      ),
                     Expanded(
                       child: dayTasks.isEmpty
                           ? Center(
@@ -331,6 +365,15 @@ class _CalendarViewState extends State<CalendarView> {
                         date != null && _isSameDay(date, _selectedDay);
                     final dayTasks =
                         date != null ? _tasksForDay(date) : const <TaskItem>[];
+                    final holidayPrefs = widget.controller.holidayPrefs;
+                    final deco =
+                        (date != null && holidayPrefs.showCalendarDecorations)
+                            ? HolidayEngine.calendarDecoration(
+                                date,
+                                holidayPrefs,
+                                widget.controller.personalCountdowns,
+                              )
+                            : null;
 
                     return Expanded(
                       child: InkWell(
@@ -399,6 +442,26 @@ class _CalendarViewState extends State<CalendarView> {
                                             ),
                                           ),
                                         ),
+                                        if (deco != null &&
+                                            deco.subLabel.isNotEmpty) ...[
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              deco.subLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: deco.isHighlight
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w400,
+                                                color: deco.isHighlight
+                                                    ? cs.primary
+                                                    : cs.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                     const SizedBox(height: 3),
@@ -547,6 +610,23 @@ class _CalendarViewState extends State<CalendarView> {
                 onPressed: () => _move(1),
               ),
               const SizedBox(width: 8),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+                label: Text(
+                  tr('农历/倒数', 'Lunar'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected:
+                    widget.controller.holidayPrefs.showCalendarDecorations,
+                onSelected: (v) {
+                  widget.controller.updateHolidayPrefs(
+                    widget.controller.holidayPrefs
+                        .copyWith(showCalendarDecorations: v),
+                  );
+                },
+              ),
+              const SizedBox(width: 6),
               FilledButton.tonal(
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -725,7 +805,7 @@ class _CalendarViewState extends State<CalendarView> {
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 7,
-                    childAspectRatio: 0.9,
+                    childAspectRatio: 0.78,
                   ),
                   itemCount: totalCells,
                   itemBuilder: (_, index) {
@@ -742,6 +822,14 @@ class _CalendarViewState extends State<CalendarView> {
                     final isSelected = _isSameDay(date, _selectedDay);
                     final isToday = _isSameDay(date, today);
                     final dayTasks = _tasksForDay(date);
+                    final holidayPrefs = widget.controller.holidayPrefs;
+                    final deco = holidayPrefs.showCalendarDecorations
+                        ? HolidayEngine.calendarDecoration(
+                            date,
+                            holidayPrefs,
+                            widget.controller.personalCountdowns,
+                          )
+                        : null;
 
                     return GestureDetector(
                       onTap: () => setState(() => _selectedDay = date),
@@ -758,8 +846,8 @@ class _CalendarViewState extends State<CalendarView> {
                         child: Column(
                           children: [
                             Container(
-                              width: 22,
-                              height: 22,
+                              width: 20,
+                              height: 20,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
@@ -777,7 +865,23 @@ class _CalendarViewState extends State<CalendarView> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 2),
+                            if (deco != null && deco.subLabel.isNotEmpty)
+                              Text(
+                                deco.subLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  height: 1.15,
+                                  fontWeight: deco.isHighlight
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: deco.isHighlight
+                                      ? cs.primary
+                                      : cs.onSurfaceVariant,
+                                ),
+                              ),
+                            const SizedBox(height: 1.5),
                             ...dayTasks.take(2).map(
                                   (t) => Container(
                                     width: double.infinity,
@@ -821,7 +925,10 @@ class _CalendarViewState extends State<CalendarView> {
                       child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            '$selectedLabel · ${_weekdayLabel(_selectedDay)}',
+                            widget.controller.holidayPrefs
+                                    .showCalendarDecorations
+                                ? '$selectedLabel · ${_weekdayLabel(_selectedDay)} · ${CountdownItem.solarToLunar(_selectedDay).label}'
+                                : '$selectedLabel · ${_weekdayLabel(_selectedDay)}',
                             style: Theme.of(context)
                                 .textTheme
                                 .titleSmall

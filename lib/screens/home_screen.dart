@@ -8,6 +8,7 @@ import '../widgets/drifting_cloud.dart';
 import '../widgets/focus_timer.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:confetti/confetti.dart';
+import '../models/holiday_engine.dart';
 import '../models/nav_module.dart';
 import '../models/task_item.dart';
 import '../widgets/countdown_view.dart';
@@ -52,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : child;
 
   Timer? _dueRefresh;
+  String? _dismissedHolidayBannerKey;
   final _clock = FocusClock();
   final _quickAddCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
@@ -99,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _completed(bool finish, Future<bool> Function() undo) {
     if (!mounted) return;
     if (Platform.isAndroid) HapticFeedback.lightImpact();
-    if (finish && !MediaQuery.disableAnimationsOf(context)) _confetti.play();
+    if (!MediaQuery.disableAnimationsOf(context)) _confetti.play();
     final messenger = ScaffoldMessenger.of(context);
     messenger.removeCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
@@ -144,39 +146,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openPendingTask();
   }
 
-  bool _pendingRollover = false;
-  void _queueNightlyRollover() {
-    _pendingRollover = true;
-    widget.controller.removeListener(_runPendingRollover);
-    widget.controller.addListener(_runPendingRollover);
-    _runPendingRollover();
-  }
-
-  void _runPendingRollover() {
-    final ctrl = widget.controller;
-    if (ctrl.isLoading || !_pendingRollover) return;
-    ctrl.removeListener(_runPendingRollover);
-    _pendingRollover = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final res = await ctrl.runNightlyRollover();
-      if (!mounted) return;
-      final text = res.errors.isEmpty
-          ? tr(
-              '明日（${res.tomorrowKey}）系统闹钟已同步：清理 ${res.dismissed} 个，新设 ${res.created} 个（保留 ${res.skippedExisting} 个）',
-              'Synced alarms for ${res.tomorrowKey}: cleared ${res.dismissed}, set ${res.created} (${res.skippedExisting} kept)',
-            )
-          : tr(
-              '已清理 ${res.dismissed} 个，新设 ${res.created} 个，${res.errors.length} 个未完成',
-              'Cleared ${res.dismissed}, set ${res.created}, ${res.errors.length} failed',
-            );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(text), duration: const Duration(seconds: 5)),
-      );
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
   void _openPendingTask() {
     final ctrl = widget.controller;
     if (ctrl.isLoading || _pendingTask == null) return;
@@ -204,28 +173,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _clock.loadDurations();
     _clock.onEnd = () => announceFocus(context, _clock);
     widget.controller.completionNotice = _completed;
+    widget.controller.onAlarmNotice = (message, {isWarning = false}) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          duration: Duration(seconds: isWarning ? 4 : 2),
+          content: Text(message),
+          action: isWarning && Platform.isAndroid
+              ? SnackBarAction(
+                  label: tr('去授权', 'Grant'),
+                  onPressed: () async {
+                    await ReminderService.instance
+                        .requestExact(widget.controller.allTasks);
+                    await widget.controller.refreshBuiltInAlarmsNow();
+                  },
+                )
+              : null,
+        ),
+      );
+    };
     if (Platform.isAndroid) {
-      ReminderService.instance.onNightlyRolloverRequested =
-          _queueNightlyRollover;
       _widgetChannel.setMethodCallHandler((call) async {
         if (call.method == 'openTask') {
           _queueWidgetTask(call.arguments as String);
-        } else if (call.method == 'openRollover') {
-          _queueNightlyRollover();
         } else if (call.method == 'openCountdown') {
           _openCountdownFromWidget();
         }
       });
       _takeInitialTask();
-      _widgetChannel.invokeMethod<bool>('initialRollover').then((pending) {
-        if (pending == true && mounted) _queueNightlyRollover();
-      }).catchError((_) {});
       _widgetChannel.invokeMethod<bool>('initialCountdown').then((pending) {
         if (pending == true && mounted) _openCountdownFromWidget();
       }).catchError((_) {});
-      if (ReminderService.instance.consumePendingRolloverLaunch()) {
-        _queueNightlyRollover();
-      }
     }
     if (Platform.isWindows) _register();
     WidgetsBinding.instance.addObserver(this);
@@ -235,6 +215,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     ReminderService.instance.startForegroundWatcher(
       getTasks: () => widget.controller.allTasks,
+      getHolidayEvents: () => widget.controller.upcomingHolidayNotifications,
       onReminderTriggered: (tasks) {
         if (!mounted) return;
         if (tasks.length > 1) {
@@ -327,12 +308,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     if (Platform.isAndroid) {
       _widgetChannel.setMethodCallHandler(null);
-      if (ReminderService.instance.onNightlyRolloverRequested ==
-          _queueNightlyRollover) {
-        ReminderService.instance.onNightlyRolloverRequested = null;
-      }
     }
-    widget.controller.removeListener(_runPendingRollover);
+    widget.controller.onAlarmNotice = null;
     widget.controller.removeListener(_openPendingTask);
     widget.controller.completionNotice = null;
     _dueRefresh?.cancel();
@@ -903,6 +880,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       : null,
                   child: TaskTile(
                     isCompleting: ctrl.isCompleting(task.id),
+                    alarmBadge: ctrl.alarmBadgeForTask(task),
                     task: task,
                     list: ctrl.getListById(task.listId),
                     subtaskCount: subtasks.length,
@@ -1007,11 +985,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           )
         else ...[
           if (ctrl.activeSmartFilter == SmartFilter.today &&
-              ctrl.searchQuery.trim().isEmpty)
+              ctrl.searchQuery.trim().isEmpty) ...[
+            if (_activeHolidayBanner(ctrl) != null)
+              _buildHolidayBanner(context, ctrl, _activeHolidayBanner(ctrl)!),
             TodayCoursesBanner(
               controller: ctrl,
               onOpenTimetable: () => _navigate(2),
             ),
+          ],
           if (_isMultiSelectMode)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1275,11 +1256,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : AppBar(
                   leading: Platform.isAndroid
                       ? Builder(
-                          builder: (ctx) => IconButton(
-                              tooltip: MaterialLocalizations.of(ctx)
-                                  .openAppDrawerTooltip,
-                              icon: const UpdateBadge(child: Icon(Icons.menu)),
-                              onPressed: () => Scaffold.of(ctx).openDrawer()))
+                          builder: (ctx) {
+                            final cs = Theme.of(ctx).colorScheme;
+                            final hasOverdue =
+                                ctrl.countForSmartFilter(SmartFilter.overdue) >
+                                    0;
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 10),
+                              child: Center(
+                                child: Material(
+                                  color: hasOverdue
+                                      ? cs.errorContainer
+                                      : cs.surfaceContainerHighest,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => Scaffold.of(ctx).openDrawer(),
+                                    child: Tooltip(
+                                      message: MaterialLocalizations.of(ctx)
+                                          .openAppDrawerTooltip,
+                                      child: SizedBox(
+                                        width: 38,
+                                        height: 38,
+                                        child: Center(
+                                          child: UpdateBadge(
+                                            child: Icon(
+                                              Icons.menu,
+                                              size: 21,
+                                              color: hasOverdue
+                                                  ? cs.error
+                                                  : cs.onSurface,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          })
                       : null,
                   title: Text(_settings
                       ? tr("设置", "Settings")
@@ -1419,6 +1435,82 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: scaffold,
         );
       },
+    );
+  }
+
+  TodayHolidayBannerInfo? _activeHolidayBanner(AppController ctrl) {
+    final banner = HolidayEngine.todayBanner(DateTime.now(), ctrl.holidayPrefs);
+    if (banner == null || banner.key == _dismissedHolidayBannerKey) {
+      return null;
+    }
+    return banner;
+  }
+
+  Widget _buildHolidayBanner(
+    BuildContext context,
+    AppController ctrl,
+    TodayHolidayBannerInfo info,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.2)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _openCountdownFromWidget,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Text(info.emoji, style: const TextStyle(fontSize: 18)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      info.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            color: cs.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                    Text(
+                      info.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color:
+                                cs.onPrimaryContainer.withValues(alpha: 0.85),
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: tr('知道了', 'Dismiss'),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 16,
+                  color: cs.onPrimaryContainer,
+                ),
+                onPressed: () =>
+                    setState(() => _dismissedHolidayBannerKey = info.key),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -13,8 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/attachment_item.dart';
 import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
+import '../data/holiday_prefs_store.dart';
 import '../models/countdown_item.dart';
 import '../models/course_item.dart';
+import '../models/holiday_engine.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
@@ -137,6 +139,7 @@ class SyncService {
     required List<SubtaskItem> subtasks,
     required List<AttachmentItem> attachments,
     List<CountdownItem> countdowns = const [],
+    HolidayPreferences? holidayPrefs,
   }) {
     final sortedLists = [...lists]..sort((a, b) => a.id.compareTo(b.id));
     final sortedTasks = [...tasks]..sort((a, b) => a.id.compareTo(b.id));
@@ -152,6 +155,8 @@ class SyncService {
       'subtasks': sortedSubtasks.map((e) => e.toJson()).toList(),
       'attachments': sortedAttachments.map((e) => e.toJson()).toList(),
       'countdowns': sortedCountdowns.map((e) => e.toJson()).toList(),
+      if (holidayPrefs != null && !holidayPrefs.isDefaultUntouched)
+        'holidayPrefs': holidayPrefs.toJson(),
     });
     return sha256.convert(utf8.encode(rawJson)).toString();
   }
@@ -222,6 +227,7 @@ class SyncService {
       final localSubtasks = await db.getAllSubtasks(includeDeleted: true);
       final localAttachments = await db.getAllAttachments(includeDeleted: true);
       final localCountdowns = await CountdownStore.loadAll();
+      final localHolidayPrefs = await HolidayPrefsStore.load();
 
       final localDigest = _canonicalDigest(
         lists: localLists,
@@ -229,6 +235,7 @@ class SyncService {
         subtasks: localSubtasks,
         attachments: localAttachments,
         countdowns: localCountdowns,
+        holidayPrefs: localHolidayPrefs,
       );
 
       final prefs = await SharedPreferences.getInstance();
@@ -307,6 +314,7 @@ class SyncService {
       var remoteSubtasks = <SubtaskItem>[];
       var remoteAttachments = <AttachmentItem>[];
       var remoteCountdowns = <CountdownItem>[];
+      HolidayPreferences? remoteHolidayPrefs;
       final retired = <String>{};
       final hashes = <String, String>{};
       var hashesChanged = false;
@@ -337,6 +345,11 @@ class SyncService {
             .map((e) => CountdownItem.fromJson(Map<String, dynamic>.from(e)))
             .where((c) => c.id.isNotEmpty)
             .toList();
+        if (decoded['holidayPrefs'] is Map) {
+          remoteHolidayPrefs = HolidayPreferences.fromJson(
+            Map<String, dynamic>.from(decoded['holidayPrefs'] as Map),
+          );
+        }
       }
 
       final remoteDigest = hasRemoteSnapshot
@@ -346,6 +359,7 @@ class SyncService {
               subtasks: remoteSubtasks,
               attachments: remoteAttachments,
               countdowns: remoteCountdowns,
+              holidayPrefs: remoteHolidayPrefs,
             )
           : '';
 
@@ -376,6 +390,9 @@ class SyncService {
       );
       final mergedCountdowns =
           CountdownStore.merge(localCountdowns, remoteCountdowns);
+      final mergedHolidayPrefs = remoteHolidayPrefs == null
+          ? localHolidayPrefs
+          : HolidayPreferences.merge(localHolidayPrefs, remoteHolidayPrefs);
 
       final removed = <String, Set<String>>{};
       void exclude<T>(String table, List<T> rows, String Function(T) id,
@@ -531,6 +548,7 @@ class SyncService {
         subtasks: prunedSubtasks,
         attachments: prunedAttachments,
         countdowns: prunedCountdowns,
+        holidayPrefs: mergedHolidayPrefs,
       );
 
       final localChanged = finalDigest != localDigest;
@@ -584,6 +602,8 @@ class SyncService {
             'subtasks': prunedSubtasks.map((e) => e.toJson()).toList(),
             'attachments': prunedAttachments.map((e) => e.toJson()).toList(),
             'countdowns': prunedCountdowns.map((e) => e.toJson()).toList(),
+            if (!mergedHolidayPrefs.isDefaultUntouched)
+              'holidayPrefs': mergedHolidayPrefs.toJson(),
           };
           final jsonBytes =
               Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -610,6 +630,9 @@ class SyncService {
             subtasks: prunedSubtasks,
             attachments: prunedAttachments);
         await CountdownStore.replaceAll(prunedCountdowns);
+        if (!mergedHolidayPrefs.isDefaultUntouched) {
+          await HolidayPrefsStore.save(mergedHolidayPrefs);
+        }
       } else {
         await db.verifySnapshot(expected);
       }

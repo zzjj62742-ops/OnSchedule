@@ -12,18 +12,20 @@ import 'package:uuid/uuid.dart';
 import '../models/attachment_item.dart';
 import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
+import '../data/holiday_prefs_store.dart';
 import '../models/countdown_item.dart';
 import '../models/course_item.dart';
+import '../models/holiday_engine.dart';
 import '../models/nav_module.dart';
 import '../models/subtask_item.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
 import '../services/attachment_service.dart';
 import '../services/backup.dart';
+import '../services/built_in_alarm_service.dart';
 import '../services/database_service.dart';
 import '../services/desktop_service.dart';
 import '../services/local_api_service.dart';
-import '../services/nightly_alarm_service.dart';
 import '../services/reminder_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
@@ -41,6 +43,7 @@ enum TaskSort {
 
 enum SmartFilter {
   all,
+  overdue,
   today,
   next7Days,
   calendar,
@@ -67,23 +70,35 @@ class AppController extends ChangeNotifier {
   final _uuid = const Uuid();
   final DatabaseService _db;
   final VoidCallback? onCompleted, onFinish, onAlarm;
+  void Function(String message, {bool isWarning})? onAlarmNotice;
   final bool enableLocalApi;
   LocalApiService? _localApi;
   bool get localApiRunning => _localApi?.isRunning ?? false;
   int? get localApiPort => _localApi?.port;
-  bool _rollingOver = false;
-  bool get nightlyRolloverEnabled =>
-      ReminderService.instance.nightlyRolloverEnabled;
-  int get nightlyRolloverHour => ReminderService.instance.nightlyRolloverHour;
-  int get nightlyRolloverMinute =>
-      ReminderService.instance.nightlyRolloverMinute;
-  String get nightlyRolloverTimeLabel =>
-      ReminderService.instance.nightlyRolloverTimeLabel;
-  String? get nightlyLastDate =>
-      _prefs?.getString(NightlyAlarmService.prefLastDate);
-  String? get nightlyLastSummary =>
-      _prefs?.getString(NightlyAlarmService.prefLastSummary);
-  int get nightlyManagedCount => NightlyAlarmService.loadRegistry(_prefs).length;
+
+  List<BuiltInAlarmEntry> _windowAlarms = [];
+  bool _canScheduleExactAlarms = true;
+  bool _canUseFullScreenIntent = true;
+  bool _syncingBuiltInAlarms = false;
+
+  List<BuiltInAlarmEntry> get windowAlarms => List.unmodifiable(_windowAlarms);
+  bool get canScheduleExactAlarms => _canScheduleExactAlarms;
+  bool get canUseFullScreenIntent => _canUseFullScreenIntent;
+  bool get taskAlarmEnabled => ReminderService.instance.taskAlarmEnabled;
+  bool get courseAlarmEnabled => ReminderService.instance.courseAlarmEnabled;
+  bool get fullScreenAlarmEnabled =>
+      ReminderService.instance.fullScreenAlarmEnabled;
+  String? get builtInAlarmLastSummary =>
+      _prefs?.getString(BuiltInAlarmService.prefLastAuditSummary);
+
+  TaskAlarmBadgeState alarmBadgeForTask(TaskItem task) =>
+      BuiltInAlarmService.badgeForTask(
+        task: task,
+        now: DateTime.now(),
+        taskAlarmEnabled: taskAlarmEnabled,
+        canScheduleExact: _canScheduleExactAlarms,
+        windowEntries: _windowAlarms,
+      );
 
   static const _kCourseSettingsKey = 'course_table_settings_v1';
   List<CourseItem> _courses = [];
@@ -106,29 +121,55 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static const String _kShowPublicHolidaysKey =
-      'countdown_show_public_holidays_v1';
-  static const String _kShowImportantFestivalsKey =
-      'countdown_show_important_festivals_v1';
-  bool _showPublicHolidays = false;
-  bool _showImportantFestivals = false;
-  bool get showPublicHolidays => _showPublicHolidays;
-  bool get showImportantFestivals => _showImportantFestivals;
+  HolidayPreferences _holidayPrefs = HolidayPreferences.defaults();
+  HolidayPreferences get holidayPrefs => _holidayPrefs;
 
-  Future<void> setShowPublicHolidays(bool value) async {
-    _showPublicHolidays = value;
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
-    await prefs.setBool(_kShowPublicHolidaysKey, value);
+  bool get showPublicHolidays => _holidayPrefs.showPublicHolidays;
+  bool get showImportantFestivals => _holidayPrefs.showCommonFestivals;
+
+  List<HolidayNotificationEvent> get upcomingHolidayNotifications =>
+      HolidayEngine.buildUpcomingNotifications(DateTime.now(), _holidayPrefs);
+
+  List<CountdownItem> get personalCountdowns =>
+      _countdowns.where((c) => !c.isDeleted).toList(growable: false);
+
+  Future<void> updateHolidayPrefs(HolidayPreferences next) async {
+    _holidayPrefs = next.copyWith(updatedAt: DateTime.now().toUtc());
+    await HolidayPrefsStore.save(_holidayPrefs, _prefs);
     notifyListeners();
     unawaited(_refreshWidget());
+    unawaited(
+      ReminderService.instance.rescheduleAll(
+        _tasks,
+        holidayEvents: upcomingHolidayNotifications,
+      ),
+    );
+    _scheduleAutoSync();
+  }
+
+  Future<void> setShowPublicHolidays(bool value) async {
+    await updateHolidayPrefs(_holidayPrefs.copyWith(showPublicHolidays: value));
   }
 
   Future<void> setShowImportantFestivals(bool value) async {
-    _showImportantFestivals = value;
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
-    await prefs.setBool(_kShowImportantFestivalsKey, value);
-    notifyListeners();
-    unawaited(_refreshWidget());
+    await updateHolidayPrefs(_holidayPrefs.copyWith(showCommonFestivals: value));
+  }
+
+  Future<void> setBuiltInHolidayOverride(
+    String id, {
+    bool? isPinned,
+    String? notes,
+  }) async {
+    final current = _holidayPrefs.overrides[id] ?? const HolidayOverride();
+    final updated = current.copyWith(isPinned: isPinned, notes: notes);
+    final nextOverrides =
+        Map<String, HolidayOverride>.from(_holidayPrefs.overrides);
+    if (updated.isEmpty) {
+      nextOverrides.remove(id);
+    } else {
+      nextOverrides[id] = updated;
+    }
+    await updateHolidayPrefs(_holidayPrefs.copyWith(overrides: nextOverrides));
   }
 
   List<CountdownItem> _countdowns = [];
@@ -136,9 +177,7 @@ class AppController extends ChangeNotifier {
     final now = DateTime.now();
     final active = <CountdownItem>[
       ..._countdowns.where((c) => !c.isDeleted),
-      if (_showPublicHolidays) ...CountdownItem.buildPublicHolidays(now),
-      if (_showImportantFestivals)
-        ...CountdownItem.buildImportantFestivals(now),
+      ...HolidayEngine.buildEnabledCountdownItems(now, _holidayPrefs),
     ];
     active.sort((a, b) {
       if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
@@ -163,6 +202,11 @@ class AppController extends ChangeNotifier {
     if (_widgetCountdownId != null) {
       for (final c in active) {
         if (c.id == _widgetCountdownId) return c;
+      }
+    }
+    if (_holidayPrefs.preferPersonalForHeroAndWidget) {
+      for (final c in active) {
+        if (c.isPinned || !c.isBuiltIn) return c;
       }
     }
     return active.first;
@@ -321,13 +365,13 @@ class AppController extends ChangeNotifier {
     return (success: res.success, message: res.message);
   }
 
-  List<TaskItem> _courseReminderVirtualTasks(DateTime refNow, int daysAhead) {
+  List<BuiltInAlarmEntry> _courseAlarmCandidates(DateTime refNow) {
     if (!_courseSettings.reminderEnabled || _courses.isEmpty) return const [];
     final local = refNow.toLocal();
-    final created = DateTime.now().toUtc();
-    final out = <TaskItem>[];
-    for (var offset = 0; offset <= daysAhead; offset++) {
+    final out = <BuiltInAlarmEntry>[];
+    for (var offset = 0; offset <= 1; offset++) {
       final day = DateTime(local.year, local.month, local.day + offset);
+      final dKey = BuiltInAlarmService.dateKey(day);
       final dayCourses = _courseSettings.coursesForDate(day, _courses);
       for (final c in dayCourses) {
         final start = _courseSettings.startTimeFor(day, c);
@@ -335,45 +379,31 @@ class AppController extends ChangeNotifier {
         final remindAt = start.subtract(
           Duration(minutes: _courseSettings.reminderMinutesBefore),
         );
-        out.add(TaskItem(
-          id: 'course_${c.id}_${NightlyAlarmService.dateKey(day)}',
-          listId: TaskList.inboxId,
+        if (!BuiltInAlarmService.isInWindow(
+            BuiltInAlarmService.dateKey(remindAt), local)) {
+          continue;
+        }
+        final localRemind = remindAt.toLocal();
+        out.add(BuiltInAlarmEntry(
+          id: 'course_${c.id}_$dKey',
+          source: AlarmSource.course,
           title: c.name,
-          dueDate: start.toUtc(),
-          reminderAt: remindAt.toUtc(),
-          isFixed: true,
-          createdAt: created,
-          updatedAt: created,
+          date: BuiltInAlarmService.dateKey(localRemind),
+          hour: localRemind.hour,
+          minute: localRemind.minute,
+          triggerAtMs: localRemind.millisecondsSinceEpoch,
         ));
       }
     }
     return out;
   }
 
-  List<ManagedAlarm> _upcomingNativeAlarms() {
-    final now = DateTime.now().toLocal();
-    final cutoff = DateTime(now.year, now.month, now.day + 14);
-    final out = <ManagedAlarm>[];
-    final combined = <TaskItem>[
-      ..._tasks,
-      ..._courseReminderVirtualTasks(now, 14),
-    ];
-    for (final t in combined) {
-      if (t.isCompleted || t.isTrashed || t.isDeleted) continue;
-      final when = ReminderService.instance.effectiveTime(t)?.toLocal();
-      if (when == null || when.isAfter(cutoff)) continue;
-      out.add(ManagedAlarm(
-        taskId: t.id,
-        date: NightlyAlarmService.dateKey(when),
-        hour: when.hour,
-        minute: when.minute,
-        message: NightlyAlarmService.formatLabel(t),
-      ));
-    }
-    return out;
-  }
-
-  Future<void> _persistAlarmSnapshots({List<ManagedAlarm>? managed}) async {
+  Future<void> _persistAlarmSnapshots({
+    TaskItem? changedTask,
+    DateTime? previousReminderAt,
+    bool removed = false,
+    bool emitFeedback = false,
+  }) async {
     if (enableLocalApi &&
         (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       await LocalApiService.writeActiveReminders(
@@ -381,191 +411,177 @@ class AppController extends ChangeNotifier {
         ReminderService.instance.effectiveTime,
       );
     }
-    if (Platform.isAndroid) {
-      await ReminderService.instance.configureNativeNightlyRollover(
-        enabled: nightlyRolloverEnabled,
-        hour: nightlyRolloverHour,
-        minute: nightlyRolloverMinute,
-        upcomingTasks: _upcomingNativeAlarms(),
-        managed: managed,
-      );
-    }
-  }
-
-  Future<void> refreshNightlyStatusFromNative() async {
-    if (!Platform.isAndroid) return;
-    final st = await ReminderService.instance.getNativeNightlyRolloverStatus();
-    if (st == null) return;
-    await NightlyAlarmService.saveRegistry(_prefs, st.managed);
-    if (st.lastDate.isNotEmpty) {
-      await _prefs?.setString(NightlyAlarmService.prefLastDate, st.lastDate);
-    }
-    if (st.lastSummary.isNotEmpty) {
-      await _prefs?.setString(
-          NightlyAlarmService.prefLastSummary, st.lastSummary);
-    }
-    notifyListeners();
-  }
-
-  Future<void> setNightlyRolloverEnabled(bool enabled) async {
-    await ReminderService.instance.setNightlyRolloverEnabled(enabled);
-    await _persistAlarmSnapshots();
-    notifyListeners();
-  }
-
-  Future<void> setNightlyRolloverTime(int hour, int minute) async {
-    await ReminderService.instance.setNightlyRolloverTime(hour, minute);
-    await _persistAlarmSnapshots();
-    notifyListeners();
-  }
-
-  Future<void> recordManualSystemAlarm(
-    TaskItem task,
-    DateTime when,
-    String message,
-  ) async {
-    await refreshNightlyStatusFromNative();
-    await NightlyAlarmService.recordManualAlarm(
-      _prefs,
-      ManagedAlarm(
-        taskId: task.id,
-        date: NightlyAlarmService.dateKey(when),
-        hour: when.toLocal().hour,
-        minute: when.toLocal().minute,
-        message: message,
-      ),
-    );
-    await _persistAlarmSnapshots(
-      managed: NightlyAlarmService.loadRegistry(_prefs),
-    );
-    notifyListeners();
-  }
-
-  Future<void> _autoCatchUpSystemAlarms() async {
-    if (!Platform.isAndroid || !nightlyRolloverEnabled || _rollingOver) return;
+    if (_syncingBuiltInAlarms) return;
+    _syncingBuiltInAlarms = true;
     try {
-      await refreshNightlyStatusFromNative();
-      final refNow = DateTime.now();
-      final existing = NightlyAlarmService.loadRegistry(_prefs);
-      final plan = NightlyAlarmService.planRollover(
-        now: refNow,
-        tasks: <TaskItem>[..._tasks, ..._courseReminderVirtualTasks(refNow, 2)],
+      final now = DateTime.now();
+      var existing = BuiltInAlarmService.loadRegistry(_prefs);
+      if (Platform.isAndroid) {
+        final nativeStatus =
+            await ReminderService.instance.getBuiltInAlarmsStatus();
+        if (nativeStatus != null) {
+          existing = nativeStatus.entries;
+          _canScheduleExactAlarms = nativeStatus.canScheduleExact;
+          _canUseFullScreenIntent = nativeStatus.canUseFullScreenIntent;
+        }
+      }
+      final plan = BuiltInAlarmService.reconcileWindow(
+        now: now,
+        tasks: _tasks,
+        courseCandidates: _courseAlarmCandidates(now),
         existing: existing,
-        effectiveTimeOf: ReminderService.instance.effectiveTime,
-        includeToday: true,
+        taskAlarmEnabled: taskAlarmEnabled,
+        courseAlarmEnabled: courseAlarmEnabled,
       );
-      if (plan.toDismiss.isEmpty && plan.toSet.isEmpty) return;
-      await runNightlyRollover(now: refNow, includeToday: true);
+      _windowAlarms = plan.windowEntries;
+      await BuiltInAlarmService.saveRegistry(_prefs, plan.windowEntries);
+
+      final scheduledCount = plan.windowEntries
+          .where((e) =>
+              e.status == AlarmStatus.scheduled ||
+              e.status == AlarmStatus.snoozed)
+          .length;
+      final firedCount = plan.windowEntries
+          .where((e) => e.status == AlarmStatus.fired)
+          .length;
+      final summary = tr(
+        '今明生效 $scheduledCount 个 · 已响过 $firedCount 个 · 已清理 ${plan.toCancel.length} 个',
+        '$scheduledCount active · $firedCount fired · ${plan.toCancel.length} cleared',
+      );
+      await _prefs?.setString(BuiltInAlarmService.prefLastAuditSummary, summary);
+
+      if (Platform.isAndroid) {
+        final res = await ReminderService.instance.syncBuiltInAlarms(
+          entries: plan.windowEntries,
+          fullScreenEnabled: fullScreenAlarmEnabled,
+        );
+        _canScheduleExactAlarms = res.canScheduleExact;
+      }
+
+      if (emitFeedback && changedTask != null) {
+        _emitAlarmFeedback(
+          changedTask: changedTask,
+          previousReminderAt: previousReminderAt,
+          removed: removed,
+          now: now,
+        );
+      }
+      if (!_disposed) notifyListeners();
     } catch (e) {
-      debugPrint('autoCatchUpSystemAlarms: $e');
-    }
-  }
-
-  Future<RolloverResult> runNightlyRollover({
-    DateTime? now,
-    bool includeToday = true,
-  }) async {
-    if (_rollingOver) {
-      return RolloverResult(
-        tomorrowKey: NightlyAlarmService.dateKey(
-          (now ?? DateTime.now()).add(const Duration(days: 1)),
-        ),
-        dismissed: 0,
-        created: 0,
-        skippedExisting: 0,
-        errors: [tr('正在同步闹钟，请稍候', 'Alarm sync already running')],
-      );
-    }
-    _rollingOver = true;
-    try {
-      final refNow = now ?? DateTime.now();
-      await refreshNightlyStatusFromNative();
-      final existing = NightlyAlarmService.loadRegistry(_prefs);
-      final plan = NightlyAlarmService.planRollover(
-        now: refNow,
-        tasks: <TaskItem>[..._tasks, ..._courseReminderVirtualTasks(refNow, 2)],
-        existing: existing,
-        effectiveTimeOf: ReminderService.instance.effectiveTime,
-        includeToday: includeToday,
-      );
-
-      final nextRegistry = <ManagedAlarm>[...plan.keep];
-      var dismissed = 0;
-      var created = 0;
-      final errors = <String>[];
-
-      for (final old in plan.toDismiss) {
-        final res = await ReminderService.instance
-            .dismissAndroidSystemAlarm(message: old.message);
-        if (res.ok) {
-          dismissed++;
-        } else {
-          nextRegistry.add(old);
-          errors.add(
-            tr('未清理「${old.message}」：${res.error ?? "失败"}',
-                'Could not dismiss "${old.message}": ${res.error ?? "error"}'),
-          );
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      }
-
-      final tLocal = refNow.toLocal();
-      final todayKey = NightlyAlarmService.dateKey(tLocal);
-      for (final item in plan.toSet) {
-        final dayOffset = item.date == todayKey ? 0 : 1;
-        final base = DateTime(tLocal.year, tLocal.month, tLocal.day + dayOffset);
-        final when = DateTime(
-          base.year,
-          base.month,
-          base.day,
-          item.hour,
-          item.minute,
-        );
-        final res = await ReminderService.instance.setAndroidSystemAlarm(
-          when: when,
-          message: item.message,
-          skipUi: true,
-        );
-        if (res.ok) {
-          created++;
-          nextRegistry.add(item);
-        } else {
-          errors.add(
-            tr('未设置「${item.formattedTime} ${item.message}」：${res.error ?? "失败"}',
-                'Could not set "${item.formattedTime} ${item.message}": ${res.error ?? "error"}'),
-          );
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      }
-
-      await NightlyAlarmService.saveRegistry(_prefs, nextRegistry);
-      final summary = errors.isEmpty
-          ? tr(
-              '已清理 $dismissed 个旧闹钟，新设 $created 个今明闹钟（保留 ${plan.keep.length} 个未变动）',
-              'Cleared $dismissed old alarms, set $created for today & tomorrow (${plan.keep.length} unchanged)',
-            )
-          : tr(
-              '已清理 $dismissed 个，新设 $created 个，${errors.length} 个失败',
-              'Cleared $dismissed, set $created, ${errors.length} failed',
-            );
-      await _prefs?.setString(
-        NightlyAlarmService.prefLastDate,
-        NightlyAlarmService.dateKey(refNow),
-      );
-      await _prefs?.setString(NightlyAlarmService.prefLastSummary, summary);
-      await _persistAlarmSnapshots(managed: nextRegistry);
-      notifyListeners();
-      return RolloverResult(
-        tomorrowKey: plan.tomorrowKey,
-        dismissed: dismissed,
-        created: created,
-        skippedExisting: plan.keep.length,
-        errors: errors,
-      );
+      debugPrint('persistAlarmSnapshots: $e');
     } finally {
-      _rollingOver = false;
+      _syncingBuiltInAlarms = false;
     }
   }
+
+  String _relativeAlarmLabel(DateTime dt, DateTime now) {
+    final local = dt.toLocal();
+    final todayKey = BuiltInAlarmService.dateKey(now);
+    final dKey = BuiltInAlarmService.dateKey(local);
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final dayLabel = dKey == todayKey ? tr('今天', 'Today') : tr('明天', 'Tomorrow');
+    return '$dayLabel $hh:$mm';
+  }
+
+  void _emitAlarmFeedback({
+    required TaskItem changedTask,
+    required DateTime? previousReminderAt,
+    required bool removed,
+    required DateTime now,
+  }) {
+    if (!taskAlarmEnabled) return;
+    final nextRem = changedTask.reminderAt?.toLocal();
+    final prevRem = previousReminderAt?.toLocal();
+    final title = BuiltInAlarmService.cleanTitle(changedTask.title);
+    final nextInWindow = nextRem != null &&
+        BuiltInAlarmService.isInWindow(
+            BuiltInAlarmService.dateKey(nextRem), now);
+    final prevInWindow = prevRem != null &&
+        BuiltInAlarmService.isInWindow(
+            BuiltInAlarmService.dateKey(prevRem), now);
+
+    if (removed || changedTask.isCompleted || changedTask.isTrashed || changedTask.isDeleted) {
+      if (prevInWindow) {
+        onAlarmNotice?.call(
+          tr('⏰ 已取消闹钟：${_relativeAlarmLabel(prevRem, now)} · $title',
+              '⏰ Alarm cancelled: ${_relativeAlarmLabel(prevRem, now)} · $title'),
+        );
+      }
+      return;
+    }
+    if (nextRem == null) {
+      if (prevInWindow) {
+        onAlarmNotice?.call(
+          tr('⏰ 已取消闹钟：${_relativeAlarmLabel(prevRem, now)} · $title',
+              '⏰ Alarm cancelled: ${_relativeAlarmLabel(prevRem, now)} · $title'),
+        );
+      }
+      return;
+    }
+    if (nextInWindow && nextRem.isAfter(now)) {
+      if (!_canScheduleExactAlarms && Platform.isAndroid) {
+        onAlarmNotice?.call(
+          tr('⚠️ 未获精确闹钟权限，闹钟可能延迟（点此授权）',
+              '⚠️ Exact alarm permission missing; tap to enable'),
+          isWarning: true,
+        );
+        return;
+      }
+      if (prevRem != null && prevRem != nextRem && prevInWindow) {
+        final oldHh =
+            '${prevRem.hour.toString().padLeft(2, '0')}:${prevRem.minute.toString().padLeft(2, '0')}';
+        final newHh =
+            '${nextRem.hour.toString().padLeft(2, '0')}:${nextRem.minute.toString().padLeft(2, '0')}';
+        onAlarmNotice?.call(
+          tr('⏰ 闹钟已更新：$oldHh → $newHh（旧闹钟已清理）',
+              '⏰ Alarm updated: $oldHh → $newHh (old alarm cleared)'),
+        );
+      } else {
+        onAlarmNotice?.call(
+          tr('⏰ 闹钟已设好：${_relativeAlarmLabel(nextRem, now)} · $title',
+              '⏰ Alarm set: ${_relativeAlarmLabel(nextRem, now)} · $title'),
+        );
+      }
+      return;
+    }
+    if (nextRem.isAfter(now)) {
+      onAlarmNotice?.call(
+        tr('📅 提醒已保存，进入今明窗口后将自动设好闹钟',
+            '📅 Reminder saved; alarm will arm automatically in the 2-day window'),
+      );
+    }
+  }
+
+  Future<void> refreshBuiltInAlarmsNow() async {
+    await _persistAlarmSnapshots();
+  }
+
+  Future<void> setTaskAlarmEnabled(bool enabled) async {
+    await ReminderService.instance.setTaskAlarmEnabled(enabled);
+    await _persistAlarmSnapshots();
+    await ReminderService.instance.rescheduleAll(
+      _tasks,
+      holidayEvents: upcomingHolidayNotifications,
+    );
+    notifyListeners();
+  }
+
+  Future<void> setCourseAlarmEnabled(bool enabled) async {
+    await ReminderService.instance.setCourseAlarmEnabled(enabled);
+    await _persistAlarmSnapshots();
+    notifyListeners();
+  }
+
+  Future<void> setFullScreenAlarmEnabled(bool enabled) async {
+    await ReminderService.instance.setFullScreenAlarmEnabled(enabled);
+    await _persistAlarmSnapshots();
+    notifyListeners();
+  }
+
+  Future<bool> triggerTestAlarm() => ReminderService.instance.triggerTestAlarm(
+        fullScreenEnabled: fullScreenAlarmEnabled,
+      );
 
   void Function(bool, Future<bool> Function())? completionNotice;
   SharedPreferences? _prefs;
@@ -721,7 +737,9 @@ class AppController extends ChangeNotifier {
     if (_activeSmartFilter != null) {
       switch (_activeSmartFilter!) {
         case SmartFilter.all:
-          return tr('收集箱', 'Inbox');
+          return tr('全部任务', 'All tasks');
+        case SmartFilter.overdue:
+          return tr('逾期', 'Overdue');
         case SmartFilter.today:
           return tr('今天', 'Today');
         case SmartFilter.next7Days:
@@ -910,6 +928,10 @@ class AppController extends ChangeNotifier {
         case SmartFilter.all:
           items = items.where((t) => !_finished(t) && !t.isTrashed);
           break;
+        case SmartFilter.overdue:
+          items = items.where((t) =>
+              !_finished(t) && !t.isTrashed && !t.isDeleted && t.isOverdue);
+          break;
         case SmartFilter.today:
           items = items.where((t) {
             if (_finished(t) || t.isTrashed || t.dueDate == null) return false;
@@ -1048,7 +1070,10 @@ class AppController extends ChangeNotifier {
     }
     if (loadError == null) {
       try {
-        await ReminderService.instance.rescheduleAll(_tasks);
+        await ReminderService.instance.rescheduleAll(
+          _tasks,
+          holidayEvents: upcomingHolidayNotifications,
+        );
       } catch (e) {
         debugPrint(e.runtimeType.toString());
       }
@@ -1087,7 +1112,7 @@ class AppController extends ChangeNotifier {
     if (_webDavConfig.isConfigured && _webDavConfig.autoSync) {
       unawaited(syncNow(silent: true));
     } else if (Platform.isAndroid) {
-      unawaited(_autoCatchUpSystemAlarms());
+      unawaited(_persistAlarmSnapshots());
     }
   }
 
@@ -1131,9 +1156,7 @@ class AppController extends ChangeNotifier {
     _loadCourseSettings();
     _loadNavModules();
     _widgetCountdownId = _prefs?.getString(_kWidgetCountdownIdKey);
-    _showPublicHolidays = _prefs?.getBool(_kShowPublicHolidaysKey) ?? false;
-    _showImportantFestivals =
-        _prefs?.getBool(_kShowImportantFestivalsKey) ?? false;
+    _holidayPrefs = await HolidayPrefsStore.load(_prefs);
     _countdowns = await CountdownStore.loadAll();
     _lists = await _db.getAllLists();
     _courses = await _db.getAllCourses();
@@ -1156,7 +1179,10 @@ class AppController extends ChangeNotifier {
     _subtasks = await _db.getAllSubtasks();
     _attachments = await _db.getAllAttachments();
     if (rescheduleReminders) {
-      await ReminderService.instance.rescheduleAll(_tasks);
+      await ReminderService.instance.rescheduleAll(
+        _tasks,
+        holidayEvents: upcomingHolidayNotifications,
+      );
     }
     unawaited(_persistAlarmSnapshots());
   }
@@ -1326,6 +1352,12 @@ class AppController extends ChangeNotifier {
     _selectedTaskId = task.id;
     notifyListeners();
     _scheduleAutoSync();
+    unawaited(
+      _persistAlarmSnapshots(
+        changedTask: task,
+        emitFeedback: task.reminderAt != null,
+      ),
+    );
     return task;
   }
 
@@ -1363,6 +1395,9 @@ class AppController extends ChangeNotifier {
         _scheduleAutoSync();
         unawaited(_refreshWidget());
         await ReminderService.instance.scheduleForTask(saved);
+        if (patch.title != null && saved.reminderAt != null) {
+          unawaited(_persistAlarmSnapshots());
+        }
       } catch (e) {
         if (!_disposed) {
           saveError = tr('编辑未能保存，请重试', 'Could not save edits. Retry.');
@@ -1384,28 +1419,13 @@ class AppController extends ChangeNotifier {
     if (enableLocalApi && Platform.isWindows) {
       unawaited(LocalApiService.cancelWindowsTaskAlarms(ids));
     }
-    if (Platform.isAndroid) {
-      await refreshNightlyStatusFromNative();
-      final existing = NightlyAlarmService.loadRegistry(_prefs);
-      final toDismiss = existing.where((m) => ids.contains(m.taskId)).toList();
-      if (toDismiss.isEmpty) return;
-      final remaining = existing.where((m) => !ids.contains(m.taskId)).toList();
-      for (final m in toDismiss) {
-        final res = await ReminderService.instance
-            .dismissAndroidSystemAlarm(message: m.message);
-        if (!res.ok) {
-          remaining.add(m);
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      }
-      await NightlyAlarmService.saveRegistry(_prefs, remaining);
-      await _persistAlarmSnapshots(managed: remaining);
-    }
+    unawaited(_persistAlarmSnapshots());
   }
 
   Future<void> updateTask(TaskItem updated) async {
     await _writes;
     final latest = _tasks.where((t) => t.id == updated.id).firstOrNull;
+    final previousReminder = latest?.reminderAt;
     if (latest != null && updated.updatedAt.isBefore(latest.updatedAt)) {
       updated = updated.copyWith(title: latest.title, notes: latest.notes);
     }
@@ -1416,9 +1436,20 @@ class AppController extends ChangeNotifier {
     unawaited(_refreshWidget());
     notifyListeners();
     _scheduleAutoSync();
-    if (saved.isCompleted || saved.isTrashed || saved.isDeleted) {
-      unawaited(_cleanupAlarmsForTasks([saved.id]));
-    }
+    final reminderChanged = previousReminder != saved.reminderAt ||
+        saved.isCompleted ||
+        saved.isTrashed ||
+        saved.isDeleted ||
+        (latest != null && latest.title != saved.title);
+    unawaited(
+      _persistAlarmSnapshots(
+        changedTask: saved,
+        previousReminderAt: previousReminder,
+        removed: saved.isCompleted || saved.isTrashed || saved.isDeleted,
+        emitFeedback: reminderChanged &&
+            (previousReminder != null || saved.reminderAt != null),
+      ),
+    );
   }
 
   Future<void> toggleTaskPinned(TaskItem task) async {
@@ -1828,7 +1859,7 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       }
       if (result.success && Platform.isAndroid) {
-        unawaited(_autoCatchUpSystemAlarms());
+        unawaited(_persistAlarmSnapshots());
       }
       _syncStatusMessage = result.message;
       return result;
@@ -1861,6 +1892,7 @@ class AppController extends ChangeNotifier {
       'courseSettings': _courseSettings.toJson(),
       'semesterArchives': semesterArchives.map((e) => e.toJson()).toList(),
       'countdowns': countdownItems.map((e) => e.toJson()).toList(),
+      'holidayPrefs': _holidayPrefs.toJson(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -1935,6 +1967,14 @@ class AppController extends ChangeNotifier {
         final mergedCountdowns =
             CountdownStore.merge(existingCountdowns, incomingCountdowns);
         await CountdownStore.replaceAll(mergedCountdowns);
+      }
+      if (data['holidayPrefs'] is Map) {
+        final incomingHoliday = HolidayPreferences.fromJson(
+          Map<String, dynamic>.from(data['holidayPrefs'] as Map),
+        );
+        final mergedHoliday =
+            HolidayPreferences.merge(_holidayPrefs, incomingHoliday);
+        await HolidayPrefsStore.save(mergedHoliday, _prefs);
       }
       await _reloadFromDb(rescheduleReminders: true);
       notifyListeners();

@@ -27,6 +27,7 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
             for (final v in SmartFilter.values) {
               final label = switch (v) {
                 SmartFilter.all => tr('全部任务', 'All tasks'),
+                SmartFilter.overdue => tr('逾期', 'Overdue'),
                 SmartFilter.today => tr('今日', 'Today'),
                 SmartFilter.next7Days => tr('未来 7 天', 'Next 7 days'),
                 SmartFilter.calendar => tr('日历', 'Calendar'),

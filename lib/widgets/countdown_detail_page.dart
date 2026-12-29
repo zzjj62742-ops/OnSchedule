@@ -1,12 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../language.dart';
 import '../models/countdown_item.dart';
+import '../models/holiday_engine.dart';
 import '../state/app_controller.dart';
 
-class CountdownDetailPage extends StatefulWidget {
+class CountdownDetailPage extends StatelessWidget {
   final AppController controller;
   final String countdownId;
   final Future<void> Function(CountdownItem item) onEdit;
@@ -20,39 +19,53 @@ class CountdownDetailPage extends StatefulWidget {
     required this.onDelete,
   });
 
-  @override
-  State<CountdownDetailPage> createState() => _CountdownDetailPageState();
-}
-
-class _CountdownDetailPageState extends State<CountdownDetailPage> {
-  Timer? _ticker;
-  DateTime _now = DateTime.now();
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() => _now = DateTime.now());
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
+  Future<void> _editBuiltInNotes(
+    BuildContext context,
+    CountdownItem current,
+  ) async {
+    final ctrl = TextEditingController(text: current.notes);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('${current.title} · 备注', '${current.title} · Notes')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 4,
+          minLines: 2,
+          decoration: InputDecoration(
+            hintText: tr('例如：回家车次、准备礼物', 'e.g. travel plans, gifts'),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: Text(tr('保存', 'Save')),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved != null) {
+      await controller.setBuiltInHolidayOverride(current.id, notes: saved);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final now = DateTime.now();
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: controller,
       builder: (context, _) {
         CountdownItem? item;
-        for (final c in widget.controller.countdowns) {
-          if (c.id == widget.countdownId) {
+        for (final c in controller.countdowns) {
+          if (c.id == countdownId) {
             item = c;
             break;
           }
@@ -69,30 +82,23 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
         final current = item;
         final accent = current.resolveAccentColor(cs.brightness, cs.primary);
         final cardBg = current.resolveContainerColor(cs);
-        final bd = current.breakdownAt(_now);
-        final slots = bd.parts.formatSlots();
-        final phaseLabel = switch (bd.phase) {
-          CountdownPhase.future => tr('还有', 'Left'),
-          CountdownPhase.today => tr('就是今天', 'Today'),
-          CountdownPhase.past => tr('已过去', 'Elapsed'),
-        };
-        final dayHeadline =
-            bd.daysDelta == 0 ? tr('今天', 'Today') : '${bd.daysDelta.abs()}';
-        final unitLabel =
-            bd.daysDelta == 0 ? '' : tr('天', 'days');
-        final effectiveDate = current.effectiveTargetDate(_now);
+        final delta = current.daysDelta(now);
+        final isPublicToday =
+            delta == 0 && HolidayEngine.isPublicHolidayId(current.id);
+        final phaseLabel = isPublicToday
+            ? tr('就是今天 · 享受假期吧', 'Today · Enjoy your holiday')
+            : delta > 0
+                ? tr('还有', 'Left')
+                : delta == 0
+                    ? tr('就是今天', 'Today')
+                    : tr('已过去', 'Elapsed');
+        final dayHeadline = delta == 0 ? tr('今天', 'Today') : '${delta.abs()}';
+        final unitLabel = delta == 0 ? '' : tr('天', 'days');
+        final effectiveDate = current.effectiveTargetDate(now);
         final lunarInfo = CountdownItem.solarToLunar(effectiveDate);
         final dateLine = current.hasTime
-            ? '${current.effectiveDateLabel(_now)} ${current.timeLabel}'
-            : current.effectiveDateLabel(_now);
-        final slotLabels = [
-          tr('年', 'Y'),
-          tr('月', 'M'),
-          tr('日', 'D'),
-          tr('时', 'H'),
-          tr('分', 'm'),
-          tr('秒', 's'),
-        ];
+            ? '${current.effectiveDateLabel(now)} ${current.timeLabel}'
+            : current.effectiveDateLabel(now);
 
         return Scaffold(
           backgroundColor: cs.surfaceContainerLow,
@@ -105,7 +111,7 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
                   tooltip: tr('更多操作', 'More'),
                   onSelected: (value) async {
                     if (value == 'delete') {
-                      final deleted = await widget.onDelete(current);
+                      final deleted = await onDelete(current);
                       if (deleted && context.mounted) {
                         Navigator.of(context).pop();
                       }
@@ -200,7 +206,7 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
                                   Text(
                                     dayHeadline,
                                     style: TextStyle(
-                                      fontSize: bd.daysDelta == 0 ? 44 : 58,
+                                      fontSize: delta == 0 ? 44 : 58,
                                       height: 1.0,
                                       fontWeight: FontWeight.w800,
                                       color: accent,
@@ -272,116 +278,38 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
                               Row(
                                 children: [
                                   Icon(
-                                    Icons.timer_outlined,
+                                    Icons.notes_rounded,
                                     size: 18,
-                                    color: accent,
+                                    color: cs.onSurfaceVariant,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    tr('精确计时', 'Live clock'),
+                                    tr('备注', 'Notes'),
                                     style: Theme.of(context)
                                         .textTheme
                                         .titleSmall
                                         ?.copyWith(fontWeight: FontWeight.w600),
                                   ),
-                                  const Spacer(),
-                                  Text(
-                                    phaseLabel,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(color: cs.onSurfaceVariant),
-                                  ),
                                 ],
                               ),
-                              const SizedBox(height: 12),
-                              Row(
-                                children: [
-                                  for (var i = 0; i < 6; i++) ...[
-                                    if (i > 0) const SizedBox(width: 6),
-                                    Expanded(
-                                      flex: i == 0 ? 13 : 10,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 12,
-                                          horizontal: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: cs.surfaceContainerLow,
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                        ),
-                                        child: Column(
-                                          children: [
-                                            Text(
-                                              slots[i],
-                                              style: TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.w700,
-                                                color: slots[i].contains('-')
-                                                    ? cs.outline
-                                                    : cs.onSurface,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              slotLabels[i],
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: cs.onSurfaceVariant,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                              const SizedBox(height: 8),
+                              SelectableText(
+                                current.notes.isNotEmpty
+                                    ? current.notes
+                                    : tr('暂无备注，点击下方按钮添加',
+                                        'No notes yet. Tap below to add.'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(
+                                      color: current.notes.isNotEmpty
+                                          ? cs.onSurface
+                                          : cs.outline,
                                     ),
-                                  ],
-                                ],
                               ),
                             ],
                           ),
                         ),
-                        if (current.notes.isNotEmpty) ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerLowest,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.notes_rounded,
-                                      size: 18,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      tr('备注', 'Notes'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall
-                                          ?.copyWith(
-                                              fontWeight: FontWeight.w600),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                SelectableText(
-                                  current.notes,
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -389,16 +317,16 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
               ],
             ),
           ),
-          bottomNavigationBar: current.isBuiltIn
-              ? null
-              : SafeArea(
+          bottomNavigationBar: SafeArea(
             top: false,
             child: Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               decoration: BoxDecoration(
                 color: cs.surfaceContainerLowest,
                 border: Border(
-                  top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
+                  top: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                  ),
                 ),
               ),
               child: Center(
@@ -408,29 +336,21 @@ class _CountdownDetailPageState extends State<CountdownDetailPage> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => widget.controller.saveCountdown(
-                            current.copyWith(isPinned: !current.isPinned),
-                          ),
+                        child: FilledButton.icon(
+                          onPressed: () => current.isBuiltIn
+                              ? _editBuiltInNotes(context, current)
+                              : onEdit(current),
                           icon: Icon(
-                            current.isPinned
-                                ? Icons.push_pin
-                                : Icons.push_pin_outlined,
+                            current.isBuiltIn
+                                ? Icons.note_alt_outlined
+                                : Icons.edit_outlined,
                             size: 18,
                           ),
                           label: Text(
-                            current.isPinned
-                                ? tr('取消置顶', 'Unpin')
-                                : tr('置顶', 'Pin'),
+                            current.isBuiltIn
+                                ? tr('编辑备注', 'Edit notes')
+                                : tr('编辑', 'Edit'),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => widget.onEdit(current),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: Text(tr('编辑', 'Edit')),
                         ),
                       ),
                     ],

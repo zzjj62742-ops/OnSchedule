@@ -75,25 +75,17 @@ jobs:
               '<uses-permission android:name="android.permission.INTERNET"/>',
               '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
               '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
-              '<uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>',
-              '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>',
+              '<uses-permission android:name="android.permission.USE_EXACT_ALARM"/>',
+              '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
+              '<uses-permission android:name="android.permission.VIBRATE"/>',
+              '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>',
               '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
           ]
           inject = "\n    ".join(p for p in perms if p not in manifest)
-          queries = (
-              '    <queries>\n'
-              '        <intent>\n'
-              '            <action android:name="android.intent.action.SET_ALARM"/>\n'
-              '        </intent>\n'
-              '        <intent>\n'
-              '            <action android:name="android.intent.action.DISMISS_ALARM"/>\n'
-              '        </intent>\n'
-              '    </queries>\n'
-          )
-          if "android.intent.action.SET_ALARM" not in manifest:
-              inject = f"{inject}\n{queries}" if inject else queries
           if inject:
               manifest = manifest.replace(
                   "<application",
@@ -107,12 +99,16 @@ jobs:
               '<receiver android:name=".CountdownWidget" android:exported="false">'
               '<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>'
               '<meta-data android:name="android.appwidget.provider" android:resource="@xml/countdown_widget"/></receiver>'
-              '        <receiver android:name=".NightlyRolloverReceiver" android:exported="false">\n'
+              '        <receiver android:name=".BuiltInAlarmReceiver" android:exported="false">\n'
               '            <intent-filter>\n'
               '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
               '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
+              '                <action android:name="android.intent.action.TIME_SET"/>\n'
+              '                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>\n'
               '            </intent-filter>\n'
               '        </receiver>\n'
+              '        <service android:name=".AlarmRingService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n'
+              '        <activity android:name=".AlarmRingActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleInstance" android:showWhenLocked="true" android:turnScreenOn="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />\n'
               '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />\n'
               '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">\n'
               '            <intent-filter>\n'
