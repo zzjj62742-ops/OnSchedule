@@ -359,7 +359,7 @@ class _CountdownViewState extends State<CountdownView> {
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+    _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
   }
@@ -507,10 +507,10 @@ class _CountdownViewState extends State<CountdownView> {
           });
         }
 
-        // Top 2 enlarged cards with live 4-slot (day/hour/minute/second) clock
-        final spotlights = ordered.take(2).toList();
-        final rest = ordered.length > 2
-            ? ordered.sublist(2)
+        // Top 1 featured horizontal hero card; remaining items use compact cards
+        final hero = ordered.isNotEmpty ? ordered.first : null;
+        final rest = ordered.length > 1
+            ? ordered.sublist(1)
             : const <CountdownItem>[];
         final restUpcoming = rest.where((c) => c.daysDelta(now) >= 0).toList();
         final restPast = rest.where((c) => c.daysDelta(now) < 0).toList();
@@ -522,20 +522,17 @@ class _CountdownViewState extends State<CountdownView> {
             title: Text(tr('倒数纪念日', 'Countdowns')),
             actions: [
               IconButton(
+                tooltip: tr('添加倒数日', 'Add countdown'),
+                icon: const Icon(Icons.add_rounded),
+                onPressed: () => _openEditor(context),
+              ),
+              IconButton(
                 tooltip: tr('节日提醒设置', 'Holiday settings'),
                 icon: const Icon(Icons.tune_rounded),
                 onPressed: () =>
                     openHolidaySettingsDialog(context, widget.controller),
               ),
             ],
-          ),
-          floatingActionButton: FloatingActionButton(
-            shape: const CircleBorder(),
-            backgroundColor: const Color(0xFF4772FA),
-            foregroundColor: Colors.white,
-            tooltip: tr('添加倒数日', 'Add countdown'),
-            onPressed: () => _openEditor(context),
-            child: const Icon(Icons.add, size: 30),
           ),
           body: allItems.isEmpty
               ? Center(
@@ -552,7 +549,7 @@ class _CountdownViewState extends State<CountdownView> {
                         const SizedBox(height: 12),
                         Text(
                           tr(
-                            '还没有倒数纪念日，点右下角 + 添加一个吧',
+                            '还没有倒数纪念日，点右上角 + 添加一个吧',
                             'No countdowns yet. Tap + to add one.',
                           ),
                           textAlign: TextAlign.center,
@@ -647,21 +644,20 @@ class _CountdownViewState extends State<CountdownView> {
                                 )
                               : ListView(
                                   padding:
-                                      const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                                      const EdgeInsets.fromLTRB(16, 6, 16, 28),
                                   children: [
-                                    for (final item in spotlights)
+                                    if (hero != null)
                                       Padding(
                                         padding:
                                             const EdgeInsets.only(bottom: 12),
                                         child: _CountdownHeroCard(
-                                          item: item,
+                                          item: hero,
                                           now: now,
-                                          showLiveClock: true,
-                                          onTogglePin: () => _togglePin(item),
+                                          onTogglePin: () => _togglePin(hero),
                                           onTap: () =>
-                                              _openDetail(context, item),
+                                              _openDetail(context, hero),
                                           onLongPress: () =>
-                                              _confirmDelete(context, item),
+                                              _confirmDelete(context, hero),
                                         ),
                                       ),
                                     for (final item in restUpcoming)
@@ -845,7 +841,6 @@ class _HolidayDeckCard extends StatelessWidget {
 class _CountdownHeroCard extends StatelessWidget {
   final CountdownItem item;
   final DateTime now;
-  final bool showLiveClock;
   final VoidCallback? onTogglePin;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -853,7 +848,6 @@ class _CountdownHeroCard extends StatelessWidget {
   const _CountdownHeroCard({
     required this.item,
     required this.now,
-    this.showLiveClock = false,
     this.onTogglePin,
     this.onTap,
     this.onLongPress,
@@ -880,149 +874,148 @@ class _CountdownHeroCard extends StatelessWidget {
         ? '${item.effectiveDateLabel(now)} ${item.timeLabel}'
         : item.effectiveDateLabel(now);
     final subtitle = lunarLabel != null ? '$dateText · $lunarLabel' : dateText;
-    final slots = showLiveClock ? item.formatDayTimeSlotsAt(now) : null;
-    final slotLabels = [
-      tr('天', 'D'),
-      tr('时', 'H'),
-      tr('分', 'm'),
-      tr('秒', 's'),
-    ];
 
     return Material(
       color: bg,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         onLongPress: onLongPress,
         child: Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: accent.withValues(alpha: 0.24)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  item.emoji,
+                  style: const TextStyle(fontSize: 24),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.title.isEmpty
+                          ? tr('未命名倒数日', 'Untitled')
+                          : item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    if (item.tags.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final tag in item.tags.take(3))
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                tag,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: accent,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      item.emoji,
-                      style: const TextStyle(fontSize: 24),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title.isEmpty
-                              ? tr('未命名倒数日', 'Untitled')
-                              : item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                        child: Text(
+                          phaseText,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                      if (onTogglePin != null) ...[
+                        const SizedBox(width: 2),
+                        IconButton(
+                          tooltip: item.isPinned
+                              ? tr('取消置顶', 'Unpin')
+                              : tr('置顶', 'Pin'),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints:
+                              const BoxConstraints(minWidth: 28, minHeight: 28),
+                          icon: Icon(
+                            item.isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.push_pin_outlined,
+                            size: 16,
+                            color: item.isPinned ? accent : cs.outline,
+                          ),
+                          onPressed: onTogglePin,
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      phaseText,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: accent,
-                      ),
-                    ),
-                  ),
-                  if (onTogglePin != null)
-                    IconButton(
-                      tooltip: item.isPinned
-                          ? tr('取消置顶', 'Unpin')
-                          : tr('置顶', 'Pin'),
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 32, minHeight: 32),
-                      icon: Icon(
-                        item.isPinned
-                            ? Icons.push_pin_rounded
-                            : Icons.push_pin_outlined,
-                        size: 18,
-                        color: item.isPinned ? accent : cs.outline,
-                      ),
-                      onPressed: onTogglePin,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: item.tags.isEmpty
-                        ? const SizedBox.shrink()
-                        : Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final tag in item.tags.take(3))
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: accent.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    tag,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: accent,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
+                  const SizedBox(height: 4),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
                         displayNumber,
                         style: TextStyle(
-                          fontSize: delta == 0 ? 30 : 42,
+                          fontSize: delta == 0 ? 24 : 34,
                           height: 1.0,
                           fontWeight: FontWeight.w800,
                           color: accent,
@@ -1030,11 +1023,11 @@ class _CountdownHeroCard extends StatelessWidget {
                         ),
                       ),
                       if (delta != 0) ...[
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 3),
                         Text(
                           tr('天', 'd'),
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: accent.withValues(alpha: 0.85),
                           ),
@@ -1044,51 +1037,6 @@ class _CountdownHeroCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (slots != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    for (var i = 0; i < 4; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 7,
-                            horizontal: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerLowest
-                                .withValues(alpha: 0.72),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Column(
-                            children: [
-                              Text(
-                                slots[i],
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: cs.onSurface,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              Text(
-                                slotLabels[i],
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
             ],
           ),
         ),

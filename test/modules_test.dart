@@ -263,13 +263,11 @@ void main() {
 
     expect(find.text('测试倒数日'), findsOneWidget);
     expect(find.text('这段备注只在详情页显示'), findsNothing);
-    expect(find.text('时'), findsWidgets);
-    expect(find.text('分'), findsWidgets);
-    expect(find.text('秒'), findsWidgets);
-    expect(find.text('年'), findsNothing);
-    expect(find.text('月'), findsNothing);
-    expect(find.byIcon(Icons.add_rounded), findsNothing);
-    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.text('时'), findsNothing);
+    expect(find.text('分'), findsNothing);
+    expect(find.text('秒'), findsNothing);
+    expect(find.byIcon(Icons.add_rounded), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
   });
 
   test('CountdownItem.formatDayTimeSlotsAt uses total days and HH:mm:ss', () {
