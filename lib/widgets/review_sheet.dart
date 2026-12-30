@@ -46,7 +46,7 @@ class _EveningCheckInSheet extends StatelessWidget {
         final habitsDone = controller.activeHabits
             .where((h) => h.isCheckedOn(now))
             .length;
-        final tomorrowAlarms = controller.builtInAlarms
+        final tomorrowAlarms = controller.windowAlarms
             .where((a) => a.date == tomorrowKey)
             .toList()
           ..sort((a, b) => a.triggerAtMs.compareTo(b.triggerAtMs));
