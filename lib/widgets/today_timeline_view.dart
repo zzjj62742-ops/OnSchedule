@@ -21,15 +21,6 @@ class TodayTimelineView extends StatelessWidget {
     required this.onAddAtSlot,
   });
 
-  int? _parseHourMinute(String hhmm) {
-    final parts = hhmm.split(':');
-    if (parts.length != 2) return null;
-    final h = int.tryParse(parts[0].trim());
-    final m = int.tryParse(parts[1].trim());
-    if (h == null || m == null) return null;
-    return h * 60 + m;
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -51,23 +42,24 @@ class TodayTimelineView extends StatelessWidget {
     }
 
     final courses = controller.coursesForDate(now);
-    final sectionTimes = controller.courseSemester.sectionTimes;
     final courseBlocks = <({String name, String loc, int startMin, int endMin, Color color})>[];
     for (final c in courses) {
-      final startTime = sectionTimes[c.startSection]?.start ?? '';
-      final endTime = sectionTimes[c.endSection]?.end ?? '';
-      final sm = _parseHourMinute(startTime);
-      final em = _parseHourMinute(endTime);
-      if (sm != null && em != null && em > sm) {
-        if (sm ~/ 60 < minHour) minHour = sm ~/ 60;
-        if ((em + 59) ~/ 60 > maxHour) maxHour = (em + 59) ~/ 60;
-        courseBlocks.add((
-          name: c.name,
-          loc: c.location,
-          startMin: sm,
-          endMin: em,
-          color: Color(c.colorValue),
-        ));
+      final startDt = controller.courseSettings.startTimeFor(now, c);
+      final endDt = controller.courseSettings.endTimeFor(now, c);
+      if (startDt != null && endDt != null) {
+        final sm = startDt.hour * 60 + startDt.minute;
+        final em = endDt.hour * 60 + endDt.minute;
+        if (em > sm) {
+          if (sm ~/ 60 < minHour) minHour = sm ~/ 60;
+          if ((em + 59) ~/ 60 > maxHour) maxHour = (em + 59) ~/ 60;
+          courseBlocks.add((
+            name: c.name,
+            loc: c.location,
+            startMin: sm,
+            endMin: em,
+            color: Color(c.colorValue),
+          ));
+        }
       }
     }
     maxHour = maxHour.clamp(minHour + 1, 23);

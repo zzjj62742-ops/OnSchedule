@@ -95,16 +95,17 @@ class _TextImportDialogState extends State<_TextImportDialog> {
 
   Future<void> _pasteClipboardImageAndOcr() async {
     if (!Platform.isWindows) return;
-    final img = await WindowsClipboard.readImage();
-    if (img == null || img.bytes.isEmpty) {
-      setState(() => _status = tr('剪贴板中没有图片', 'No image in clipboard'));
-      return;
-    }
     final tmp = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}onschedule_ocr_${DateTime.now().millisecondsSinceEpoch}.png',
     );
     try {
-      await tmp.writeAsBytes(img.bytes, flush: true);
+      final ok = await WindowsClipboard.pastePng(tmp.path);
+      if (!ok || !await tmp.exists()) {
+        if (mounted) {
+          setState(() => _status = tr('剪贴板中没有图片', 'No image in clipboard'));
+        }
+        return;
+      }
       await _runOcr(tmp.path);
     } finally {
       try {
