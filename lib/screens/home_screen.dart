@@ -14,7 +14,6 @@ import '../models/task_item.dart';
 import '../widgets/countdown_view.dart';
 import '../widgets/eisenhower_matrix_view.dart';
 import '../widgets/fast_entry.dart';
-import '../widgets/workday_view.dart';
 import '../widgets/command_panel.dart';
 import '../widgets/task_motion.dart';
 
@@ -856,7 +855,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildTaskListPane({required bool isWide}) {
     final ctrl = widget.controller;
-    final tasks = _isMultiSelectMode ? ctrl.visibleTasks : ctrl.paneTasks;
+    final tasks = ctrl.visibleTasks;
     final cs = Theme.of(context).colorScheme;
 
     void openTaskEditor(String taskId) => _openTaskEditor(taskId, isWide);
@@ -1142,16 +1141,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   )
-                : ctrl.inWorkday && !_isMultiSelectMode
-                    ? WorkdayView(ctrl: ctrl, tasks: tasks, tile: tile)
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 80),
-                        itemCount: tasks.length,
-                        itemBuilder: (_, index) {
-                          final task = tasks[index];
-                          return tile(task);
-                        },
-                      ),
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 80),
+                    itemCount: tasks.length,
+                    itemBuilder: (_, index) {
+                      final task = tasks[index];
+                      return tile(task);
+                    },
+                  ),
           ),
         ],
       ],

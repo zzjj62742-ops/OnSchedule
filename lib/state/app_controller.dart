@@ -1,4 +1,3 @@
-import '../models/workday.dart';
 import 'package:onschedule/language.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -873,16 +872,6 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  bool get inWorkday =>
-      _activeSmartFilter == SmartFilter.today && _searchQuery.trim().isEmpty;
-  List<TaskItem> get paneTasks {
-    if (!inWorkday) return visibleTasks;
-    final now = DateTime.now();
-    return _filterTasks(smart: null, listId: null, query: '', sort: taskSort)
-        .where((t) => dayGroup(t, now) != null)
-        .toList();
-  }
-
   Future<List<TaskItem>> changeDates(
       List<TaskItem> before, List<TaskItem> after) async {
     if (!await flushEdits()) throw StateError('Pending edits');
@@ -933,10 +922,13 @@ class AppController extends ChangeNotifier {
               !_finished(t) && !t.isTrashed && !t.isDeleted && t.isOverdue);
           break;
         case SmartFilter.today:
+          final startOfToday = DateTime(now.year, now.month, now.day);
+          final startOfTomorrow = DateTime(now.year, now.month, now.day + 1);
           items = items.where((t) {
             if (_finished(t) || t.isTrashed || t.dueDate == null) return false;
-            return t.dueDate!
-                .isBefore(DateTime(now.year, now.month, now.day + 1));
+            final localDue = t.dueDate!.toLocal();
+            return !localDue.isBefore(startOfToday) &&
+                localDue.isBefore(startOfTomorrow);
           });
           break;
         case SmartFilter.next7Days:

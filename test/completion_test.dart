@@ -142,7 +142,7 @@ void main() {
     expect(ctrl.completedCount, 1);
     ctrl.dispose();
   });
-  testWidgets('workday expands on phone, adds twice and opens commands',
+  testWidgets('today view stays pure on phone, adds twice and opens commands',
       (tester) async {
     for (final suffix in ['', '_event']) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -162,15 +162,17 @@ void main() {
     await ctrl.createTask(
         title: '昨日任务',
         dueDate: DateTime.now().subtract(const Duration(days: 1)));
+    await ctrl.createTask(title: '今日任务', dueDate: DateTime.now());
     await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
     await tester.pumpAndSettle();
     expect(find.text('今晚'), findsNothing);
     expect(find.text('今日进度'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('今日任务'), findsOneWidget);
     expect(find.text('未排期'), findsNothing);
-    await tester.tap(find.text('无日期'));
-    await tester.pumpAndSettle();
-    expect(find.text('未排期'), findsOneWidget);
+    expect(find.text('昨日任务'), findsNothing);
+    expect(find.text('无日期'), findsNothing);
+    expect(find.text('未来 7 天'), findsNothing);
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '手机记录');
@@ -369,7 +371,8 @@ void main() {
     ctrl.dispose();
   });
 
-  testWidgets('today includes overdue tasks through local midnight',
+  testWidgets(
+      'today shows only tasks due on today local date while overdue and all stay distinct',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final ctrl = AppController(database: _MemoryDb());
@@ -388,8 +391,11 @@ void main() {
     await ctrl.createTask(title: 'undated');
     expect(ctrl.activeSmartFilter, SmartFilter.today);
     expect(ctrl.visibleTasks.map((t) => t.title),
-        unorderedEquals(['past', 'start', 'last']));
-    expect(ctrl.countForSmartFilter(SmartFilter.today), 3);
+        unorderedEquals(['start', 'last']));
+    expect(ctrl.countForSmartFilter(SmartFilter.today), 2);
+    expect(ctrl.countForSmartFilter(SmartFilter.overdue), greaterThanOrEqualTo(1));
+    ctrl.selectSmartFilter(SmartFilter.overdue);
+    expect(ctrl.visibleTasks.map((t) => t.title), contains('past'));
     ctrl.selectSmartFilter(SmartFilter.all);
     expect(ctrl.visibleTasks.length, 5);
     await tester.pump(const Duration(seconds: 1));
