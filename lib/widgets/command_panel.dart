@@ -54,6 +54,7 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
             SmartFilter.matrix => tr('四象限', 'Matrix'),
             SmartFilter.countdown => tr('倒数纪念日', 'Countdowns'),
             SmartFilter.habits => tr('习惯打卡', 'Habits'),
+            SmartFilter.notes => tr('随笔', 'Notes'),
             SmartFilter.completed => tr('已完成', 'Completed'),
             SmartFilter.trash => tr('回收站', 'Trash'),
           };
@@ -113,6 +114,15 @@ Future<void> commandPanel(BuildContext context, AppController ctrl,
             tr('习惯', 'Habit'),
             Icons.track_changes_rounded,
             () => ctrl.selectSmartFilter(SmartFilter.habits),
+          );
+        }
+        for (final n in ctrl.activeNotes) {
+          add(
+            n.title.trim().isNotEmpty ? n.title.trim() : n.content.trim(),
+            tr('随笔', 'Note'),
+            Icons.sticky_note_2_outlined,
+            () => ctrl.selectSmartFilter(SmartFilter.notes),
+            n.content,
           );
         }
 

@@ -16,6 +16,7 @@ import '../widgets/eisenhower_matrix_view.dart';
 import '../widgets/fast_entry.dart';
 import '../widgets/floating_focus_bar.dart';
 import '../widgets/habit_view.dart';
+import '../widgets/note_view.dart';
 import '../widgets/review_sheet.dart';
 import '../widgets/text_import_dialog.dart';
 import '../widgets/today_timeline_view.dart';
@@ -71,7 +72,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.controller.activeSmartFilter != SmartFilter.courses &&
       widget.controller.activeSmartFilter != SmartFilter.matrix &&
       widget.controller.activeSmartFilter != SmartFilter.countdown &&
-      widget.controller.activeSmartFilter != SmartFilter.habits;
+      widget.controller.activeSmartFilter != SmartFilter.habits &&
+      widget.controller.activeSmartFilter != SmartFilter.notes;
   bool get _showDesktopSidebar => _sidebarVisible ?? _taskView;
   bool _isMultiSelectMode = false;
   final Set<String> _batchSelectedIds = {};
@@ -493,6 +495,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       SmartFilter.matrix => NavModule.matrix,
       SmartFilter.countdown => NavModule.countdown,
       SmartFilter.habits => NavModule.habits,
+      SmartFilter.notes => NavModule.notes,
       _ => NavModule.tasks,
     };
   }
@@ -509,7 +512,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         c.activeSmartFilter != SmartFilter.focus &&
         c.activeSmartFilter != SmartFilter.matrix &&
         c.activeSmartFilter != SmartFilter.countdown &&
-        c.activeSmartFilter != SmartFilter.habits) {
+        c.activeSmartFilter != SmartFilter.habits &&
+        c.activeSmartFilter != SmartFilter.notes) {
       _lastList = c.activeListId;
       _lastFilter = c.activeSmartFilter ?? SmartFilter.today;
     }
@@ -537,6 +541,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       NavModule.matrix => SmartFilter.matrix,
       NavModule.countdown => SmartFilter.countdown,
       NavModule.habits => SmartFilter.habits,
+      NavModule.notes => SmartFilter.notes,
       NavModule.settings => _lastFilter,
     });
   }
@@ -1354,6 +1359,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final inMatrix = ctrl.activeSmartFilter == SmartFilter.matrix;
         final inCountdown = ctrl.activeSmartFilter == SmartFilter.countdown;
         final inHabits = ctrl.activeSmartFilter == SmartFilter.habits;
+        final inNotes = ctrl.activeSmartFilter == SmartFilter.notes;
         if (_miniFocusMode && Platform.isWindows) {
           return FloatingFocusBar(
             clock: _clock,
@@ -1409,6 +1415,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               SmartFilter.matrix,
               SmartFilter.countdown,
               SmartFilter.habits,
+              SmartFilter.notes,
               SmartFilter.trash,
               SmartFilter.completed,
               SmartFilter.calendar
@@ -1486,6 +1493,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           inMatrix ||
                           inCountdown ||
                           inHabits ||
+                          inNotes ||
                           _settings
                       ? null
                       : [
@@ -1512,6 +1520,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             context,
                             ctrl,
                             page: PrefPage.habitSettings,
+                          ),
+                        ),
+                      )
+                    else if (inNotes)
+                      Expanded(
+                        child: NoteView(
+                          controller: ctrl,
+                          onOpenSettings: () => openSyncSettings(
+                            context,
+                            ctrl,
+                            page: PrefPage.noteSettings,
                           ),
                         ),
                       )
@@ -1595,7 +1614,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                             ),
                                           ),
                                         )
-                                      : _buildTaskListPane(isWide: false)),
+                                      : inNotes
+                                          ? SafeArea(
+                                              child: NoteView(
+                                                controller: ctrl,
+                                                onOpenSettings: () =>
+                                                    openSyncSettings(
+                                                  context,
+                                                  ctrl,
+                                                  page: PrefPage.noteSettings,
+                                                ),
+                                              ),
+                                            )
+                                          : _buildTaskListPane(isWide: false)),
         );
 
         final scaffold = Stack(children: [

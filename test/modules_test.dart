@@ -410,7 +410,7 @@ void main() {
     expect(find.text('倒数纪念日'), findsOneWidget);
 
     final addButtons = find.byIcon(Icons.add_circle_rounded);
-    expect(addButtons, findsNWidgets(3));
+    expect(addButtons, findsNWidgets(4));
     await tester.tap(addButtons.first);
     await tester.pumpAndSettle();
 

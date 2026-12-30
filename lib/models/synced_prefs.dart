@@ -15,6 +15,7 @@ class SyncedPrefs {
   final bool habitReminderEnabled;
   final int habitReminderHour;
   final int habitReminderMinute;
+  final bool noteTwoColumn;
   final DateTime updatedAt;
 
   const SyncedPrefs({
@@ -34,6 +35,7 @@ class SyncedPrefs {
     this.habitReminderEnabled = false,
     this.habitReminderHour = 21,
     this.habitReminderMinute = 0,
+    this.noteTwoColumn = true,
     required this.updatedAt,
   });
 
@@ -61,6 +63,7 @@ class SyncedPrefs {
     bool? habitReminderEnabled,
     int? habitReminderHour,
     int? habitReminderMinute,
+    bool? noteTwoColumn,
     DateTime? updatedAt,
   }) =>
       SyncedPrefs(
@@ -88,6 +91,7 @@ class SyncedPrefs {
         habitReminderEnabled: habitReminderEnabled ?? this.habitReminderEnabled,
         habitReminderHour: habitReminderHour ?? this.habitReminderHour,
         habitReminderMinute: habitReminderMinute ?? this.habitReminderMinute,
+        noteTwoColumn: noteTwoColumn ?? this.noteTwoColumn,
         updatedAt: updatedAt ?? this.updatedAt,
       );
 
@@ -109,6 +113,7 @@ class SyncedPrefs {
         'habitReminderEnabled': habitReminderEnabled,
         'habitReminderHour': habitReminderHour,
         'habitReminderMinute': habitReminderMinute,
+        'noteTwoColumn': noteTwoColumn,
         'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
       };
 
@@ -145,6 +150,7 @@ class SyncedPrefs {
           (json['habitReminderHour'] as int? ?? 21).clamp(0, 23),
       habitReminderMinute:
           (json['habitReminderMinute'] as int? ?? 0).clamp(0, 59),
+      noteTwoColumn: json['noteTwoColumn'] as bool? ?? true,
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
         json['updatedAt'] as int? ?? 0,
         isUtc: true,

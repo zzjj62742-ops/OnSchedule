@@ -16,6 +16,7 @@ import '../data/course_semester_store.dart';
 import '../data/focus_stats_store.dart';
 import '../data/habit_store.dart';
 import '../data/holiday_prefs_store.dart';
+import '../data/note_store.dart';
 import '../data/review_store.dart';
 import '../data/synced_prefs_store.dart';
 import '../models/countdown_item.dart';
@@ -23,6 +24,7 @@ import '../models/course_item.dart';
 import '../models/focus_session.dart';
 import '../models/habit_item.dart';
 import '../models/holiday_engine.dart';
+import '../models/note_item.dart';
 import '../models/review_models.dart';
 import '../models/subtask_item.dart';
 import '../models/synced_prefs.dart';
@@ -152,6 +154,8 @@ class SyncService {
     List<FocusSessionRecord> focusSessions = const [],
     List<MoodCheckIn> moodCheckIns = const [],
     SyncedPrefs? userPrefs,
+    List<NoteItem> notes = const [],
+    List<NoteCategory> noteCategories = const [],
   }) {
     final sortedLists = [...lists]..sort((a, b) => a.id.compareTo(b.id));
     final sortedTasks = [...tasks]..sort((a, b) => a.id.compareTo(b.id));
@@ -165,6 +169,9 @@ class SyncService {
       ..sort((a, b) => a.id.compareTo(b.id));
     final sortedMoods = [...moodCheckIns]
       ..sort((a, b) => a.date.compareTo(b.date));
+    final sortedNotes = [...notes]..sort((a, b) => a.id.compareTo(b.id));
+    final sortedNoteCats = [...noteCategories]
+      ..sort((a, b) => a.id.compareTo(b.id));
 
     final rawJson = jsonEncode({
       'lists': sortedLists.map((e) => e.toJson()).toList(),
@@ -182,6 +189,10 @@ class SyncService {
         'moodCheckIns': sortedMoods.map((e) => e.toJson()).toList(),
       if (userPrefs != null && !userPrefs.isDefaultUntouched)
         'userPrefs': userPrefs.toJson(),
+      if (sortedNotes.isNotEmpty)
+        'notes': sortedNotes.map((e) => e.toJson()).toList(),
+      if (sortedNoteCats.isNotEmpty)
+        'noteCategories': sortedNoteCats.map((e) => e.toJson()).toList(),
     });
     return sha256.convert(utf8.encode(rawJson)).toString();
   }
@@ -257,6 +268,8 @@ class SyncService {
       final localFocus = await FocusStatsStore.loadAll();
       final localMoods = await ReviewStore.loadAll();
       final localUserPrefs = await SyncedPrefsStore.load();
+      final localNotes = await NoteStore.loadAllNotes();
+      final localNoteCats = await NoteStore.loadAllCategories();
 
       final localDigest = _canonicalDigest(
         lists: localLists,
@@ -269,6 +282,8 @@ class SyncService {
         focusSessions: localFocus,
         moodCheckIns: localMoods,
         userPrefs: localUserPrefs,
+        notes: localNotes,
+        noteCategories: localNoteCats,
       );
 
       final prefs = await SharedPreferences.getInstance();
@@ -352,6 +367,8 @@ class SyncService {
       var remoteFocus = <FocusSessionRecord>[];
       var remoteMoods = <MoodCheckIn>[];
       SyncedPrefs? remoteUserPrefs;
+      var remoteNotes = <NoteItem>[];
+      var remoteNoteCats = <NoteCategory>[];
       final retired = <String>{};
       final hashes = <String, String>{};
       var hashesChanged = false;
@@ -407,6 +424,16 @@ class SyncService {
             Map<String, dynamic>.from(decoded['userPrefs'] as Map),
           );
         }
+        remoteNotes = (decoded['notes'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => NoteItem.fromJson(Map<String, dynamic>.from(e)))
+            .where((n) => n.id.isNotEmpty)
+            .toList();
+        remoteNoteCats = (decoded['noteCategories'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => NoteCategory.fromJson(Map<String, dynamic>.from(e)))
+            .where((c) => c.id.isNotEmpty)
+            .toList();
       }
 
       final remoteDigest = hasRemoteSnapshot
@@ -421,6 +448,8 @@ class SyncService {
               focusSessions: remoteFocus,
               moodCheckIns: remoteMoods,
               userPrefs: remoteUserPrefs,
+              notes: remoteNotes,
+              noteCategories: remoteNoteCats,
             )
           : '';
 
@@ -462,6 +491,9 @@ class SyncService {
           : (remoteUserPrefs.updatedAt.isAfter(localUserPrefs.updatedAt)
               ? remoteUserPrefs
               : localUserPrefs);
+      final mergedNotes = NoteItem.merge(localNotes, remoteNotes);
+      final mergedNoteCats =
+          NoteCategory.merge(localNoteCats, remoteNoteCats);
 
       final removed = <String, Set<String>>{};
       void exclude<T>(String table, List<T> rows, String Function(T) id,
@@ -622,6 +654,8 @@ class SyncService {
         focusSessions: mergedFocus,
         moodCheckIns: mergedMoods,
         userPrefs: mergedUserPrefs,
+        notes: mergedNotes,
+        noteCategories: mergedNoteCats,
       );
 
       final localChanged = finalDigest != localDigest;
@@ -685,6 +719,10 @@ class SyncService {
               'moodCheckIns': mergedMoods.map((e) => e.toJson()).toList(),
             if (!mergedUserPrefs.isDefaultUntouched)
               'userPrefs': mergedUserPrefs.toJson(),
+            if (mergedNotes.isNotEmpty)
+              'notes': mergedNotes.map((e) => e.toJson()).toList(),
+            if (mergedNoteCats.isNotEmpty)
+              'noteCategories': mergedNoteCats.map((e) => e.toJson()).toList(),
           };
           final jsonBytes =
               Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -725,6 +763,41 @@ class SyncService {
         }
         if (!mergedUserPrefs.isDefaultUntouched) {
           await SyncedPrefsStore.save(mergedUserPrefs);
+        }
+        if (mergedNotes.isNotEmpty || remoteNotes.isNotEmpty) {
+          await NoteStore.replaceAllNotes(mergedNotes);
+        }
+        if (mergedNoteCats.isNotEmpty || remoteNoteCats.isNotEmpty) {
+          await NoteStore.replaceAllCategories(mergedNoteCats);
+        }
+        // Sync image files referenced by active notes
+        final noteImages = <String>{
+          for (final n in mergedNotes)
+            if (!n.isDeleted && !n.isTrashed) ...n.imageNames,
+        };
+        for (final name in noteImages) {
+          try {
+            final localFile = await attachmentSvc.getLocalFile(name);
+            final remotePath = '$attachmentsFolder/$name';
+            if (await localFile.exists()) {
+              if (!knownRemoteAttachments.contains(name)) {
+                await client.uploadBytes(
+                  remotePath,
+                  await localFile.readAsBytes(),
+                  contentType: 'image/png',
+                );
+                knownRemoteAttachments.add(name);
+                uploadedCount++;
+              }
+            } else {
+              final downloaded = await client.downloadBytes(remotePath);
+              if (downloaded != null && downloaded.isNotEmpty) {
+                await localFile.writeAsBytes(downloaded, flush: true);
+                knownRemoteAttachments.add(name);
+                downloadedCount++;
+              }
+            }
+          } catch (_) {}
         }
       } else {
         await db.verifySnapshot(expected);

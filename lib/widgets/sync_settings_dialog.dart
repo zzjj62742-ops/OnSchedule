@@ -40,6 +40,7 @@ enum PrefPage {
   focusSettings,
   matrixSettings,
   habitSettings,
+  noteSettings,
   desktop,
   data,
   update,
@@ -61,6 +62,7 @@ String prefLabel(PrefPage p) => [
       tr('番茄钟设置', 'Focus settings'),
       tr('四象限设置', 'Matrix settings'),
       tr('习惯打卡设置', 'Habit settings'),
+      tr('随笔设置', 'Notes settings'),
       tr('更多设置', 'More settings'),
       tr('同步与数据管理', 'Sync & data management'),
       tr('检查更新', 'Updates'),
@@ -273,6 +275,12 @@ class _SettingsHubState extends State<SettingsHub> {
         keywords: '习惯打卡设置 每日提醒 habit reminder',
       ),
       (
+        page: PrefPage.noteSettings,
+        icon: Icons.sticky_note_2_outlined,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '随笔设置 便签 双列 单列 卡片排版 notes two column',
+      ),
+      (
         page: PrefPage.date,
         icon: Icons.schedule,
         category: tr('闹钟与提醒', 'Alarms & alerts'),
@@ -442,7 +450,10 @@ class _SettingsHubState extends State<SettingsHub> {
                                   Icons.celebration_outlined)
                             else if (m == NavModule.habits)
                               link(PrefPage.habitSettings,
-                                  Icons.track_changes_rounded),
+                                  Icons.track_changes_rounded)
+                            else if (m == NavModule.notes)
+                              link(PrefPage.noteSettings,
+                                  Icons.sticky_note_2_outlined),
                         ]),
                         sectionLabel(tr('系统与关于', 'System & about')),
                         card([
@@ -999,6 +1010,13 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            title: Text(tr('任务完成音效', 'Completion sound')),
+            subtitle: Text(tr('勾选完成任务及全部完成时播放提示音', 'Play sound when completing tasks')),
+            value: widget.controller.soundEnabled,
+            onChanged: widget.controller.setSound,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: Text(tr('睡前极简收尾 & 1键心情', 'Evening check-in')),
             subtitle: Text(tr('在任务更多菜单中显示「睡前收尾」入口', 'Quick 1-tap mood check-in entry')),
             value: widget.controller.syncedPrefs.eveningCheckInEnabled,
@@ -1144,6 +1162,17 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   ),
                 ),
             ],
+          ),
+        ],
+        if (p == PrefPage.noteSettings) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('双列卡片排版', 'Two-column grid')),
+            subtitle: Text(tr('关闭后切换为单列卡片列表', 'Switch to single-column list when off')),
+            value: widget.controller.syncedPrefs.noteTwoColumn,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(noteTwoColumn: v),
+            ),
           ),
         ],
         if (p == PrefPage.habitSettings) ...[

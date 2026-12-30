@@ -10,6 +10,7 @@ enum NavModule {
   matrix,
   countdown,
   habits,
+  notes,
   settings,
 }
 
@@ -25,6 +26,7 @@ extension NavModuleExt on NavModule {
         NavModule.matrix => tr('四象限', 'Matrix'),
         NavModule.countdown => tr('倒数纪念日', 'Countdowns'),
         NavModule.habits => tr('习惯打卡', 'Habits'),
+        NavModule.notes => tr('随笔', 'Notes'),
         NavModule.settings => tr('设置', 'Settings'),
       };
 
@@ -36,6 +38,7 @@ extension NavModuleExt on NavModule {
         NavModule.matrix => tr('关注重要且紧急的事情。', 'Focus on urgent and important tasks.'),
         NavModule.countdown => tr('记录每一个重要日子。', 'Track important dates and milestones.'),
         NavModule.habits => tr('每日习惯打勾与连续天数记录，无逾期压力。', 'Daily habit check-ins and streaks.'),
+        NavModule.notes => tr('记录日常小事与碎片想法，支持图文、淡色卡与分类。', 'Quick notes for everyday thoughts and photos.'),
         NavModule.settings => tr('查看和修改设置项。', 'View and customize app settings.'),
       };
 
@@ -47,6 +50,7 @@ extension NavModuleExt on NavModule {
         NavModule.matrix => Icons.grid_view_rounded,
         NavModule.countdown => Icons.event_available_outlined,
         NavModule.habits => Icons.track_changes_rounded,
+        NavModule.notes => Icons.sticky_note_2_outlined,
         NavModule.settings => Icons.settings_outlined,
       };
 }

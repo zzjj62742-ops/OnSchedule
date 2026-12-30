@@ -37,10 +37,14 @@ class OnScheduleApp extends StatefulWidget {
 
 class _OnScheduleAppState extends State<OnScheduleApp> {
   late final _controller = AppController(
+    onCompleted: () => _playDing(_ding),
+    onFinish: () => _playDing(_finish),
     onAlarm: () => _playDing(_alarm),
     enableLocalApi: true,
   );
   late final Future<AudioPool?> _alarm = _loadDing('alarm.wav');
+  late final Future<AudioPool?> _finish = _loadDing('finish.wav');
+  late final Future<AudioPool?> _ding = _loadDing('ding.wav');
 
   Future<AudioPool?> _loadDing(String asset) async {
     try {
@@ -64,6 +68,8 @@ class _OnScheduleAppState extends State<OnScheduleApp> {
   void initState() {
     super.initState();
     unawaited(_alarm);
+    unawaited(_ding);
+    unawaited(_finish);
     DesktopService.instance.beforeExit = _controller.flushEdits;
     _controller.initialize();
     unawaited(UpdateService.instance.start().catchError((Object e) {
@@ -74,6 +80,8 @@ class _OnScheduleAppState extends State<OnScheduleApp> {
   @override
   void dispose() {
     unawaited(_alarm.then((pool) async => pool?.dispose()));
+    unawaited(_ding.then((pool) async => pool?.dispose()));
+    unawaited(_finish.then((pool) async => pool?.dispose()));
     DesktopService.instance.beforeExit = null;
     _controller.dispose();
     super.dispose();

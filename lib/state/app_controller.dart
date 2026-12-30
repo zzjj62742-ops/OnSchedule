@@ -14,6 +14,7 @@ import '../data/course_semester_store.dart';
 import '../data/focus_stats_store.dart';
 import '../data/habit_store.dart';
 import '../data/holiday_prefs_store.dart';
+import '../data/note_store.dart';
 import '../data/review_store.dart';
 import '../data/synced_prefs_store.dart';
 import '../models/countdown_item.dart';
@@ -22,6 +23,7 @@ import '../models/focus_session.dart';
 import '../models/habit_item.dart';
 import '../models/holiday_engine.dart';
 import '../models/nav_module.dart';
+import '../models/note_item.dart';
 import '../models/review_models.dart';
 import '../models/subtask_item.dart';
 import '../models/synced_prefs.dart';
@@ -59,6 +61,7 @@ enum SmartFilter {
   matrix,
   countdown,
   habits,
+  notes,
   completed,
   trash,
 }
@@ -241,6 +244,139 @@ class AppController extends ChangeNotifier {
     next.insert(0, MoodCheckIn(date: key, emoji: emoji, updatedAt: now));
     _moodCheckIns = next;
     await ReviewStore.replaceAll(_moodCheckIns);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  List<NoteItem> _notes = [];
+  List<NoteCategory> _noteCategories = [];
+
+  List<NoteItem> get activeNotes {
+    final list = _notes.where((n) => !n.isDeleted && !n.isTrashed).toList();
+    list.sort((a, b) {
+      if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return list;
+  }
+
+  List<NoteItem> get trashedNotes {
+    final list = _notes.where((n) => !n.isDeleted && n.isTrashed).toList();
+    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
+  }
+
+  List<NoteCategory> get noteCategories {
+    final list = _noteCategories.where((c) => !c.isDeleted).toList();
+    list.sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  Future<void> saveNote(NoteItem item) async {
+    final next = List<NoteItem>.from(_notes);
+    final idx = next.indexWhere((n) => n.id == item.id);
+    if (idx >= 0) {
+      next[idx] = item;
+    } else {
+      next.add(item);
+    }
+    _notes = next;
+    await NoteStore.replaceAllNotes(_notes);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> trashNote(String id) async {
+    final next = List<NoteItem>.from(_notes);
+    final idx = next.indexWhere((n) => n.id == id);
+    if (idx < 0) return;
+    next[idx] = next[idx].copyWith(
+      isTrashed: true,
+      isPinned: false,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _notes = next;
+    await NoteStore.replaceAllNotes(_notes);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> restoreNote(String id) async {
+    final next = List<NoteItem>.from(_notes);
+    final idx = next.indexWhere((n) => n.id == id);
+    if (idx < 0) return;
+    next[idx] = next[idx].copyWith(
+      isTrashed: false,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _notes = next;
+    await NoteStore.replaceAllNotes(_notes);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> deleteNotePermanently(String id) async {
+    final next = List<NoteItem>.from(_notes);
+    final idx = next.indexWhere((n) => n.id == id);
+    if (idx < 0) return;
+    next[idx] = next[idx].copyWith(
+      isDeleted: true,
+      isTrashed: true,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _notes = next;
+    await NoteStore.replaceAllNotes(_notes);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> emptyNoteTrash() async {
+    final now = DateTime.now().toUtc();
+    _notes = _notes
+        .map((n) => n.isTrashed && !n.isDeleted
+            ? n.copyWith(isDeleted: true, updatedAt: now)
+            : n)
+        .toList();
+    await NoteStore.replaceAllNotes(_notes);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> saveNoteCategory(NoteCategory cat) async {
+    final next = List<NoteCategory>.from(_noteCategories);
+    final idx = next.indexWhere((c) => c.id == cat.id);
+    if (idx >= 0) {
+      next[idx] = cat;
+    } else {
+      next.add(cat);
+    }
+    _noteCategories = next;
+    await NoteStore.replaceAllCategories(_noteCategories);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> deleteNoteCategory(String id) async {
+    final now = DateTime.now().toUtc();
+    final nextCats = List<NoteCategory>.from(_noteCategories);
+    final idx = nextCats.indexWhere((c) => c.id == id);
+    if (idx >= 0) {
+      nextCats[idx] = nextCats[idx].copyWith(isDeleted: true, updatedAt: now);
+      _noteCategories = nextCats;
+      await NoteStore.replaceAllCategories(_noteCategories);
+    }
+    var notesChanged = false;
+    final nextNotes = _notes.map((n) {
+      if (n.categoryId == id && !n.isDeleted) {
+        notesChanged = true;
+        return n.copyWith(clearCategory: true, updatedAt: now);
+      }
+      return n;
+    }).toList();
+    if (notesChanged) {
+      _notes = nextNotes;
+      await NoteStore.replaceAllNotes(_notes);
+    }
     notifyListeners();
     _scheduleAutoSync();
   }
@@ -936,6 +1072,8 @@ class AppController extends ChangeNotifier {
           return tr('倒数纪念日', 'Countdowns');
         case SmartFilter.habits:
           return tr('习惯打卡', 'Habits');
+        case SmartFilter.notes:
+          return tr('随笔', 'Notes');
         case SmartFilter.completed:
           return tr('已完成', 'Completed');
         case SmartFilter.trash:
@@ -1125,6 +1263,7 @@ class AppController extends ChangeNotifier {
         case SmartFilter.matrix:
         case SmartFilter.countdown:
         case SmartFilter.habits:
+        case SmartFilter.notes:
           return [];
         case SmartFilter.calendar:
           items = items.where((t) => !t.isTrashed && t.dueDate != null);
@@ -1340,6 +1479,8 @@ class AppController extends ChangeNotifier {
           NavModuleConfig.fromNames(_syncedPrefs.enabledModuleNames);
     }
     _habits = await HabitStore.loadAll();
+    _notes = await NoteStore.loadAllNotes();
+    _noteCategories = await NoteStore.loadAllCategories();
     _focusSessions = await FocusStatsStore.loadAll();
     _moodCheckIns = await ReviewStore.loadAll();
     _countdowns = await CountdownStore.loadAll();
