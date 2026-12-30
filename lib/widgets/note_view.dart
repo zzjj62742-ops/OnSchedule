@@ -358,7 +358,7 @@ class _NoteViewState extends State<NoteView> {
               if (widget.onOpenSettings != null)
                 IconButton(
                   tooltip: tr('随笔设置', 'Notes settings'),
-                  icon: const Icon(Icons.settings_outlined),
+                  icon: const Icon(Icons.tune_rounded),
                   onPressed: widget.onOpenSettings,
                 ),
             ],

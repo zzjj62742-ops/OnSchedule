@@ -197,7 +197,7 @@ class HabitView extends StatelessWidget {
               if (onOpenSettings != null)
                 IconButton(
                   tooltip: tr('习惯设置', 'Habit settings'),
-                  icon: const Icon(Icons.settings_outlined),
+                  icon: const Icon(Icons.tune_rounded),
                   onPressed: onOpenSettings,
                 ),
             ],

@@ -528,7 +528,7 @@ class _CountdownViewState extends State<CountdownView> {
               ),
               IconButton(
                 tooltip: tr('节日提醒设置', 'Holiday settings'),
-                icon: const Icon(Icons.settings_outlined),
+                icon: const Icon(Icons.tune_rounded),
                 onPressed: () =>
                     openHolidaySettingsDialog(context, widget.controller),
               ),

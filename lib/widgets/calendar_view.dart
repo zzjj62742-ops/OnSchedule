@@ -676,7 +676,7 @@ class _CalendarViewState extends State<CalendarView> {
                 const SizedBox(width: 2),
                 IconButton(
                   tooltip: tr('日历设置', 'Calendar settings'),
-                  icon: const Icon(Icons.settings_outlined, size: 20),
+                  icon: const Icon(Icons.tune_rounded, size: 20),
                   onPressed: widget.onOpenSettings,
                 ),
               ],

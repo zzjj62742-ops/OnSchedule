@@ -420,7 +420,7 @@ class _EisenhowerMatrixViewState extends State<EisenhowerMatrixView> {
               if (widget.onOpenSettings != null)
                 IconButton(
                   tooltip: tr('四象限设置', 'Matrix settings'),
-                  icon: const Icon(Icons.settings_outlined),
+                  icon: const Icon(Icons.tune_rounded),
                   onPressed: widget.onOpenSettings,
                 ),
             ],
