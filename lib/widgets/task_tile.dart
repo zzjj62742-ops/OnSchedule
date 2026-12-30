@@ -95,7 +95,8 @@ class TaskTile extends StatelessWidget {
                     child: Row(children: [
                       if (isMultiSelectMode)
                         Checkbox(
-                            value: isCheckedForBatch, onChanged: (_) => onTap)
+                            value: isCheckedForBatch,
+                            onChanged: (_) => onTap())
                       else if (showCompleteButton)
                         _CompleteCheckBox(
                             isCompleted: completed,

@@ -628,4 +628,37 @@ void main() {
     expect(title, findsOneWidget);
     expect(dings, 1);
   });
+
+  testWidgets('multi-select mode toggles single item via Checkbox',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final ctrl = AppController(database: _MemoryDb());
+    await tester.runAsync(ctrl.initialize);
+    ctrl.selectSmartFilter(SmartFilter.all);
+    await ctrl.createTask(title: 'alpha');
+    await ctrl.createTask(title: 'beta');
+
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: ctrl)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已选 0 项'), findsOneWidget);
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 项'), findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 项'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    ctrl.dispose();
+  });
 }
