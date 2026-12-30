@@ -743,6 +743,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                   if (v == 'ics') _importFromIcs();
                   if (v == 'manual') _openCourseEditor();
                   if (v == 'semesters') _openSemesterManager();
+                  if (v == 'settings') _openSettings();
                 },
                 itemBuilder: (_) => [
                   PopupMenuItem(
@@ -807,12 +808,16 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
                       title: Text(tr('多学期归档与切换', 'Semester archives')),
                     ),
                   ),
+                  PopupMenuItem(
+                    value: 'settings',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.settings_outlined, size: 20),
+                      title: Text(tr('课表与提醒设置', 'Timetable settings')),
+                    ),
+                  ),
                 ],
-              ),
-              IconButton(
-                tooltip: tr('课表与提醒设置', 'Timetable settings'),
-                icon: const Icon(Icons.tune_rounded),
-                onPressed: _openSettings,
               ),
             ],
           ),

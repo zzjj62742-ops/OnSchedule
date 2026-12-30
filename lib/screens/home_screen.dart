@@ -14,6 +14,11 @@ import '../models/task_item.dart';
 import '../widgets/countdown_view.dart';
 import '../widgets/eisenhower_matrix_view.dart';
 import '../widgets/fast_entry.dart';
+import '../widgets/floating_focus_bar.dart';
+import '../widgets/habit_view.dart';
+import '../widgets/review_sheet.dart';
+import '../widgets/text_import_dialog.dart';
+import '../widgets/today_timeline_view.dart';
 import '../widgets/command_panel.dart';
 import '../widgets/task_motion.dart';
 
@@ -57,13 +62,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _quickAddCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
+  bool _timelineMode = false;
+  bool _miniFocusMode = false;
   bool? _sidebarVisible;
   bool get _taskView =>
       widget.controller.activeSmartFilter != SmartFilter.focus &&
       widget.controller.activeSmartFilter != SmartFilter.calendar &&
       widget.controller.activeSmartFilter != SmartFilter.courses &&
       widget.controller.activeSmartFilter != SmartFilter.matrix &&
-      widget.controller.activeSmartFilter != SmartFilter.countdown;
+      widget.controller.activeSmartFilter != SmartFilter.countdown &&
+      widget.controller.activeSmartFilter != SmartFilter.habits;
   bool get _showDesktopSidebar => _sidebarVisible ?? _taskView;
   bool _isMultiSelectMode = false;
   final Set<String> _batchSelectedIds = {};
@@ -100,7 +108,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _completed(bool finish, Future<bool> Function() undo) {
     if (!mounted) return;
     if (Platform.isAndroid) HapticFeedback.lightImpact();
-    if (!MediaQuery.disableAnimationsOf(context)) _confetti.play();
+    if (!MediaQuery.disableAnimationsOf(context) &&
+        widget.controller.syncedPrefs.taskConfettiEnabled) {
+      _confetti.play();
+    }
     final messenger = ScaffoldMessenger.of(context);
     messenger.removeCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
@@ -170,7 +181,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _dueRefresh = Timer.periodic(
         const Duration(seconds: 20), (_) => widget.controller.refreshDay());
     _clock.loadDurations();
+    _clock.applySyncedPrefs(widget.controller.syncedPrefs);
     _clock.onEnd = () => announceFocus(context, _clock);
+    _clock.onSessionComplete = (sec, mode) {
+      widget.controller.recordFocusSession(
+        taskId: _clock.taskId,
+        taskTitle: _clock.title,
+        durationSeconds: sec,
+        mode: mode,
+      );
+    };
     widget.controller.completionNotice = _completed;
     widget.controller.onAlarmNotice = (message, {isWarning = false}) {
       if (!mounted) return;
@@ -199,11 +219,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _queueWidgetTask(call.arguments as String);
         } else if (call.method == 'openCountdown') {
           _openCountdownFromWidget();
+        } else if (call.method == 'onSharedContent' && mounted) {
+          final args = call.arguments as Map?;
+          final text = args?['text'] as String?;
+          final imagePath = args?['imagePath'] as String?;
+          if ((text != null && text.isNotEmpty) ||
+              (imagePath != null && imagePath.isNotEmpty)) {
+            openTextImportDialog(
+              context,
+              widget.controller,
+              initialText: text,
+              initialImagePath: imagePath,
+            );
+          }
         }
       });
       _takeInitialTask();
       _widgetChannel.invokeMethod<bool>('initialCountdown').then((pending) {
         if (pending == true && mounted) _openCountdownFromWidget();
+      }).catchError((_) {});
+      _widgetChannel.invokeMethod<Map>('initialShare').then((data) {
+        if (data == null || !mounted) return;
+        final text = data['text'] as String?;
+        final imagePath = data['imagePath'] as String?;
+        if ((text != null && text.isNotEmpty) ||
+            (imagePath != null && imagePath.isNotEmpty)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            openTextImportDialog(
+              context,
+              widget.controller,
+              initialText: text,
+              initialImagePath: imagePath,
+            );
+          });
+        }
       }).catchError((_) {});
     }
     if (Platform.isWindows) _register();
@@ -442,6 +492,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       SmartFilter.focus => NavModule.focus,
       SmartFilter.matrix => NavModule.matrix,
       SmartFilter.countdown => NavModule.countdown,
+      SmartFilter.habits => NavModule.habits,
       _ => NavModule.tasks,
     };
   }
@@ -457,7 +508,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         c.activeSmartFilter != SmartFilter.courses &&
         c.activeSmartFilter != SmartFilter.focus &&
         c.activeSmartFilter != SmartFilter.matrix &&
-        c.activeSmartFilter != SmartFilter.countdown) {
+        c.activeSmartFilter != SmartFilter.countdown &&
+        c.activeSmartFilter != SmartFilter.habits) {
       _lastList = c.activeListId;
       _lastFilter = c.activeSmartFilter ?? SmartFilter.today;
     }
@@ -484,6 +536,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       NavModule.focus => SmartFilter.focus,
       NavModule.matrix => SmartFilter.matrix,
       NavModule.countdown => SmartFilter.countdown,
+      NavModule.habits => SmartFilter.habits,
       NavModule.settings => _lastFilter,
     });
   }
@@ -809,7 +862,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       await _chooseTaskSort();
                       return;
                     }
-                    if (action == 'edit') _toggleMultiSelectMode();
+                    if (action == 'edit') {
+                      _toggleMultiSelectMode();
+                      return;
+                    }
+                    if (action == 'extract') {
+                      await openTextImportDialog(context, ctrl);
+                      return;
+                    }
+                    if (action == 'evening') {
+                      await openEveningCheckInSheet(context, ctrl);
+                      return;
+                    }
+                    if (action == 'review') {
+                      await openPeriodicReviewPage(context, ctrl);
+                      return;
+                    }
+                    if (action == 'settings') {
+                      await openSyncSettings(
+                        context,
+                        ctrl,
+                        page: PrefPage.taskSettings,
+                      );
+                    }
                   },
                   itemBuilder: (_) => [
                         PopupMenuItem(
@@ -822,6 +897,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 _isMultiSelectMode
                                     ? tr('完成编辑', 'Done')
                                     : tr('编辑', 'Edit'))),
+                        PopupMenuItem(
+                            value: 'extract',
+                            child: menuLabel(Icons.auto_fix_high_rounded,
+                                tr('文本/截图识别', 'Extract tasks'))),
+                        if (ctrl.syncedPrefs.eveningCheckInEnabled)
+                          PopupMenuItem(
+                              value: 'evening',
+                              child: menuLabel(Icons.bedtime_outlined,
+                                  tr('睡前收尾', 'Evening check-in'))),
+                        if (ctrl.syncedPrefs.periodicReviewEnabled)
+                          PopupMenuItem(
+                              value: 'review',
+                              child: menuLabel(Icons.insights_outlined,
+                                  tr('周期复盘', 'Periodic review'))),
+                        PopupMenuItem(
+                            value: 'settings',
+                            child: menuLabel(Icons.settings_outlined,
+                                tr('任务设置', 'Task settings'))),
                       ]),
           ]);
         });
@@ -980,6 +1073,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               controller: ctrl,
               isWide: isWide,
               onOpenTask: openTaskEditor,
+              onOpenSettings: () => openSyncSettings(
+                context,
+                ctrl,
+                page: PrefPage.calendarSettings,
+              ),
             ),
           )
         else ...[
@@ -987,10 +1085,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ctrl.searchQuery.trim().isEmpty) ...[
             if (_activeHolidayBanner(ctrl) != null)
               _buildHolidayBanner(context, ctrl, _activeHolidayBanner(ctrl)!),
-            TodayCoursesBanner(
-              controller: ctrl,
-              onOpenTimetable: () => _navigate(2),
-            ),
+            if (ctrl.syncedPrefs.showTodayCoursesBanner)
+              TodayCoursesBanner(
+                controller: ctrl,
+                onOpenTimetable: () => _navigate(2),
+              ),
+            if (!_isMultiSelectMode)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        icon: const Icon(Icons.view_list_rounded, size: 16),
+                        label: Text(tr('列表', 'List')),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        icon: const Icon(Icons.view_timeline_outlined, size: 16),
+                        label: Text(tr('时间轴', 'Timeline')),
+                      ),
+                    ],
+                    selected: {_timelineMode},
+                    onSelectionChanged: (s) =>
+                        setState(() => _timelineMode = s.first),
+                  ),
+                ),
+              ),
           ],
           if (_isMultiSelectMode)
             Container(
@@ -1141,14 +1269,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 80),
-                    itemCount: tasks.length,
-                    itemBuilder: (_, index) {
-                      final task = tasks[index];
-                      return tile(task);
-                    },
-                  ),
+                : (ctrl.activeSmartFilter == SmartFilter.today &&
+                        ctrl.searchQuery.trim().isEmpty &&
+                        !_isMultiSelectMode &&
+                        _timelineMode)
+                    ? TodayTimelineView(
+                        controller: ctrl,
+                        tasks: tasks,
+                        onOpenTask: (t) => openTaskEditor(t.id),
+                        onAddAtSlot: (slotTime) async {
+                          if (isWide) {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (_) => AddTaskDialog(
+                                controller: ctrl,
+                                initialDueDate: slotTime,
+                                initialReminderAt: slotTime,
+                              ),
+                            );
+                          } else {
+                            await showModalBottomSheet<void>(
+                              context: context,
+                              useSafeArea: true,
+                              isScrollControlled: true,
+                              builder: (_) => AddTaskDialog(
+                                controller: ctrl,
+                                sheet: true,
+                                initialDueDate: slotTime,
+                                initialReminderAt: slotTime,
+                              ),
+                            );
+                          }
+                        },
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 80),
+                        itemCount: tasks.length,
+                        itemBuilder: (_, index) {
+                          final task = tasks[index];
+                          return tile(task);
+                        },
+                      ),
           ),
         ],
       ],
@@ -1192,6 +1353,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final inCourses = ctrl.activeSmartFilter == SmartFilter.courses;
         final inMatrix = ctrl.activeSmartFilter == SmartFilter.matrix;
         final inCountdown = ctrl.activeSmartFilter == SmartFilter.countdown;
+        final inHabits = ctrl.activeSmartFilter == SmartFilter.habits;
+        if (_miniFocusMode && Platform.isWindows) {
+          return FloatingFocusBar(
+            clock: _clock,
+            controller: ctrl,
+            onRestore: () async {
+              await DesktopService.instance.exitMiniFocusMode();
+              if (mounted) setState(() => _miniFocusMode = false);
+            },
+          );
+        }
         void openTaskDetail(TaskItem task) {
           ctrl.selectTask(task.id);
           if (!isWide) {
@@ -1214,7 +1386,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             clock: _clock,
             controller: ctrl,
             wide: isWide,
-            onClose: () => _navigate(0));
+            onClose: () => _navigate(0),
+            onOpenSettings: () => openSyncSettings(
+              context,
+              ctrl,
+              page: PrefPage.focusSettings,
+            ),
+            onEnterFloatingBar: Platform.isWindows
+                ? () async {
+                    setState(() => _miniFocusMode = true);
+                    await DesktopService.instance.enterMiniFocusMode();
+                  }
+                : null);
         final immersive = focus && _clock.started && !_settings;
         final fab = !isWide &&
             !_settings &&
@@ -1225,6 +1408,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               SmartFilter.courses,
               SmartFilter.matrix,
               SmartFilter.countdown,
+              SmartFilter.habits,
               SmartFilter.trash,
               SmartFilter.completed,
               SmartFilter.calendar
@@ -1297,7 +1481,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   title: Text(_settings
                       ? tr("设置", "Settings")
                       : ctrl.currentSectionTitle),
-                  actions: focus || _settings
+                  actions: focus ||
+                          inCourses ||
+                          inMatrix ||
+                          inCountdown ||
+                          inHabits ||
+                          _settings
                       ? null
                       : [
                           _taskActions(),
@@ -1315,6 +1504,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Expanded(child: CourseTimetableView(controller: ctrl))
                     else if (inCountdown)
                       Expanded(child: CountdownView(controller: ctrl, wide: true))
+                    else if (inHabits)
+                      Expanded(
+                        child: HabitView(
+                          controller: ctrl,
+                          onOpenSettings: () => openSyncSettings(
+                            context,
+                            ctrl,
+                            page: PrefPage.habitSettings,
+                          ),
+                        ),
+                      )
                     else if (inMatrix) ...[
                       Expanded(
                         flex: 5,
@@ -1322,6 +1522,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           controller: ctrl,
                           wide: true,
                           onSelectTask: openTaskDetail,
+                          onOpenSettings: () => openSyncSettings(
+                            context,
+                            ctrl,
+                            page: PrefPage.matrixSettings,
+                          ),
                         ),
                       ),
                       if (selectedTask != null) ...[
@@ -1364,6 +1569,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     controller: ctrl,
                                     wide: false,
                                     onSelectTask: openTaskDetail,
+                                    onOpenSettings: () => openSyncSettings(
+                                      context,
+                                      ctrl,
+                                      page: PrefPage.matrixSettings,
+                                    ),
                                   ),
                                 )
                               : inCountdown
@@ -1373,7 +1583,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                         wide: false,
                                       ),
                                     )
-                                  : _buildTaskListPane(isWide: false)),
+                                  : inHabits
+                                      ? SafeArea(
+                                          child: HabitView(
+                                            controller: ctrl,
+                                            onOpenSettings: () =>
+                                                openSyncSettings(
+                                              context,
+                                              ctrl,
+                                              page: PrefPage.habitSettings,
+                                            ),
+                                          ),
+                                        )
+                                      : _buildTaskListPane(isWide: false)),
         );
 
         final scaffold = Stack(children: [

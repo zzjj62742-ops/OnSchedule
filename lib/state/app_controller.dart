@@ -11,12 +11,18 @@ import 'package:uuid/uuid.dart';
 import '../models/attachment_item.dart';
 import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
+import '../data/focus_stats_store.dart';
+import '../data/habit_store.dart';
 import '../data/holiday_prefs_store.dart';
+import '../data/review_store.dart';
 import '../data/synced_prefs_store.dart';
 import '../models/countdown_item.dart';
 import '../models/course_item.dart';
+import '../models/focus_session.dart';
+import '../models/habit_item.dart';
 import '../models/holiday_engine.dart';
 import '../models/nav_module.dart';
+import '../models/review_models.dart';
 import '../models/subtask_item.dart';
 import '../models/synced_prefs.dart';
 import '../models/task_item.dart';
@@ -52,6 +58,7 @@ enum SmartFilter {
   focus,
   matrix,
   countdown,
+  habits,
   completed,
   trash,
 }
@@ -115,11 +122,127 @@ class AppController extends ChangeNotifier {
 
   Future<void> updateEnabledModules(List<NavModule> next) async {
     _enabledModules = NavModuleConfig.normalize(next);
-    await _prefs?.setStringList(
-      NavModuleConfig.prefsKey,
-      NavModuleConfig.toNames(_enabledModules),
+    final names = NavModuleConfig.toNames(_enabledModules);
+    await _prefs?.setStringList(NavModuleConfig.prefsKey, names);
+    _syncedPrefs = _syncedPrefs.copyWith(
+      enabledModuleNames: names,
+      updatedAt: DateTime.now().toUtc(),
     );
+    await SyncedPrefsStore.save(_syncedPrefs);
     notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  List<HabitItem> _habits = [];
+  List<HabitItem> get activeHabits =>
+      _habits.where((h) => !h.isDeleted).toList(growable: false);
+
+  Future<void> saveHabit(HabitItem item) async {
+    final next = List<HabitItem>.from(_habits);
+    final idx = next.indexWhere((h) => h.id == item.id);
+    if (idx >= 0) {
+      next[idx] = item;
+    } else {
+      next.add(item);
+    }
+    _habits = next;
+    await HabitStore.replaceAll(_habits);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> deleteHabit(String id) async {
+    final next = List<HabitItem>.from(_habits);
+    final idx = next.indexWhere((h) => h.id == id);
+    if (idx < 0) return;
+    next[idx] = next[idx].copyWith(
+      isDeleted: true,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _habits = next;
+    await HabitStore.replaceAll(_habits);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  Future<void> toggleHabitDate(String id, DateTime date) async {
+    final next = List<HabitItem>.from(_habits);
+    final idx = next.indexWhere((h) => h.id == id);
+    if (idx < 0) return;
+    next[idx] = next[idx].toggleDate(date, DateTime.now().toUtc());
+    _habits = next;
+    await HabitStore.replaceAll(_habits);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  List<FocusSessionRecord> _focusSessions = [];
+  List<FocusSessionRecord> get focusSessions =>
+      List.unmodifiable(_focusSessions);
+
+  int get todayFocusMinutes {
+    final now = DateTime.now();
+    final sec = _focusSessions.where((s) {
+      final d = s.startedAt.toLocal();
+      return d.year == now.year && d.month == now.month && d.day == now.day;
+    }).fold<int>(0, (sum, s) => sum + s.durationSeconds);
+    return (sec / 60).round();
+  }
+
+  int get weekFocusMinutes {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monday = today.subtract(Duration(days: today.weekday - 1));
+    final sec = _focusSessions.where((s) {
+      final d = s.startedAt.toLocal();
+      return !d.isBefore(monday);
+    }).fold<int>(0, (sum, s) => sum + s.durationSeconds);
+    return (sec / 60).round();
+  }
+
+  Future<void> recordFocusSession({
+    String? taskId,
+    required String taskTitle,
+    required int durationSeconds,
+    String mode = 'countdown',
+  }) async {
+    if (durationSeconds < 10) return;
+    final now = DateTime.now().toUtc();
+    final rec = FocusSessionRecord(
+      id: _uuid.v4(),
+      taskId: taskId,
+      taskTitle: taskTitle.trim().isEmpty ? tr('自由专注', 'Free focus') : taskTitle.trim(),
+      startedAt: now.subtract(Duration(seconds: durationSeconds)),
+      durationSeconds: durationSeconds,
+      mode: mode,
+      updatedAt: now,
+    );
+    _focusSessions = [rec, ..._focusSessions];
+    await FocusStatsStore.replaceAll(_focusSessions);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  List<MoodCheckIn> _moodCheckIns = [];
+  List<MoodCheckIn> get moodCheckIns => List.unmodifiable(_moodCheckIns);
+
+  String? moodForDate(DateTime date) {
+    final key = MoodCheckIn.dateKey(date);
+    for (final m in _moodCheckIns) {
+      if (m.date == key) return m.emoji;
+    }
+    return null;
+  }
+
+  Future<void> recordMoodCheckIn(DateTime date, String emoji) async {
+    final key = MoodCheckIn.dateKey(date);
+    final now = DateTime.now().toUtc();
+    final next = _moodCheckIns.where((m) => m.date != key).toList();
+    next.insert(0, MoodCheckIn(date: key, emoji: emoji, updatedAt: now));
+    _moodCheckIns = next;
+    await ReviewStore.replaceAll(_moodCheckIns);
+    notifyListeners();
+    _scheduleAutoSync();
   }
 
   HolidayPreferences _holidayPrefs = HolidayPreferences.defaults();
@@ -162,6 +285,24 @@ class AppController extends ChangeNotifier {
           key: 'cd_${c.id}_${target.year}_${target.month}_${target.day}_$lead',
           title: '${c.emoji} ${c.title}',
           body: label,
+          scheduledAt: fireAt,
+        ));
+      }
+    }
+    if (_syncedPrefs.habitReminderEnabled && activeHabits.isNotEmpty) {
+      for (var d = 0; d < 7; d++) {
+        final fireAt = DateTime(
+          now.year,
+          now.month,
+          now.day + d,
+          _syncedPrefs.habitReminderHour,
+          _syncedPrefs.habitReminderMinute,
+        );
+        if (!fireAt.isAfter(now)) continue;
+        events.add(HolidayNotificationEvent(
+          key: 'habit_daily_${fireAt.year}_${fireAt.month}_${fireAt.day}',
+          title: tr('习惯打卡提醒', 'Habit check-in'),
+          body: tr('记得给今天的习惯打个勾', 'Remember to check in your habits today'),
           scheduledAt: fireAt,
         ));
       }
@@ -793,6 +934,8 @@ class AppController extends ChangeNotifier {
           return tr('四象限', 'Matrix');
         case SmartFilter.countdown:
           return tr('倒数纪念日', 'Countdowns');
+        case SmartFilter.habits:
+          return tr('习惯打卡', 'Habits');
         case SmartFilter.completed:
           return tr('已完成', 'Completed');
         case SmartFilter.trash:
@@ -981,6 +1124,7 @@ class AppController extends ChangeNotifier {
         case SmartFilter.courses:
         case SmartFilter.matrix:
         case SmartFilter.countdown:
+        case SmartFilter.habits:
           return [];
         case SmartFilter.calendar:
           items = items.where((t) => !t.isTrashed && t.dueDate != null);
@@ -1190,6 +1334,14 @@ class AppController extends ChangeNotifier {
     _widgetCountdownId = _prefs?.getString(_kWidgetCountdownIdKey);
     _holidayPrefs = await HolidayPrefsStore.load(_prefs);
     _syncedPrefs = await SyncedPrefsStore.load();
+    if (_syncedPrefs.enabledModuleNames != null &&
+        _syncedPrefs.enabledModuleNames!.isNotEmpty) {
+      _enabledModules =
+          NavModuleConfig.fromNames(_syncedPrefs.enabledModuleNames);
+    }
+    _habits = await HabitStore.loadAll();
+    _focusSessions = await FocusStatsStore.loadAll();
+    _moodCheckIns = await ReviewStore.loadAll();
     _countdowns = await CountdownStore.loadAll();
     _lists = await _db.getAllLists();
     _courses = await _db.getAllCourses();

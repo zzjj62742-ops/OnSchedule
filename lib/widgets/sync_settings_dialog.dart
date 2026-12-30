@@ -16,6 +16,7 @@ import '../services/database_service.dart';
 import '../services/desktop_service.dart';
 import '../services/settings_service.dart';
 
+import '../models/nav_module.dart';
 import '../state/app_controller.dart';
 import 'module_settings_page.dart';
 import 'widget_settings_page.dart';
@@ -33,6 +34,12 @@ enum PrefPage {
   date,
   alerts,
   holidays,
+  taskSettings,
+  calendarSettings,
+  courseSettings,
+  focusSettings,
+  matrixSettings,
+  habitSettings,
   desktop,
   data,
   update,
@@ -48,6 +55,12 @@ String prefLabel(PrefPage p) => [
       tr('日期与时间', 'Date & time'),
       tr('声音、提醒与通知', 'Sound & alerts'),
       tr('节日提醒', 'Holiday alerts'),
+      tr('任务设置', 'Task settings'),
+      tr('日历设置', 'Calendar settings'),
+      tr('课表设置', 'Timetable settings'),
+      tr('番茄钟设置', 'Focus settings'),
+      tr('四象限设置', 'Matrix settings'),
+      tr('习惯打卡设置', 'Habit settings'),
       tr('更多设置', 'More settings'),
       tr('同步与数据管理', 'Sync & data management'),
       tr('检查更新', 'Updates'),
@@ -219,9 +232,45 @@ class _SettingsHubState extends State<SettingsHub> {
       (
         page: PrefPage.holidays,
         icon: Icons.celebration_outlined,
-        category: tr('闹钟与提醒', 'Alarms & alerts'),
+        category: tr('各模块设置', 'Module settings'),
         keywords:
             '节日 法定节假日 常见节日 农历 节气 倒数日 提前7天 提前3天 收纳 holiday festival lunar countdown',
+      ),
+      (
+        page: PrefPage.taskSettings,
+        icon: Icons.check_box_outlined,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '任务设置 礼花 特效 睡前 心情 复盘 周报 月报 年报 闹钟 task confetti evening review mood',
+      ),
+      (
+        page: PrefPage.calendarSettings,
+        icon: Icons.calendar_month_outlined,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '日历设置 周视图 月视图 农历 倒数 calendar weekly lunar',
+      ),
+      (
+        page: PrefPage.courseSettings,
+        icon: Icons.school_outlined,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '课表设置 课前闹钟 今日课表 横幅 course timetable banner',
+      ),
+      (
+        page: PrefPage.focusSettings,
+        icon: Icons.timer_outlined,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '番茄钟设置 专注时长 短休息 自动休息 正计时 focus break stopwatch',
+      ),
+      (
+        page: PrefPage.matrixSettings,
+        icon: Icons.grid_view_rounded,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '四象限设置 默认范围 今天 本周 全部 matrix range',
+      ),
+      (
+        page: PrefPage.habitSettings,
+        icon: Icons.track_changes_rounded,
+        category: tr('各模块设置', 'Module settings'),
+        keywords: '习惯打卡设置 每日提醒 habit reminder',
       ),
       (
         page: PrefPage.date,
@@ -362,10 +411,33 @@ class _SettingsHubState extends State<SettingsHub> {
                           link(PrefPage.look, Icons.palette_outlined),
                           link(PrefPage.language, Icons.translate),
                         ]),
+                        sectionLabel(tr('各模块设置', 'Module settings')),
+                        card([
+                          for (final m in ctrl.enabledModules)
+                            if (m == NavModule.tasks)
+                              link(PrefPage.taskSettings,
+                                  Icons.check_box_outlined)
+                            else if (m == NavModule.calendar)
+                              link(PrefPage.calendarSettings,
+                                  Icons.calendar_month_outlined)
+                            else if (m == NavModule.courses)
+                              link(PrefPage.courseSettings,
+                                  Icons.school_outlined)
+                            else if (m == NavModule.focus)
+                              link(PrefPage.focusSettings, Icons.timer_outlined)
+                            else if (m == NavModule.matrix)
+                              link(PrefPage.matrixSettings,
+                                  Icons.grid_view_rounded)
+                            else if (m == NavModule.countdown)
+                              link(PrefPage.holidays,
+                                  Icons.celebration_outlined)
+                            else if (m == NavModule.habits)
+                              link(PrefPage.habitSettings,
+                                  Icons.track_changes_rounded),
+                        ]),
                         sectionLabel(tr('闹钟与提醒', 'Alarms & alerts')),
                         card([
                           link(PrefPage.alerts, Icons.alarm_outlined),
-                          link(PrefPage.holidays, Icons.celebration_outlined),
                           link(PrefPage.date, Icons.schedule),
                         ]),
                         sectionLabel(tr('同步与数据', 'Sync & data')),
@@ -915,6 +987,202 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
         ],
         if (p == PrefPage.holidays)
           HolidaySettingsContent(controller: widget.controller),
+        if (p == PrefPage.taskSettings) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('完成任务礼花特效', 'Completion confetti')),
+            subtitle: Text(tr('勾选完成任务时播放轻量礼花', 'Show confetti when completing tasks')),
+            value: widget.controller.syncedPrefs.taskConfettiEnabled,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(taskConfettiEnabled: v),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('睡前极简收尾 & 1键心情', 'Evening check-in')),
+            subtitle: Text(tr('在任务更多菜单中显示「睡前收尾」入口', 'Quick 1-tap mood check-in entry')),
+            value: widget.controller.syncedPrefs.eveningCheckInEnabled,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(eveningCheckInEnabled: v),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('周 / 月 / 年自动复盘', 'Periodic review')),
+            subtitle: Text(tr('关闭后隐藏复盘统计入口', 'Toggle periodic summary entry')),
+            value: widget.controller.syncedPrefs.periodicReviewEnabled,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(periodicReviewEnabled: v),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('任务闹钟', 'Task alarms')),
+            value: widget.controller.taskAlarmEnabled,
+            onChanged: (v) => widget.controller.setTaskAlarmEnabled(v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('锁屏全屏响铃页', 'Full-screen alarm screen')),
+            value: widget.controller.fullScreenAlarmEnabled,
+            onChanged: (v) => widget.controller.setFullScreenAlarmEnabled(v),
+          ),
+        ],
+        if (p == PrefPage.calendarSettings) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('默认进入周历视图', 'Default to week view')),
+            value: widget.controller.syncedPrefs.calendarDefaultWeekly,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(calendarDefaultWeekly: v),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('月历显示农历 / 节气 / 倒数日', 'Show lunar & countdowns')),
+            value: widget.controller.holidayPrefs.showCalendarDecorations,
+            onChanged: (v) => widget.controller.updateHolidayPrefs(
+              widget.controller.holidayPrefs
+                  .copyWith(showCalendarDecorations: v),
+            ),
+          ),
+        ],
+        if (p == PrefPage.courseSettings) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('课程表课前闹钟', 'Class alarms')),
+            value: widget.controller.courseAlarmEnabled,
+            onChanged: (v) => widget.controller.setCourseAlarmEnabled(v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('在「今天」顶部显示今日课表', 'Show today classes banner')),
+            value: widget.controller.syncedPrefs.showTodayCoursesBanner,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(showTodayCoursesBanner: v),
+            ),
+          ),
+        ],
+        if (p == PrefPage.focusSettings) ...[
+          Text(tr('默认专注时长（分钟）', 'Default focus duration (min)'),
+              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final m in [15, 25, 35, 45, 60])
+                ChoiceChip(
+                  label: Text('$m'),
+                  selected:
+                      widget.controller.syncedPrefs.focusDurationSeconds ==
+                          m * 60,
+                  onSelected: (_) => widget.controller.updateSyncedPrefs(
+                    widget.controller.syncedPrefs
+                        .copyWith(focusDurationSeconds: m * 60),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(tr('短休息时长（分钟）', 'Short break duration (min)'),
+              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final m in [3, 5, 10, 15])
+                ChoiceChip(
+                  label: Text('$m'),
+                  selected:
+                      widget.controller.syncedPrefs.breakDurationSeconds ==
+                          m * 60,
+                  onSelected: (_) => widget.controller.updateSyncedPrefs(
+                    widget.controller.syncedPrefs
+                        .copyWith(breakDurationSeconds: m * 60),
+                  ),
+                ),
+          ],
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('专注结束自动衔接短休息', 'Auto-start short break')),
+            value: widget.controller.syncedPrefs.autoStartBreak,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(autoStartBreak: v),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('默认使用正计时模式', 'Default to stopwatch mode')),
+            value: widget.controller.syncedPrefs.focusStopwatchDefault,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(focusStopwatchDefault: v),
+            ),
+          ),
+        ],
+        if (p == PrefPage.matrixSettings) ...[
+          Text(tr('默认时间筛选范围', 'Default time range'),
+              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final opt in [
+                ('today', tr('今天', 'Today')),
+                ('week', tr('本周', 'Week')),
+                ('all', tr('全部', 'All')),
+              ])
+                ChoiceChip(
+                  label: Text(opt.$2),
+                  selected:
+                      widget.controller.syncedPrefs.matrixDefaultRange ==
+                          opt.$1,
+                  onSelected: (_) => widget.controller.updateSyncedPrefs(
+                    widget.controller.syncedPrefs
+                        .copyWith(matrixDefaultRange: opt.$1),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        if (p == PrefPage.habitSettings) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('习惯每日提醒', 'Daily habit reminder')),
+            subtitle: Text(tr('每天固定时间温和提醒未打卡习惯', 'Gentle daily nudge')),
+            value: widget.controller.syncedPrefs.habitReminderEnabled,
+            onChanged: (v) => widget.controller.updateSyncedPrefs(
+              widget.controller.syncedPrefs.copyWith(habitReminderEnabled: v),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('提醒时间', 'Reminder time')),
+            trailing: Text(
+              '${widget.controller.syncedPrefs.habitReminderHour.toString().padLeft(2, '0')}:'
+              '${widget.controller.syncedPrefs.habitReminderMinute.toString().padLeft(2, '0')}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            onTap: () async {
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(
+                  hour: widget.controller.syncedPrefs.habitReminderHour,
+                  minute: widget.controller.syncedPrefs.habitReminderMinute,
+                ),
+              );
+              if (picked != null) {
+                await widget.controller.updateSyncedPrefs(
+                  widget.controller.syncedPrefs.copyWith(
+                    habitReminderHour: picked.hour,
+                    habitReminderMinute: picked.minute,
+                  ),
+                );
+              }
+            },
+          ),
+        ],
         if (p == PrefPage.alerts) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

@@ -453,7 +453,7 @@ void main() {
     expect(find.byType(FloatingActionButton), findsOneWidget);
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
-    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('任务设置'), findsOneWidget);
     expect(find.text('搜索'), findsNothing);
     expect(find.text('编辑'), findsOneWidget);
     await tester.tap(find.text('排序'));

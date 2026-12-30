@@ -13,11 +13,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/attachment_item.dart';
 import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
+import '../data/focus_stats_store.dart';
+import '../data/habit_store.dart';
 import '../data/holiday_prefs_store.dart';
+import '../data/review_store.dart';
+import '../data/synced_prefs_store.dart';
 import '../models/countdown_item.dart';
 import '../models/course_item.dart';
+import '../models/focus_session.dart';
+import '../models/habit_item.dart';
 import '../models/holiday_engine.dart';
+import '../models/review_models.dart';
 import '../models/subtask_item.dart';
+import '../models/synced_prefs.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
 import 'attachment_service.dart';
@@ -140,6 +148,10 @@ class SyncService {
     required List<AttachmentItem> attachments,
     List<CountdownItem> countdowns = const [],
     HolidayPreferences? holidayPrefs,
+    List<HabitItem> habits = const [],
+    List<FocusSessionRecord> focusSessions = const [],
+    List<MoodCheckIn> moodCheckIns = const [],
+    SyncedPrefs? userPrefs,
   }) {
     final sortedLists = [...lists]..sort((a, b) => a.id.compareTo(b.id));
     final sortedTasks = [...tasks]..sort((a, b) => a.id.compareTo(b.id));
@@ -148,6 +160,11 @@ class SyncService {
       ..sort((a, b) => a.id.compareTo(b.id));
     final sortedCountdowns = [...countdowns]
       ..sort((a, b) => a.id.compareTo(b.id));
+    final sortedHabits = [...habits]..sort((a, b) => a.id.compareTo(b.id));
+    final sortedFocus = [...focusSessions]
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final sortedMoods = [...moodCheckIns]
+      ..sort((a, b) => a.date.compareTo(b.date));
 
     final rawJson = jsonEncode({
       'lists': sortedLists.map((e) => e.toJson()).toList(),
@@ -157,6 +174,14 @@ class SyncService {
       'countdowns': sortedCountdowns.map((e) => e.toJson()).toList(),
       if (holidayPrefs != null && !holidayPrefs.isDefaultUntouched)
         'holidayPrefs': holidayPrefs.toJson(),
+      if (sortedHabits.isNotEmpty)
+        'habits': sortedHabits.map((e) => e.toJson()).toList(),
+      if (sortedFocus.isNotEmpty)
+        'focusSessions': sortedFocus.map((e) => e.toJson()).toList(),
+      if (sortedMoods.isNotEmpty)
+        'moodCheckIns': sortedMoods.map((e) => e.toJson()).toList(),
+      if (userPrefs != null && !userPrefs.isDefaultUntouched)
+        'userPrefs': userPrefs.toJson(),
     });
     return sha256.convert(utf8.encode(rawJson)).toString();
   }
@@ -228,6 +253,10 @@ class SyncService {
       final localAttachments = await db.getAllAttachments(includeDeleted: true);
       final localCountdowns = await CountdownStore.loadAll();
       final localHolidayPrefs = await HolidayPrefsStore.load();
+      final localHabits = await HabitStore.loadAll();
+      final localFocus = await FocusStatsStore.loadAll();
+      final localMoods = await ReviewStore.loadAll();
+      final localUserPrefs = await SyncedPrefsStore.load();
 
       final localDigest = _canonicalDigest(
         lists: localLists,
@@ -236,6 +265,10 @@ class SyncService {
         attachments: localAttachments,
         countdowns: localCountdowns,
         holidayPrefs: localHolidayPrefs,
+        habits: localHabits,
+        focusSessions: localFocus,
+        moodCheckIns: localMoods,
+        userPrefs: localUserPrefs,
       );
 
       final prefs = await SharedPreferences.getInstance();
@@ -315,6 +348,10 @@ class SyncService {
       var remoteAttachments = <AttachmentItem>[];
       var remoteCountdowns = <CountdownItem>[];
       HolidayPreferences? remoteHolidayPrefs;
+      var remoteHabits = <HabitItem>[];
+      var remoteFocus = <FocusSessionRecord>[];
+      var remoteMoods = <MoodCheckIn>[];
+      SyncedPrefs? remoteUserPrefs;
       final retired = <String>{};
       final hashes = <String, String>{};
       var hashesChanged = false;
@@ -350,6 +387,26 @@ class SyncService {
             Map<String, dynamic>.from(decoded['holidayPrefs'] as Map),
           );
         }
+        remoteHabits = (decoded['habits'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => HabitItem.fromJson(Map<String, dynamic>.from(e)))
+            .where((h) => h.id.isNotEmpty)
+            .toList();
+        remoteFocus = (decoded['focusSessions'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => FocusSessionRecord.fromJson(Map<String, dynamic>.from(e)))
+            .where((s) => s.id.isNotEmpty)
+            .toList();
+        remoteMoods = (decoded['moodCheckIns'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => MoodCheckIn.fromJson(Map<String, dynamic>.from(e)))
+            .where((m) => m.date.isNotEmpty)
+            .toList();
+        if (decoded['userPrefs'] is Map) {
+          remoteUserPrefs = SyncedPrefs.fromJson(
+            Map<String, dynamic>.from(decoded['userPrefs'] as Map),
+          );
+        }
       }
 
       final remoteDigest = hasRemoteSnapshot
@@ -360,6 +417,10 @@ class SyncService {
               attachments: remoteAttachments,
               countdowns: remoteCountdowns,
               holidayPrefs: remoteHolidayPrefs,
+              habits: remoteHabits,
+              focusSessions: remoteFocus,
+              moodCheckIns: remoteMoods,
+              userPrefs: remoteUserPrefs,
             )
           : '';
 
@@ -393,6 +454,14 @@ class SyncService {
       final mergedHolidayPrefs = remoteHolidayPrefs == null
           ? localHolidayPrefs
           : HolidayPreferences.merge(localHolidayPrefs, remoteHolidayPrefs);
+      final mergedHabits = HabitItem.merge(localHabits, remoteHabits);
+      final mergedFocus = FocusSessionRecord.merge(localFocus, remoteFocus);
+      final mergedMoods = MoodCheckIn.merge(localMoods, remoteMoods);
+      final mergedUserPrefs = remoteUserPrefs == null
+          ? localUserPrefs
+          : (remoteUserPrefs.updatedAt.isAfter(localUserPrefs.updatedAt)
+              ? remoteUserPrefs
+              : localUserPrefs);
 
       final removed = <String, Set<String>>{};
       void exclude<T>(String table, List<T> rows, String Function(T) id,
@@ -549,6 +618,10 @@ class SyncService {
         attachments: prunedAttachments,
         countdowns: prunedCountdowns,
         holidayPrefs: mergedHolidayPrefs,
+        habits: mergedHabits,
+        focusSessions: mergedFocus,
+        moodCheckIns: mergedMoods,
+        userPrefs: mergedUserPrefs,
       );
 
       final localChanged = finalDigest != localDigest;
@@ -604,6 +677,14 @@ class SyncService {
             'countdowns': prunedCountdowns.map((e) => e.toJson()).toList(),
             if (!mergedHolidayPrefs.isDefaultUntouched)
               'holidayPrefs': mergedHolidayPrefs.toJson(),
+            if (mergedHabits.isNotEmpty)
+              'habits': mergedHabits.map((e) => e.toJson()).toList(),
+            if (mergedFocus.isNotEmpty)
+              'focusSessions': mergedFocus.map((e) => e.toJson()).toList(),
+            if (mergedMoods.isNotEmpty)
+              'moodCheckIns': mergedMoods.map((e) => e.toJson()).toList(),
+            if (!mergedUserPrefs.isDefaultUntouched)
+              'userPrefs': mergedUserPrefs.toJson(),
           };
           final jsonBytes =
               Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -632,6 +713,18 @@ class SyncService {
         await CountdownStore.replaceAll(prunedCountdowns);
         if (!mergedHolidayPrefs.isDefaultUntouched) {
           await HolidayPrefsStore.save(mergedHolidayPrefs);
+        }
+        if (mergedHabits.isNotEmpty || remoteHabits.isNotEmpty) {
+          await HabitStore.replaceAll(mergedHabits);
+        }
+        if (mergedFocus.isNotEmpty || remoteFocus.isNotEmpty) {
+          await FocusStatsStore.replaceAll(mergedFocus);
+        }
+        if (mergedMoods.isNotEmpty || remoteMoods.isNotEmpty) {
+          await ReviewStore.replaceAll(mergedMoods);
+        }
+        if (!mergedUserPrefs.isDefaultUntouched) {
+          await SyncedPrefsStore.save(mergedUserPrefs);
         }
       } else {
         await db.verifySnapshot(expected);

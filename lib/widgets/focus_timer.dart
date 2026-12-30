@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter/material.dart';
+import '../models/synced_prefs.dart';
 import '../models/task_item.dart';
 import '../services/reminder_service.dart';
 import '../state/app_controller.dart';
@@ -15,26 +16,90 @@ class FocusClock extends ChangeNotifier {
   bool _disposed = false;
   bool _picked = false;
   Duration duration = const Duration(minutes: 25);
-  bool get running => deadline != null;
+  Duration breakDuration = const Duration(minutes: 5);
+  bool autoStartBreak = true;
+  bool stopwatchMode = false;
+  bool inBreak = false;
+  Duration elapsed = Duration.zero;
+  DateTime? _swStartedAt;
+  void Function(int seconds, String mode)? onSessionComplete;
+  bool get running => stopwatchMode ? _swStartedAt != null : deadline != null;
   bool? dim;
   void setDim(bool value) {
     dim = value;
     notifyListeners();
   }
 
-  bool get started => running || left != duration;
+  bool get started =>
+      stopwatchMode ? (running || elapsed > Duration.zero) : (running || left != duration);
   void begin() {
     if (!started) toggle();
   }
 
-  double get progress =>
-      (1 - left.inMilliseconds / duration.inMilliseconds).clamp(0, 1);
+  void setStopwatchMode(bool value) {
+    if (started || stopwatchMode == value) return;
+    stopwatchMode = value;
+    inBreak = false;
+    elapsed = Duration.zero;
+    _swStartedAt = null;
+    left = duration;
+    notifyListeners();
+  }
+
+  void applySyncedPrefs(SyncedPrefs prefs) {
+    breakDuration = Duration(seconds: prefs.breakDurationSeconds.clamp(60, 3600));
+    autoStartBreak = prefs.autoStartBreak;
+    if (!started && !_edited) {
+      duration = Duration(seconds: prefs.focusDurationSeconds.clamp(60, 10800));
+      left = duration;
+      stopwatchMode = prefs.focusStopwatchDefault;
+    }
+    notifyListeners();
+  }
+
+  void skipBreak() {
+    if (!inBreak) return;
+    _timer?.cancel();
+    deadline = null;
+    inBreak = false;
+    left = duration;
+    unawaited(sound());
+    unawaited(ReminderService.instance.scheduleFocus(null, ''));
+    notifyListeners();
+  }
+
+  void finishStopwatch() {
+    if (!stopwatchMode) return;
+    if (_swStartedAt != null) {
+      elapsed += DateTime.now().difference(_swStartedAt!);
+      _swStartedAt = null;
+    }
+    _timer?.cancel();
+    final sec = elapsed.inSeconds;
+    elapsed = Duration.zero;
+    unawaited(sound());
+    if (sec >= 10) {
+      onSessionComplete?.call(sec, 'stopwatch');
+    }
+    notifyListeners();
+  }
+
+  double get progress {
+    if (stopwatchMode) return 0;
+    final total = inBreak ? breakDuration : duration;
+    if (total.inMilliseconds <= 0) return 0;
+    return (1 - left.inMilliseconds / total.inMilliseconds).clamp(0, 1);
+  }
+
   double sample() {
+    if (stopwatchMode) return 0;
     final end = deadline;
     if (end == null) return progress;
+    final total = inBreak ? breakDuration : duration;
+    if (total.inMicroseconds <= 0) return 0;
     return (1 -
             end.difference(DateTime.now()).inMicroseconds /
-                duration.inMicroseconds)
+                total.inMicroseconds)
         .clamp(0, 1);
   }
 
@@ -84,15 +149,47 @@ class FocusClock extends ChangeNotifier {
   String title = tr('自由专注', 'Free focus');
   VoidCallback? onEnd;
   String get label {
+    if (stopwatchMode) {
+      final live = _swStartedAt == null
+          ? elapsed
+          : elapsed + DateTime.now().difference(_swStartedAt!);
+      final seconds = live.inSeconds;
+      final m = (seconds ~/ 60).toString().padLeft(2, '0');
+      final s = (seconds % 60).toString().padLeft(2, '0');
+      return '$m:$s';
+    }
     final seconds = (left.inMilliseconds + 999) ~/ 1000;
     return '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
   void tick(DateTime now) {
+    if (stopwatchMode) {
+      if (_swStartedAt != null) notifyListeners();
+      return;
+    }
     if (deadline == null) return;
+    final total = inBreak ? breakDuration : duration;
     left = deadline!.difference(now);
-    if (left > duration) left = duration;
+    if (left > total) left = total;
     if (left <= Duration.zero) {
+      if (!inBreak) {
+        onSessionComplete?.call(duration.inSeconds, 'countdown');
+        if (autoStartBreak && breakDuration.inSeconds > 0) {
+          _timer?.cancel();
+          inBreak = true;
+          left = breakDuration;
+          deadline = now.add(left);
+          _timer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+            tick(DateTime.now());
+          });
+          unawaited(ReminderService.instance.scheduleFocus(
+              deadline, tr('短休息结束', 'Break complete')));
+          notifyListeners();
+          onEnd?.call();
+          return;
+        }
+      }
+      inBreak = false;
       reset();
       onEnd?.call();
     } else {
@@ -128,6 +225,21 @@ class FocusClock extends ChangeNotifier {
   }
 
   void toggle() {
+    if (stopwatchMode) {
+      if (_swStartedAt == null) {
+        _swStartedAt = DateTime.now();
+        _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+          if (_swStartedAt != null) notifyListeners();
+        });
+      } else {
+        elapsed += DateTime.now().difference(_swStartedAt!);
+        _swStartedAt = null;
+        _timer?.cancel();
+      }
+      unawaited(sound());
+      notifyListeners();
+      return;
+    }
     if (deadline == null) {
       final now = DateTime.now();
 
@@ -157,6 +269,9 @@ class FocusClock extends ChangeNotifier {
     _timer?.cancel();
     unawaited(ReminderService.instance.scheduleFocus(null, ''));
     deadline = null;
+    _swStartedAt = null;
+    elapsed = Duration.zero;
+    inBreak = false;
     unawaited(sound());
     left = duration;
     notifyListeners();
@@ -183,6 +298,8 @@ class FocusPage extends StatelessWidget {
   final AppController controller;
   final bool wide;
   final VoidCallback? onClose;
+  final VoidCallback? onOpenSettings;
+  final VoidCallback? onEnterFloatingBar;
 
   const FocusPage({
     super.key,
@@ -190,7 +307,78 @@ class FocusPage extends StatelessWidget {
     required this.controller,
     required this.wide,
     this.onClose,
+    this.onOpenSettings,
+    this.onEnterFloatingBar,
   });
+
+  Future<void> _showStatsDialog(BuildContext context) async {
+    final cs = Theme.of(context).colorScheme;
+    final sessions = controller.focusSessions;
+    final todayMin = controller.todayFocusMinutes;
+    final weekMin = controller.weekFocusMinutes;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('专注统计', 'Focus stats')),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr('今日 $todayMin 分钟 · 本周 $weekMin 分钟',
+                    'Today ${todayMin}m · Week ${weekMin}m'),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (sessions.isEmpty)
+                Text(
+                  tr('还没有专注记录，开始一次吧', 'No focus sessions yet.'),
+                  style: TextStyle(color: cs.onSurfaceVariant),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final s in sessions.take(15))
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            s.mode == 'stopwatch'
+                                ? Icons.timer_rounded
+                                : Icons.hourglass_bottom_rounded,
+                            size: 18,
+                          ),
+                          title: Text(s.taskTitle,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          trailing: Text(
+                            tr('${s.minutes < 1 ? 1 : s.minutes} 分钟',
+                                '${s.minutes < 1 ? 1 : s.minutes}m'),
+                            style: TextStyle(color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('完成', 'Done')),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> editTime(BuildContext context) async {
     final minutes = TextEditingController(text: '${clock.duration.inMinutes}');
@@ -373,6 +561,14 @@ class FocusPage extends StatelessWidget {
                           icon: Icon(Icons.keyboard_arrow_down_rounded,
                               size: 31, color: ink)),
                     const Spacer(),
+                    if (onEnterFloatingBar != null &&
+                        defaultTargetPlatform == TargetPlatform.windows)
+                      IconButton(
+                        tooltip: tr('悬浮聚焦条', 'Floating bar'),
+                        icon: Icon(Icons.picture_in_picture_alt_outlined,
+                            color: ink, size: 20),
+                        onPressed: onEnterFloatingBar,
+                      ),
                     IconButton(
                         tooltip: dark
                             ? tr('浅色模式', 'Light mode')
@@ -383,33 +579,86 @@ class FocusPage extends StatelessWidget {
                                 : Icons.wb_sunny_outlined,
                             color: ink),
                         onPressed: () => clock.setDim(!dark)),
-                    if (!active)
-                      durationMenu(
-                          context,
-                          SizedBox.square(
-                              dimension: 46,
-                              child: Icon(Icons.more_vert_rounded, color: ink)))
-                    else
-                      PopupMenuButton<int>(
-                          tooltip: tr('更多', 'More'),
-                          icon: Icon(Icons.more_vert_rounded, color: ink),
-                          onSelected: (i) {
-                            if (i == 0) {
-                              clock.toggleMusic();
-                            } else {
-                              resetSession(context);
-                            }
-                          },
-                          itemBuilder: (_) => [
+                    PopupMenuButton<int>(
+                        tooltip: tr('更多', 'More'),
+                        icon: Icon(Icons.more_vert_rounded, color: ink),
+                        onSelected: (i) {
+                          if (i == 0) {
+                            clock.toggleMusic();
+                          } else if (i == 1) {
+                            resetSession(context);
+                          } else if (i == 2) {
+                            editTime(context);
+                          } else if (i == 3) {
+                            clock.setStopwatchMode(!clock.stopwatchMode);
+                          } else if (i == 4) {
+                            _showStatsDialog(context);
+                          } else if (i == 5) {
+                            onOpenSettings?.call();
+                          }
+                        },
+                        itemBuilder: (_) => [
+                              PopupMenuItem(
+                                  value: 4,
+                                  child: Text(tr('专注统计', 'Focus stats'))),
+                              if (!active)
                                 PopupMenuItem(
-                                    value: 0,
-                                    child: Text(clock.music
-                                        ? tr('关闭音乐', 'Mute music')
-                                        : tr('开启音乐', 'Play music'))),
+                                    value: 3,
+                                    child: Text(clock.stopwatchMode
+                                        ? tr('切换为倒计时', 'Countdown mode')
+                                        : tr('切换为正计时', 'Stopwatch mode'))),
+                              if (!active && !clock.stopwatchMode)
                                 PopupMenuItem(
-                                    value: 1, child: Text(tr('重置', 'Reset')))
-                              ])
+                                    value: 2,
+                                    child: Text(tr('自定义时长', 'Custom duration'))),
+                              PopupMenuItem(
+                                  value: 0,
+                                  child: Text(clock.music
+                                      ? tr('关闭音乐', 'Mute music')
+                                      : tr('开启音乐', 'Play music'))),
+                              if (active)
+                                PopupMenuItem(
+                                    value: 1, child: Text(tr('重置', 'Reset'))),
+                              if (onOpenSettings != null)
+                                PopupMenuItem(
+                                    value: 5,
+                                    child: Text(tr('番茄钟设置', 'Focus settings'))),
+                            ])
                   ])),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Wrap(
+                  spacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: Icon(Icons.bar_chart_rounded,
+                          size: 15, color: blue),
+                      label: Text(
+                        tr(
+                          '今日 ${controller.todayFocusMinutes}m · 本周 ${controller.weekFocusMinutes}m',
+                          'Today ${controller.todayFocusMinutes}m · Wk ${controller.weekFocusMinutes}m',
+                        ),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: () => _showStatsDialog(context),
+                    ),
+                    if (clock.inBreak)
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(tr('短休息中 · 跳过', 'Break · Skip')),
+                        onPressed: clock.skipBreak,
+                      ),
+                    if (clock.stopwatchMode && active)
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(tr('完成并记录', 'Finish & log')),
+                        onPressed: clock.finishStopwatch,
+                      ),
+                  ],
+                ),
+              ),
               Expanded(child: LayoutBuilder(builder: (ctx, box) {
                 final h = math.max(320.0, box.maxHeight);
                 final size = math.min(

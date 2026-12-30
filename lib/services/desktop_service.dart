@@ -279,6 +279,38 @@ class DesktopService with WindowListener, TrayListener {
     _onWindowShownCallback?.call();
   }
 
+  bool _miniMode = false;
+  Rect? _savedBounds;
+  bool get isMiniMode => _miniMode;
+
+  Future<void> enterMiniFocusMode() async {
+    if (!Platform.isWindows || _miniMode) return;
+    _miniMode = true;
+    try {
+      _savedBounds = await windowManager.getBounds();
+      await windowManager.setMinimumSize(const Size(300, 58));
+      await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+      await windowManager.setSize(const Size(360, 68));
+      await windowManager.setAlwaysOnTop(true);
+    } catch (_) {}
+  }
+
+  Future<void> exitMiniFocusMode() async {
+    if (!Platform.isWindows || !_miniMode) return;
+    _miniMode = false;
+    try {
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+      await windowManager.setMinimumSize(const Size(680, 500));
+      if (_savedBounds != null) {
+        await windowManager.setBounds(_savedBounds!);
+      } else {
+        await windowManager.setSize(const Size(1120, 740));
+        await windowManager.center();
+      }
+    } catch (_) {}
+  }
+
   Future<bool> Function()? beforeExit;
   Future<void> exitApp() async {
     if (!Platform.isWindows) return;

@@ -125,6 +125,21 @@ jobs:
                   f"{receivers}\n    </application>",
                   1,
               )
+          if "android.intent.action.SEND" not in manifest:
+              share_filter = (
+                  '            <intent-filter>\n'
+                  '                <action android:name="android.intent.action.SEND" />\n'
+                  '                <category android:name="android.intent.category.DEFAULT" />\n'
+                  '                <data android:mimeType="text/plain" />\n'
+                  '            </intent-filter>\n'
+                  '            <intent-filter>\n'
+                  '                <action android:name="android.intent.action.SEND" />\n'
+                  '                <category android:name="android.intent.category.DEFAULT" />\n'
+                  '                <data android:mimeType="image/*" />\n'
+                  '            </intent-filter>\n'
+                  '        </activity>'
+              )
+              manifest = manifest.replace("        </activity>", share_filter, 1)
           manifest = manifest.replace('android:label="onschedule"', 'android:label="@string/onschedule_name"')
           assert 'android:label="@string/onschedule_name"' in manifest
           for folder, label in [("values", "OnSchedule"), ("values-zh", "如期清单")]:
@@ -232,11 +247,11 @@ jobs:
               if "dependencies {" in gradle:
                   gradle = gradle.replace(
                       "dependencies {",
-                      "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'",
+                      "dependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'",
                       1,
                   )
               else:
-                  gradle += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+                  gradle += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'\n}\n"
           gradle_path.write_text(gradle, encoding="utf-8")
 
           for sg_name in ("android/settings.gradle", "android/settings.gradle.kts"):

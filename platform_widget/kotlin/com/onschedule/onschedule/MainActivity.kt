@@ -23,9 +23,41 @@ private const val COUNTDOWN_OPEN = "onschedule.open_countdown"
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var pendingShare: Map<String, String>? = null
+
+    private fun extractShare(intent: Intent?): Map<String, String>? {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return null
+        val type = intent.type ?: return null
+        if (type.startsWith("text/")) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
+            if (text.isEmpty()) return null
+            return mapOf("text" to text)
+        }
+        if (type.startsWith("image/")) {
+            @Suppress("DEPRECATION")
+            val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return null
+            return try {
+                val tmp = java.io.File(cacheDir, "share_ocr_${System.currentTimeMillis()}.jpg")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (tmp.exists()) mapOf("imagePath" to tmp.absolutePath) else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        extractShare(intent)?.let { shared ->
+            if (channel != null) {
+                channel?.invokeMethod("onSharedContent", shared)
+            } else {
+                pendingShare = shared
+            }
+        }
         if (intent.getBooleanExtra(COUNTDOWN_OPEN, false)) {
             intent.removeExtra(COUNTDOWN_OPEN)
             channel?.invokeMethod("openCountdown", null)
@@ -47,6 +79,24 @@ class MainActivity : FlutterActivity() {
                     val pending = intent.getBooleanExtra(COUNTDOWN_OPEN, false)
                     intent.removeExtra(COUNTDOWN_OPEN)
                     result.success(pending)
+                }
+                "initialShare" -> {
+                    val share = pendingShare ?: extractShare(intent)
+                    pendingShare = null
+                    if (share != null) {
+                        intent.action = Intent.ACTION_MAIN
+                    }
+                    result.success(share)
+                }
+                "extractTextFromImage" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    if (path.isEmpty()) {
+                        result.success("")
+                    } else {
+                        OcrHelper.recognize(this, path) { text ->
+                            runOnUiThread { result.success(text) }
+                        }
+                    }
                 }
                 "isIgnoringBatteryOptimizations" -> {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
