@@ -117,6 +117,7 @@ class DatabaseService {
           due_date INTEGER,
           reminder_at INTEGER,
           repeat_rule TEXT NOT NULL DEFAULT 'none',
+          repeat_custom TEXT,
           is_completed INTEGER NOT NULL DEFAULT 0,
           completed_at INTEGER,
           created_at INTEGER NOT NULL,
@@ -215,6 +216,9 @@ class DatabaseService {
               'ALTER TABLE tasks ADD COLUMN $column INTEGER NOT NULL DEFAULT 0');
         }
       }
+      if (!columns.contains('repeat_custom')) {
+        await db.execute('ALTER TABLE tasks ADD COLUMN repeat_custom TEXT');
+      }
       await db.execute('''
         CREATE TABLE IF NOT EXISTS courses (
           id TEXT PRIMARY KEY,
@@ -235,7 +239,7 @@ class DatabaseService {
 
     return factory.openDatabase(dbPath,
         options: OpenDatabaseOptions(
-            version: 5, onCreate: onCreate, onUpgrade: onUpgrade));
+            version: 6, onCreate: onCreate, onUpgrade: onUpgrade));
   }
 
   // ---------- Task Lists ----------

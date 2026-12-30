@@ -1,4 +1,5 @@
 import '../language.dart';
+import 'custom_repeat.dart';
 
 enum TaskPriority {
   none(0, '无优先级', 'None', 0xFF9E9E9E),
@@ -27,7 +28,8 @@ enum RepeatRule {
   weekdays('weekdays', '每个工作日', 'Weekdays'),
   weekly('weekly', '每周', 'Weekly'),
   monthly('monthly', '每月', 'Monthly'),
-  yearly('yearly', '每年', 'Yearly');
+  yearly('yearly', '每年', 'Yearly'),
+  custom('custom', '自定义重复', 'Custom');
 
   final String code;
   final String zh, en;
@@ -97,6 +99,8 @@ enum RepeatRule {
           base.millisecond,
           base.microsecond,
         );
+      case RepeatRule.custom:
+        return null;
     }
   }
 }
@@ -110,6 +114,7 @@ class TaskItem {
   final DateTime? dueDate;
   final DateTime? reminderAt;
   final RepeatRule repeatRule;
+  final String? repeatCustom;
   final bool isCompleted;
   final DateTime? completedAt;
   final DateTime createdAt;
@@ -128,6 +133,7 @@ class TaskItem {
     this.dueDate,
     this.reminderAt,
     this.repeatRule = RepeatRule.none,
+    this.repeatCustom,
     this.isCompleted = false,
     this.completedAt,
     required this.createdAt,
@@ -153,6 +159,20 @@ class TaskItem {
         local.day == now.day;
   }
 
+  String get repeatDisplayLabel {
+    if (repeatRule == RepeatRule.custom) {
+      return CustomRepeatSpec.parse(repeatCustom)?.label ?? repeatRule.label;
+    }
+    return repeatRule.label;
+  }
+
+  DateTime? nextRepeatOccurrence(DateTime base) {
+    if (repeatRule == RepeatRule.custom) {
+      return CustomRepeatSpec.parse(repeatCustom)?.nextOccurrence(base);
+    }
+    return repeatRule.nextOccurrence(base);
+  }
+
   TaskItem copyWith({
     String? id,
     String? listId,
@@ -164,6 +184,8 @@ class TaskItem {
     DateTime? reminderAt,
     bool clearReminderAt = false,
     RepeatRule? repeatRule,
+    String? repeatCustom,
+    bool clearRepeatCustom = false,
     bool? isCompleted,
     DateTime? completedAt,
     bool clearCompletedAt = false,
@@ -183,6 +205,8 @@ class TaskItem {
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       reminderAt: clearReminderAt ? null : (reminderAt ?? this.reminderAt),
       repeatRule: repeatRule ?? this.repeatRule,
+      repeatCustom:
+          clearRepeatCustom ? null : (repeatCustom ?? this.repeatCustom),
       isCompleted: isCompleted ?? this.isCompleted,
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
       createdAt: createdAt ?? this.createdAt,
@@ -204,6 +228,7 @@ class TaskItem {
       'due_date': dueDate?.toUtc().millisecondsSinceEpoch,
       'reminder_at': reminderAt?.toUtc().millisecondsSinceEpoch,
       'repeat_rule': repeatRule.code,
+      'repeat_custom': repeatCustom,
       'is_completed': isCompleted ? 1 : 0,
       'completed_at': completedAt?.toUtc().millisecondsSinceEpoch,
       'created_at': createdAt.toUtc().millisecondsSinceEpoch,
@@ -235,6 +260,7 @@ class TaskItem {
             )
           : null,
       repeatRule: RepeatRule.fromCode(map['repeat_rule'] as String?),
+      repeatCustom: map['repeat_custom'] as String?,
       isCompleted: (map['is_completed'] as int? ?? 0) == 1,
       completedAt: map['completed_at'] != null
           ? DateTime.fromMillisecondsSinceEpoch(
@@ -266,6 +292,8 @@ class TaskItem {
         'dueDate': dueDate?.toUtc().millisecondsSinceEpoch,
         'reminderAt': reminderAt?.toUtc().millisecondsSinceEpoch,
         'repeatRule': repeatRule.code,
+        if (repeatCustom != null && repeatCustom!.isNotEmpty)
+          'repeatCustom': repeatCustom,
         'isCompleted': isCompleted,
         'completedAt': completedAt?.toUtc().millisecondsSinceEpoch,
         'createdAt': createdAt.toUtc().millisecondsSinceEpoch,
@@ -296,6 +324,7 @@ class TaskItem {
             )
           : null,
       repeatRule: RepeatRule.fromCode(json['repeatRule'] as String?),
+      repeatCustom: json['repeatCustom'] as String?,
       isCompleted: json['isCompleted'] as bool? ?? false,
       completedAt: json['completedAt'] != null
           ? DateTime.fromMillisecondsSinceEpoch(

@@ -5,8 +5,10 @@ import 'package:intl/intl.dart';
 
 import '../models/countdown_item.dart';
 import '../models/holiday_engine.dart';
+import '../models/planning.dart';
 import '../models/task_item.dart';
 import '../state/app_controller.dart';
+import 'add_task_dialog.dart';
 import 'task_detail_panel.dart';
 import 'task_tile.dart';
 
@@ -14,12 +16,14 @@ class CalendarView extends StatefulWidget {
   final AppController controller;
   final bool isWide;
   final void Function(String taskId) onOpenTask;
+  final VoidCallback? onOpenSettings;
 
   const CalendarView({
     super.key,
     required this.controller,
     required this.isWide,
     required this.onOpenTask,
+    this.onOpenSettings,
   });
 
   @override
@@ -36,6 +40,31 @@ class _CalendarViewState extends State<CalendarView> {
     final now = DateTime.now();
     _focusedMonth = DateTime(now.year, now.month, 1);
     _selectedDay = DateTime(now.year, now.month, now.day);
+    _weekly = widget.controller.syncedPrefs.calendarDefaultWeekly;
+  }
+
+  Future<void> _addTaskOnDate(DateTime date) async {
+    final due = dateOnlyDue(DateTime(date.year, date.month, date.day));
+    if (widget.isWide) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AddTaskDialog(
+          controller: widget.controller,
+          initialDueDate: due,
+        ),
+      );
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (_) => AddTaskDialog(
+          controller: widget.controller,
+          sheet: true,
+          initialDueDate: due,
+        ),
+      );
+    }
   }
 
   String _weekdayLabel(DateTime date) {
@@ -239,6 +268,11 @@ class _CalendarViewState extends State<CalendarView> {
                             ),
                           ),
                           const Spacer(),
+                          IconButton(
+                            tooltip: tr('新建任务', 'New task'),
+                            icon: const Icon(Icons.add_rounded),
+                            onPressed: () => _addTaskOnDate(date),
+                          ),
                           IconButton(
                             tooltip: tr('关闭', 'Close'),
                             icon: const Icon(Icons.close),
@@ -638,6 +672,14 @@ class _CalendarViewState extends State<CalendarView> {
                 onPressed: _goToday,
                 child: Text(tr('今天', 'Today'), style: TextStyle(fontSize: 12)),
               ),
+              if (widget.onOpenSettings != null) ...[
+                const SizedBox(width: 2),
+                IconButton(
+                  tooltip: tr('日历设置', 'Calendar settings'),
+                  icon: const Icon(Icons.settings_outlined, size: 20),
+                  onPressed: widget.onOpenSettings,
+                ),
+              ],
             ],
           ),
         ),
@@ -953,6 +995,13 @@ class _CalendarViewState extends State<CalendarView> {
                         color: cs.primary,
                       ),
                     ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: tr('新建任务', 'New task'),
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.add_rounded, size: 20, color: cs.primary),
+                    onPressed: () => _addTaskOnDate(_selectedDay),
                   ),
                 ],
               ),

@@ -14,11 +14,14 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/attachment_item.dart';
+import '../models/custom_repeat.dart';
 import '../models/task_item.dart';
 import '../models/planning.dart';
 import '../models/task_list.dart';
 import '../state/app_controller.dart';
 import '../services/reminder_service.dart';
+import 'custom_repeat_dialog.dart';
+import 'text_import_dialog.dart';
 
 class _PendingAttachment {
   final String path;
@@ -38,10 +41,18 @@ class AddTaskDialog extends StatefulWidget {
   final AppController controller;
   final bool sheet;
   final TaskPriority? initialPriority;
+  final DateTime? initialDueDate;
+  final DateTime? initialReminderAt;
+  final String? initialTitle;
+  final String? initialNotes;
 
   const AddTaskDialog({
     this.sheet = false,
     this.initialPriority,
+    this.initialDueDate,
+    this.initialReminderAt,
+    this.initialTitle,
+    this.initialNotes,
     super.key,
     required this.controller,
   });
@@ -60,6 +71,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
   DateTime? _dueDate;
   DateTime? _reminderAt;
   RepeatRule _repeatRule = RepeatRule.none;
+  String? _repeatCustom;
 
   final List<_PendingAttachment> _pendingAttachments = [];
   bool _isDragging = false;
@@ -74,10 +86,22 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
       _priority = widget.initialPriority!;
       _priorityPicked = true;
     }
-    if (widget.sheet ||
+    if (widget.initialTitle != null) {
+      _titleCtrl.text = widget.initialTitle!;
+    }
+    if (widget.initialNotes != null) {
+      _notesCtrl.text = widget.initialNotes!;
+    }
+    if (widget.initialDueDate != null) {
+      _dueDate = widget.initialDueDate;
+      _manualDue = true;
+    } else if (widget.sheet ||
         widget.controller.activeSmartFilter == SmartFilter.today) {
       final now = DateTime.now();
       _dueDate = dateOnlyDue(now);
+    }
+    if (widget.initialReminderAt != null) {
+      _reminderAt = widget.initialReminderAt;
     }
   }
 
@@ -194,6 +218,7 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
       dueDate: _manualDue ? _dueDate : parsed.due ?? _dueDate,
       reminderAt: _reminderAt ?? (_manualDue ? null : parsed.reminder),
       repeatRule: _repeatRule,
+      repeatCustom: _repeatRule == RepeatRule.custom ? _repeatCustom : null,
     );
 
     if (_pendingAttachments.isNotEmpty) {
@@ -502,8 +527,35 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                   ),
                   onPressed: () => _pickDateTime(forReminder: true),
                 ),
+                ActionChip(
+                  avatar: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                  label: Text(tr('文本/截图识别', 'Extract')),
+                  onPressed: () => openTextImportDialog(
+                    context,
+                    widget.controller,
+                    initialText: _titleCtrl.text.trim(),
+                  ),
+                ),
                 PopupMenuButton<RepeatRule>(
-                  onSelected: (r) => setState(() => _repeatRule = r),
+                  onSelected: (r) async {
+                    if (r == RepeatRule.custom) {
+                      final spec = await showCustomRepeatDialog(
+                        context,
+                        initial: CustomRepeatSpec.parse(_repeatCustom),
+                      );
+                      if (spec != null && mounted) {
+                        setState(() {
+                          _repeatRule = RepeatRule.custom;
+                          _repeatCustom = spec.encode();
+                        });
+                      }
+                      return;
+                    }
+                    setState(() {
+                      _repeatRule = r;
+                      _repeatCustom = null;
+                    });
+                  },
                   itemBuilder: (_) => RepeatRule.values
                       .map(
                         (r) => PopupMenuItem(
@@ -514,7 +566,12 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
                       .toList(),
                   child: Chip(
                     avatar: const Icon(Icons.repeat, size: 16),
-                    label: Text(_repeatRule.label),
+                    label: Text(
+                      _repeatRule == RepeatRule.custom
+                          ? (CustomRepeatSpec.parse(_repeatCustom)?.label ??
+                              _repeatRule.label)
+                          : _repeatRule.label,
+                    ),
                   ),
                 ),
                 PopupMenuButton<TaskPriority>(

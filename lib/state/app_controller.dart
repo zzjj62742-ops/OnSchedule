@@ -12,11 +12,13 @@ import '../models/attachment_item.dart';
 import '../data/countdown_store.dart';
 import '../data/course_semester_store.dart';
 import '../data/holiday_prefs_store.dart';
+import '../data/synced_prefs_store.dart';
 import '../models/countdown_item.dart';
 import '../models/course_item.dart';
 import '../models/holiday_engine.dart';
 import '../models/nav_module.dart';
 import '../models/subtask_item.dart';
+import '../models/synced_prefs.dart';
 import '../models/task_item.dart';
 import '../models/task_list.dart';
 import '../services/attachment_service.dart';
@@ -126,8 +128,46 @@ class AppController extends ChangeNotifier {
   bool get showPublicHolidays => _holidayPrefs.showPublicHolidays;
   bool get showImportantFestivals => _holidayPrefs.showCommonFestivals;
 
-  List<HolidayNotificationEvent> get upcomingHolidayNotifications =>
-      HolidayEngine.buildUpcomingNotifications(DateTime.now(), _holidayPrefs);
+  SyncedPrefs _syncedPrefs = SyncedPrefs.defaults();
+  SyncedPrefs get syncedPrefs => _syncedPrefs;
+
+  Future<void> updateSyncedPrefs(SyncedPrefs next) async {
+    _syncedPrefs = next.copyWith(updatedAt: DateTime.now().toUtc());
+    await SyncedPrefsStore.save(_syncedPrefs);
+    notifyListeners();
+    _scheduleAutoSync();
+  }
+
+  List<HolidayNotificationEvent> get upcomingHolidayNotifications {
+    final now = DateTime.now();
+    final events = <HolidayNotificationEvent>[
+      ...HolidayEngine.buildUpcomingNotifications(now, _holidayPrefs),
+    ];
+    for (final c in _countdowns) {
+      if (c.isDeleted || c.reminderDaysBefore == null) continue;
+      final target = c.effectiveTargetDate(now);
+      final lead = c.reminderDaysBefore!;
+      final fireAt = DateTime(
+        target.year,
+        target.month,
+        target.day - lead,
+        _holidayPrefs.notifyHour,
+        _holidayPrefs.notifyMinute,
+      );
+      if (fireAt.isAfter(now)) {
+        final label = lead == 0
+            ? tr('就是今天', 'is today')
+            : tr('还有 $lead 天', 'in $lead day(s)');
+        events.add(HolidayNotificationEvent(
+          key: 'cd_${c.id}_${target.year}_${target.month}_${target.day}_$lead',
+          title: '${c.emoji} ${c.title}',
+          body: label,
+          scheduledAt: fireAt,
+        ));
+      }
+    }
+    return events;
+  }
 
   List<CountdownItem> get personalCountdowns =>
       _countdowns.where((c) => !c.isDeleted).toList(growable: false);
@@ -1149,6 +1189,7 @@ class AppController extends ChangeNotifier {
     _loadNavModules();
     _widgetCountdownId = _prefs?.getString(_kWidgetCountdownIdKey);
     _holidayPrefs = await HolidayPrefsStore.load(_prefs);
+    _syncedPrefs = await SyncedPrefsStore.load();
     _countdowns = await CountdownStore.loadAll();
     _lists = await _db.getAllLists();
     _courses = await _db.getAllCourses();
@@ -1317,6 +1358,7 @@ class AppController extends ChangeNotifier {
     DateTime? dueDate,
     DateTime? reminderAt,
     RepeatRule repeatRule = RepeatRule.none,
+    String? repeatCustom,
     bool isFixed = false,
   }) async {
     final now = DateTime.now().toUtc();
@@ -1330,6 +1372,7 @@ class AppController extends ChangeNotifier {
       dueDate: dueDate?.toUtc(),
       reminderAt: reminderAt?.toUtc(),
       repeatRule: repeatRule,
+      repeatCustom: repeatRule == RepeatRule.custom ? repeatCustom : null,
       isFixed: isFixed,
       createdAt: now,
       updatedAt: now,
@@ -1535,7 +1578,7 @@ class AppController extends ChangeNotifier {
 
     if (nextCompleted && task.repeatRule != RepeatRule.none) {
       final baseDue = (task.dueDate ?? now).toLocal();
-      final nextDue = task.repeatRule.nextOccurrence(baseDue);
+      final nextDue = task.nextRepeatOccurrence(baseDue);
       DateTime? nextReminder;
       if (task.reminderAt != null && nextDue != null) {
         final offset = task.reminderAt!.toLocal().difference(baseDue);
@@ -1548,6 +1591,7 @@ class AppController extends ChangeNotifier {
           isCompleted: true,
           completedAt: now,
           repeatRule: RepeatRule.none,
+          clearRepeatCustom: true,
           updatedAt: now,
         ),
       );
@@ -1563,6 +1607,7 @@ class AppController extends ChangeNotifier {
           dueDate: nextDue.toUtc(),
           reminderAt: nextReminder?.toUtc(),
           repeatRule: task.repeatRule,
+          repeatCustom: task.repeatCustom,
           createdAt: now,
           updatedAt: now,
         );

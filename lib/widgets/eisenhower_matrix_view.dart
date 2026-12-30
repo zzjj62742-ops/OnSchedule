@@ -54,17 +54,36 @@ const List<_QuadrantSpec> _kQuadrants = [
   ),
 ];
 
-class EisenhowerMatrixView extends StatelessWidget {
+class EisenhowerMatrixView extends StatefulWidget {
   final AppController controller;
   final bool wide;
   final ValueChanged<TaskItem> onSelectTask;
+  final VoidCallback? onOpenSettings;
 
   const EisenhowerMatrixView({
     super.key,
     required this.controller,
     required this.onSelectTask,
     this.wide = false,
+    this.onOpenSettings,
   });
+
+  @override
+  State<EisenhowerMatrixView> createState() => _EisenhowerMatrixViewState();
+}
+
+class _EisenhowerMatrixViewState extends State<EisenhowerMatrixView> {
+  late String _range; // 'all' | 'today' | 'week'
+
+  @override
+  void initState() {
+    super.initState();
+    _range = widget.controller.syncedPrefs.matrixDefaultRange;
+  }
+
+  AppController get controller => widget.controller;
+  bool get wide => widget.wide;
+  ValueChanged<TaskItem> get onSelectTask => widget.onSelectTask;
 
   Future<void> _quickAdd(BuildContext context, [TaskPriority? priority]) async {
     if (wide) {
@@ -147,15 +166,24 @@ class EisenhowerMatrixView extends StatelessWidget {
     DateTime todayStart,
   ) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withAlpha(80)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return DragTarget<TaskItem>(
+      onWillAcceptWithDetails: (d) => d.data.priority != spec.priority,
+      onAcceptWithDetails: (d) =>
+          controller.updateTask(d.data.copyWith(priority: spec.priority)),
+      builder: (context, candidates, _) {
+        final hovering = candidates.isNotEmpty;
+        return Container(
+          decoration: BoxDecoration(
+            color: hovering ? spec.color.withAlpha(20) : cs.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: hovering ? spec.color : cs.outlineVariant.withAlpha(80),
+              width: hovering ? 1.8 : 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
             child: Row(
@@ -223,7 +251,7 @@ class EisenhowerMatrixView extends StatelessWidget {
                       final isOverdue = due != null &&
                           DateTime(due.year, due.month, due.day)
                               .isBefore(todayStart);
-                      return InkWell(
+                      final row = InkWell(
                         borderRadius: BorderRadius.circular(8),
                         onTap: () => onSelectTask(task),
                         onLongPress: () => _moveQuadrant(context, task),
@@ -284,11 +312,40 @@ class EisenhowerMatrixView extends StatelessWidget {
                           ),
                         ),
                       );
+                      if (!wide) return row;
+                      return Draggable<TaskItem>(
+                        data: task,
+                        feedback: Material(
+                          elevation: 4,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            width: 220,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerLowest,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: spec.color),
+                            ),
+                            child: Text(
+                              task.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                        childWhenDragging:
+                            Opacity(opacity: 0.35, child: row),
+                        child: row,
+                      );
                     },
                   ),
           ),
         ],
       ),
+        );
+      },
     );
   }
 
@@ -300,8 +357,19 @@ class EisenhowerMatrixView extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
+        final todayEnd = DateTime(now.year, now.month, now.day + 1);
+        final weekEnd = DateTime(now.year, now.month, now.day + 8);
         final active = controller.allTasks
-            .where((t) => !t.isDeleted && !t.isTrashed && !t.isCompleted)
+            .where((t) {
+              if (t.isDeleted || t.isTrashed || t.isCompleted) return false;
+              if (_range == 'all') return true;
+              final d = t.dueDate?.toLocal();
+              if (d == null) return false;
+              if (_range == 'today') {
+                return !d.isBefore(todayStart) && d.isBefore(todayEnd);
+              }
+              return !d.isBefore(todayStart) && d.isBefore(weekEnd);
+            })
             .toList();
         List<TaskItem> forPriority(TaskPriority p) {
           final list = active.where((t) => t.priority == p).toList();
@@ -321,6 +389,41 @@ class EisenhowerMatrixView extends StatelessWidget {
           appBar: AppBar(
             backgroundColor: cs.surfaceContainerLow,
             title: Text(tr('四象限', 'Matrix')),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(fontSize: 12),
+                  ),
+                  segments: [
+                    ButtonSegment(
+                      value: 'today',
+                      label: Text(tr('今天', 'Today')),
+                    ),
+                    ButtonSegment(
+                      value: 'week',
+                      label: Text(tr('本周', 'Week')),
+                    ),
+                    ButtonSegment(
+                      value: 'all',
+                      label: Text(tr('全部', 'All')),
+                    ),
+                  ],
+                  selected: {_range},
+                  onSelectionChanged: (sel) =>
+                      setState(() => _range = sel.first),
+                ),
+              ),
+              if (widget.onOpenSettings != null)
+                IconButton(
+                  tooltip: tr('四象限设置', 'Matrix settings'),
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: widget.onOpenSettings,
+                ),
+            ],
           ),
           floatingActionButton: FloatingActionButton(
             shape: const CircleBorder(),

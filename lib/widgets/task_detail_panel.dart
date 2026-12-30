@@ -16,7 +16,9 @@ import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../models/attachment_item.dart';
+import '../models/custom_repeat.dart';
 import '../models/task_item.dart';
+import 'custom_repeat_dialog.dart';
 import '../services/attachment_service.dart';
 import '../state/app_controller.dart';
 import '../services/built_in_alarm_service.dart';
@@ -586,8 +588,26 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
             ),
             PopupMenuButton<RepeatRule>(
               tooltip: tr('设置重复周期', 'Repeat'),
-              onSelected: (r) =>
-                  widget.controller.updateTask(task.copyWith(repeatRule: r)),
+              onSelected: (r) async {
+                if (r == RepeatRule.custom) {
+                  final spec = await showCustomRepeatDialog(
+                    context,
+                    initial: CustomRepeatSpec.parse(task.repeatCustom),
+                  );
+                  if (spec != null && mounted) {
+                    await widget.controller.updateTask(
+                      task.copyWith(
+                        repeatRule: RepeatRule.custom,
+                        repeatCustom: spec.encode(),
+                      ),
+                    );
+                  }
+                  return;
+                }
+                await widget.controller.updateTask(
+                  task.copyWith(repeatRule: r, clearRepeatCustom: true),
+                );
+              },
               itemBuilder: (_) => RepeatRule.values
                   .map(
                     (r) => PopupMenuItem(value: r, child: Text(r.label)),
@@ -597,7 +617,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                 icon: Icons.repeat,
                 label: task.repeatRule == RepeatRule.none
                     ? tr('不重复', 'Never')
-                    : task.repeatRule.label,
+                    : task.repeatDisplayLabel,
                 isActive: task.repeatRule != RepeatRule.none,
               ),
             ),

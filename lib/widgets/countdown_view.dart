@@ -528,7 +528,7 @@ class _CountdownViewState extends State<CountdownView> {
               ),
               IconButton(
                 tooltip: tr('节日提醒设置', 'Holiday settings'),
-                icon: const Icon(Icons.tune_rounded),
+                icon: const Icon(Icons.settings_outlined),
                 onPressed: () =>
                     openHolidaySettingsDialog(context, widget.controller),
               ),
@@ -1248,7 +1248,10 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
   late String _emoji;
   double? _colorHue;
   late List<String> _tags;
-  late bool _repeatYearly;
+  late CountdownRepeatMode _repeatMode;
+  late int _repeatIntervalDays;
+  late final TextEditingController _intervalCtrl;
+  int? _reminderDaysBefore;
   late bool _isPinned;
   bool _showAllEmojis = false;
 
@@ -1275,7 +1278,12 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
     _emoji = e?.emoji ?? '📅';
     _colorHue = e?.colorHue;
     _tags = List<String>.from(e?.tags ?? const []);
-    _repeatYearly = e?.repeatYearly ?? false;
+    _repeatMode = e?.effectiveRepeatMode ?? CountdownRepeatMode.none;
+    _repeatIntervalDays = (e?.repeatIntervalDays ?? 30) < 1
+        ? 30
+        : e!.repeatIntervalDays!;
+    _intervalCtrl = TextEditingController(text: '$_repeatIntervalDays');
+    _reminderDaysBefore = e?.reminderDaysBefore;
     _isPinned = e?.isPinned ?? false;
     if (_isLunar) {
       _syncSolarFromLunar();
@@ -1287,6 +1295,7 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
     _titleCtrl.dispose();
     _notesCtrl.dispose();
     _tagCtrl.dispose();
+    _intervalCtrl.dispose();
     super.dispose();
   }
 
@@ -1330,7 +1339,12 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
       emoji: _emoji,
       colorHue: _colorHue,
       tags: List<String>.from(_tags),
-      repeatYearly: _repeatYearly,
+      repeatYearly: _repeatMode == CountdownRepeatMode.yearly,
+      repeatMode: _repeatMode,
+      repeatIntervalDays: _repeatMode == CountdownRepeatMode.everyNDays
+          ? (_repeatIntervalDays < 1 ? 1 : _repeatIntervalDays)
+          : null,
+      reminderDaysBefore: _reminderDaysBefore,
       isPinned: _isPinned,
       notes: _notesCtrl.text.trim(),
       updatedAt: now,
@@ -1728,15 +1742,81 @@ class _CountdownEditDialogState extends State<_CountdownEditDialog> {
                 ],
               ),
               const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_isLunar
-                    ? tr('每年农历重复', 'Repeat yearly (lunar)')
-                    : tr('每年重复', 'Repeat yearly')),
-                subtitle: Text(
-                    tr('适合生日、节日和纪念日', 'Great for birthdays and holidays')),
-                value: _repeatYearly,
-                onChanged: (v) => setState(() => _repeatYearly = v),
+              const SizedBox(height: 10),
+              Text(tr('重复周期', 'Repeat'),
+                  style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final opt in [
+                    (CountdownRepeatMode.none, tr('不重复', 'Never')),
+                    (
+                      CountdownRepeatMode.yearly,
+                      _isLunar ? tr('每年农历', 'Yearly (lunar)') : tr('每年', 'Yearly')
+                    ),
+                    (CountdownRepeatMode.monthly, tr('每月', 'Monthly')),
+                    (CountdownRepeatMode.everyNDays, tr('每 N 天', 'Every N d')),
+                  ])
+                    ChoiceChip(
+                      label: Text(opt.$2),
+                      selected: _repeatMode == opt.$1,
+                      onSelected: (_) => setState(() => _repeatMode = opt.$1),
+                    ),
+                ],
+              ),
+              if (_repeatMode == CountdownRepeatMode.everyNDays) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text(tr('每', 'Every')),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 80,
+                      child: TextField(
+                        controller: _intervalCtrl,
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.center,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) {
+                          final n = int.tryParse(v.trim());
+                          if (n != null && n >= 1) {
+                            _repeatIntervalDays = n.clamp(1, 3650);
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(tr('天重复（续费 / 维护）', 'days')),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(tr('提前提醒通知', 'Reminder alert'),
+                  style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final opt in [
+                    (null, tr('不提醒', 'Off')),
+                    (0, tr('当天', 'On day')),
+                    (1, tr('提前 1 天', '1d before')),
+                    (3, tr('提前 3 天', '3d before')),
+                    (7, tr('提前 7 天', '7d before')),
+                  ])
+                    ChoiceChip(
+                      label: Text(opt.$2),
+                      selected: _reminderDaysBefore == opt.$1,
+                      onSelected: (_) =>
+                          setState(() => _reminderDaysBefore = opt.$1),
+                    ),
+                ],
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

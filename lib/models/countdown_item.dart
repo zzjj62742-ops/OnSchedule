@@ -8,6 +8,13 @@ enum CountdownPhase {
   past,
 }
 
+enum CountdownRepeatMode {
+  none,
+  yearly,
+  monthly,
+  everyNDays,
+}
+
 /// Calendar-stepped duration breakdown for a countdown/anniversary.
 ///
 /// Years, months, and days use real calendar arithmetic (handling 28/29/30/31
@@ -124,6 +131,9 @@ class CountdownItem {
   final List<String> tags;
 
   final bool repeatYearly;
+  final CountdownRepeatMode repeatMode;
+  final int? repeatIntervalDays;
+  final int? reminderDaysBefore;
   final bool isPinned;
 
   /// Free-form notes shown only on the detail screen to keep list cards clean.
@@ -145,6 +155,9 @@ class CountdownItem {
     this.colorHue,
     this.tags = const [],
     this.repeatYearly = false,
+    this.repeatMode = CountdownRepeatMode.none,
+    this.repeatIntervalDays,
+    this.reminderDaysBefore,
     this.isPinned = false,
     this.notes = '',
     required this.updatedAt,
@@ -669,11 +682,42 @@ class CountdownItem {
     );
   }
 
+  CountdownRepeatMode get effectiveRepeatMode =>
+      repeatMode != CountdownRepeatMode.none
+          ? repeatMode
+          : (repeatYearly ? CountdownRepeatMode.yearly : CountdownRepeatMode.none);
+
   DateTime effectiveTargetDate(DateTime now) {
     final localNow = now.toLocal();
     final today = DateTime(localNow.year, localNow.month, localNow.day);
-    if (!repeatYearly) {
+    final mode = effectiveRepeatMode;
+    if (mode == CountdownRepeatMode.none) {
       return DateTime(targetDate.year, targetDate.month, targetDate.day);
+    }
+    if (mode == CountdownRepeatMode.monthly) {
+      var year = targetDate.year;
+      var month = targetDate.month;
+      for (var i = 0; i < 1200; i++) {
+        final day = targetDate.day.clamp(1, _daysInMonth(year, month));
+        final candidate = DateTime(year, month, day);
+        if (!candidate.isBefore(today)) return candidate;
+        month++;
+        if (month > 12) {
+          month = 1;
+          year++;
+        }
+      }
+      return DateTime(targetDate.year, targetDate.month, targetDate.day);
+    }
+    if (mode == CountdownRepeatMode.everyNDays) {
+      final step = (repeatIntervalDays ?? 0) < 1 ? 1 : repeatIntervalDays!;
+      var candidate = DateTime(targetDate.year, targetDate.month, targetDate.day);
+      if (candidate.isBefore(today)) {
+        final diffDays = today.difference(candidate).inDays;
+        final jumps = (diffDays + step - 1) ~/ step;
+        candidate = DateTime(candidate.year, candidate.month, candidate.day + jumps * step);
+      }
+      return candidate;
     }
     if (isLunar) {
       for (final y in [
@@ -891,6 +935,11 @@ class CountdownItem {
     bool clearColorHue = false,
     List<String>? tags,
     bool? repeatYearly,
+    CountdownRepeatMode? repeatMode,
+    int? repeatIntervalDays,
+    bool clearRepeatIntervalDays = false,
+    int? reminderDaysBefore,
+    bool clearReminderDaysBefore = false,
     bool? isPinned,
     String? notes,
     DateTime? updatedAt,
@@ -909,6 +958,13 @@ class CountdownItem {
         colorHue: clearColorHue ? null : (colorHue ?? this.colorHue),
         tags: tags ?? this.tags,
         repeatYearly: repeatYearly ?? this.repeatYearly,
+        repeatMode: repeatMode ?? this.repeatMode,
+        repeatIntervalDays: clearRepeatIntervalDays
+            ? null
+            : (repeatIntervalDays ?? this.repeatIntervalDays),
+        reminderDaysBefore: clearReminderDaysBefore
+            ? null
+            : (reminderDaysBefore ?? this.reminderDaysBefore),
         isPinned: isPinned ?? this.isPinned,
         notes: notes ?? this.notes,
         updatedAt: updatedAt ?? this.updatedAt,
@@ -927,7 +983,13 @@ class CountdownItem {
         'emoji': emoji,
         if (colorHue != null) 'colorHue': colorHue,
         if (tags.isNotEmpty) 'tags': tags,
-        'repeatYearly': repeatYearly,
+        'repeatYearly': repeatYearly || repeatMode == CountdownRepeatMode.yearly,
+        if (repeatMode != CountdownRepeatMode.none)
+          'repeatMode': repeatMode.name,
+        if (repeatIntervalDays != null && repeatIntervalDays! > 0)
+          'repeatIntervalDays': repeatIntervalDays,
+        if (reminderDaysBefore != null && reminderDaysBefore! >= 0)
+          'reminderDaysBefore': reminderDaysBefore,
         'isPinned': isPinned,
         'notes': notes,
         'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
@@ -999,6 +1061,17 @@ class CountdownItem {
       colorHue: parsedHue,
       tags: parsedTags,
       repeatYearly: json['repeatYearly'] == true,
+      repeatMode: () {
+        final raw = json['repeatMode'] as String?;
+        for (final m in CountdownRepeatMode.values) {
+          if (m.name == raw) return m;
+        }
+        return json['repeatYearly'] == true
+            ? CountdownRepeatMode.yearly
+            : CountdownRepeatMode.none;
+      }(),
+      repeatIntervalDays: (json['repeatIntervalDays'] as num?)?.toInt(),
+      reminderDaysBefore: (json['reminderDaysBefore'] as num?)?.toInt(),
       isPinned: json['isPinned'] == true,
       notes: (json['notes'] as String? ?? '').trim(),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
