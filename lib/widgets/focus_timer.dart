@@ -17,7 +17,7 @@ class FocusClock extends ChangeNotifier {
   bool _picked = false;
   Duration duration = const Duration(minutes: 25);
   Duration breakDuration = const Duration(minutes: 5);
-  bool autoStartBreak = true;
+  bool autoStartBreak = false;
   bool stopwatchMode = false;
   bool inBreak = false;
   Duration elapsed = Duration.zero;

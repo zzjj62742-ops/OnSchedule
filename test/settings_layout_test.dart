@@ -58,7 +58,9 @@ void main() {
           await tester.tap(find.text('关闭'));
         }
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text(name));
+        await tester.scrollUntilVisible(find.text(name), 200,
+            scrollable: find.descendant(
+                of: find.byType(ListView), matching: find.byType(Scrollable)));
         await tester.pumpAndSettle();
         await tester.tap(find.text(name));
         await tester.pumpAndSettle();

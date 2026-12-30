@@ -411,6 +411,15 @@ class _SettingsHubState extends State<SettingsHub> {
                           link(PrefPage.look, Icons.palette_outlined),
                           link(PrefPage.language, Icons.translate),
                         ]),
+                        sectionLabel(tr('闹钟与提醒', 'Alarms & alerts')),
+                        card([
+                          link(PrefPage.alerts, Icons.alarm_outlined),
+                          link(PrefPage.date, Icons.schedule),
+                        ]),
+                        sectionLabel(tr('同步与数据', 'Sync & data')),
+                        card([
+                          link(PrefPage.data, Icons.inventory_2_outlined),
+                        ]),
                         sectionLabel(tr('各模块设置', 'Module settings')),
                         card([
                           for (final m in ctrl.enabledModules)
@@ -434,15 +443,6 @@ class _SettingsHubState extends State<SettingsHub> {
                             else if (m == NavModule.habits)
                               link(PrefPage.habitSettings,
                                   Icons.track_changes_rounded),
-                        ]),
-                        sectionLabel(tr('闹钟与提醒', 'Alarms & alerts')),
-                        card([
-                          link(PrefPage.alerts, Icons.alarm_outlined),
-                          link(PrefPage.date, Icons.schedule),
-                        ]),
-                        sectionLabel(tr('同步与数据', 'Sync & data')),
-                        card([
-                          link(PrefPage.data, Icons.inventory_2_outlined),
                         ]),
                         sectionLabel(tr('系统与关于', 'System & about')),
                         card([

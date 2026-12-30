@@ -57,7 +57,7 @@ void main() {
       matrixDefaultRange: 'week',
       focusDurationSeconds: 2100,
       breakDurationSeconds: 600,
-      autoStartBreak: false,
+      autoStartBreak: true,
       focusStopwatchDefault: true,
       eveningCheckInEnabled: false,
       periodicReviewEnabled: false,
@@ -68,6 +68,7 @@ void main() {
     expect(restored.calendarDefaultWeekly, isTrue);
     expect(restored.matrixDefaultRange, 'week');
     expect(restored.focusDurationSeconds, 2100);
+    expect(restored.autoStartBreak, isTrue);
     expect(restored.focusStopwatchDefault, isTrue);
     expect(NavModuleConfig.fromNames(restored.enabledModuleNames),
         contains(NavModule.habits));
