@@ -787,14 +787,14 @@ class SyncService {
                   contentType: 'image/png',
                 );
                 knownRemoteAttachments.add(name);
-                uploadedCount++;
+                uploaded++;
               }
             } else {
-              final downloaded = await client.downloadBytes(remotePath);
-              if (downloaded != null && downloaded.isNotEmpty) {
-                await localFile.writeAsBytes(downloaded, flush: true);
+              final imgBytes = await client.downloadBytes(remotePath);
+              if (imgBytes != null && imgBytes.isNotEmpty) {
+                await localFile.writeAsBytes(imgBytes, flush: true);
                 knownRemoteAttachments.add(name);
-                downloadedCount++;
+                downloaded++;
               }
             }
           } catch (_) {}

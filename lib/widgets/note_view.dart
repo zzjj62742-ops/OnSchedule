@@ -51,11 +51,6 @@ class _NoteViewState extends State<NoteView> {
     ).toColor();
   }
 
-  Color _noteDot(ColorScheme cs, double hue) {
-    final dark = cs.brightness == Brightness.dark;
-    return HSLColor.fromAHSL(1.0, hue, 0.58, dark ? 0.62 : 0.56).toColor();
-  }
-
   Future<NoteCategory?> _createOrRenameCategory(
     BuildContext context, {
     NoteCategory? existing,
@@ -775,12 +770,11 @@ class _NoteEditorDialogState extends State<_NoteEditorDialog> {
                           return Stack(
                             children: [
                               GestureDetector(
-                                onTap: () => Navigator.of(ctx).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => ImageViewerPage(
-                                      file: file,
-                                      title: img,
-                                    ),
+                                onTap: () => showDialog<void>(
+                                  context: ctx,
+                                  builder: (_) => ImageViewerDialog(
+                                    files: [file],
+                                    titles: [img],
                                   ),
                                 ),
                                 child: ClipRRect(
