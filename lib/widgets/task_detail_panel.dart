@@ -880,6 +880,8 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                                 final img = images[idx];
                                 return Center(
                                   child: FutureBuilder<File>(
+                                    initialData: AttachmentService.instance
+                                        .peekLocalFile(img.remoteName),
                                     future: AttachmentService.instance
                                         .getLocalFile(img.remoteName),
                                     builder: (_, snap) {

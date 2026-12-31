@@ -40,6 +40,14 @@ class AttachmentService {
     return dir;
   }
 
+  File? peekLocalFile(String remoteName) {
+    final dir = _attachmentsDir;
+    if (dir == null) return null;
+    final file = File(p.join(dir.path, checkedAttachmentName(remoteName)));
+    if (FileSystemEntity.isLinkSync(file.path)) return null;
+    return file;
+  }
+
   Future<File> getLocalFile(String remoteName) async {
     final dir = await getAttachmentsDir();
     final file = File(p.join(dir.path, checkedAttachmentName(remoteName)));
