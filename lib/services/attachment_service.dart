@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
@@ -22,6 +23,9 @@ class AttachmentService {
 
   final _uuid = const Uuid();
   Directory? _attachmentsDir;
+
+  @visibleForTesting
+  void setAttachmentsDirForTest(Directory? dir) => _attachmentsDir = dir;
 
   Future<Directory> getAttachmentsDir() async {
     if (_attachmentsDir != null && await _attachmentsDir!.exists()) {

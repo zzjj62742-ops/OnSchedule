@@ -28,8 +28,8 @@ class ImageViewerDialog extends StatefulWidget {
 class _ImageViewerDialogState extends State<ImageViewerDialog> {
   late final PageController _pageCtrl;
   late int _currentIndex;
-  bool _isImageHovered = false;
-  bool _isArrowHovered = false;
+  bool _isLeftArrowHovered = false;
+  bool _isRightArrowHovered = false;
 
   bool get _isDesktop =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -60,28 +60,21 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
     required IconData icon,
     required String tooltip,
     required VoidCallback onPressed,
-    required bool visible,
+    required bool highlighted,
   }) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isArrowHovered = true),
-      onExit: (_) => setState(() => _isArrowHovered = false),
-      child: AnimatedOpacity(
-        opacity: visible ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 160),
-        child: IgnorePointer(
-          ignoring: !visible,
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.black54,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white24),
-            ),
-            child: IconButton(
-              tooltip: tooltip,
-              icon: Icon(icon, size: 28, color: Colors.white),
-              onPressed: onPressed,
-            ),
-          ),
+    return AnimatedOpacity(
+      opacity: highlighted ? 1.0 : 0.75,
+      duration: const Duration(milliseconds: 140),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white24),
+        ),
+        child: IconButton(
+          tooltip: tooltip,
+          icon: Icon(icon, size: 28, color: Colors.white),
+          onPressed: onPressed,
         ),
       ),
     );
@@ -93,7 +86,6 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
     final screen = MediaQuery.of(context).size;
     final maxImgW = (screen.width * 0.82).clamp(260.0, 1200.0);
     final maxImgH = (screen.height * 0.78).clamp(240.0, 900.0);
-    final showArrows = !_isDesktop || _isImageHovered || _isArrowHovered;
 
     return Dialog(
       insetPadding: EdgeInsets.zero,
@@ -122,10 +114,13 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
         child: SizedBox.expand(
           child: Stack(
             children: [
-              // Full-screen PageView; tapping empty dark backdrop closes preview
+              // Full-screen PageView; touch swipe on mobile, side clicks on desktop
               Positioned.fill(
                 child: PageView.builder(
                   controller: _pageCtrl,
+                  physics: _isDesktop
+                      ? const NeverScrollableScrollPhysics()
+                      : const PageScrollPhysics(),
                   itemCount: total,
                   onPageChanged: (i) => setState(() => _currentIndex = i),
                   itemBuilder: (_, idx) {
@@ -139,72 +134,65 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                             horizontal: 48,
                             vertical: 56,
                           ),
-                          child: MouseRegion(
-                            onEnter: (_) =>
-                                setState(() => _isImageHovered = true),
-                            onExit: (_) =>
-                                setState(() => _isImageHovered = false),
-                            child: GestureDetector(
-                              // Consume tap on the image itself so it doesn't close
-                              onTap: () {},
-                              onSecondaryTapUp:
-                                  Platform.isWindows && widget.onCopy != null
-                                      ? (e) => attachmentMenu(
-                                          context,
-                                          e.globalPosition,
-                                          () => widget.onCopy!(idx),
-                                          save: widget.onSave == null
-                                              ? null
-                                              : () => widget.onSave!(idx))
-                                      : null,
-                              onLongPress:
-                                  !Platform.isWindows && widget.onSave != null
-                                      ? () => widget.onSave!(idx)
-                                      : null,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: maxImgW,
-                                  maxHeight: maxImgH,
-                                ),
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Container(
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(12),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Colors.black54,
-                                            blurRadius: 28,
-                                            spreadRadius: 2,
-                                          ),
-                                        ],
-                                      ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: InteractiveViewer(
-                                          minScale: 0.5,
-                                          maxScale: 5.0,
-                                          child: Image.file(
-                                            file,
-                                            fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) =>
-                                                Padding(
-                                              padding: EdgeInsets.all(24),
-                                              child: Text(
-                                                tr('无法加载图片',
-                                                    'Cannot load image'),
-                                                style: TextStyle(
-                                                  color: Colors.white70,
-                                                ),
+                          child: GestureDetector(
+                            // Consume tap on the image itself so it doesn't close
+                            onTap: () {},
+                            onSecondaryTapUp:
+                                Platform.isWindows && widget.onCopy != null
+                                    ? (e) => attachmentMenu(
+                                        context,
+                                        e.globalPosition,
+                                        () => widget.onCopy!(idx),
+                                        save: widget.onSave == null
+                                            ? null
+                                            : () => widget.onSave!(idx))
+                                    : null,
+                            onLongPress:
+                                !Platform.isWindows && widget.onSave != null
+                                    ? () => widget.onSave!(idx)
+                                    : null,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: maxImgW,
+                                maxHeight: maxImgH,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black54,
+                                          blurRadius: 28,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: InteractiveViewer(
+                                        minScale: 0.5,
+                                        maxScale: 5.0,
+                                        child: Image.file(
+                                          file,
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, __, ___) => Padding(
+                                            padding: const EdgeInsets.all(24),
+                                            child: Text(
+                                              tr('无法加载图片',
+                                                  'Cannot load image'),
+                                              style: const TextStyle(
+                                                color: Colors.white70,
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -215,32 +203,60 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
                 ),
               ),
 
-              // Hover-reveal left/right arrows for multi-image
-              if (total > 1 && _currentIndex > 0)
+              // Desktop clickable left/right side zones for multi-image navigation
+              if (_isDesktop && total > 1 && _currentIndex > 0)
                 Positioned(
-                  left: 20,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _buildNavArrow(
-                      icon: Icons.chevron_left,
-                      tooltip: tr('上一张 (←)', 'Previous (←)'),
-                      onPressed: () => _goTo(_currentIndex - 1),
-                      visible: showArrows,
+                  left: 0,
+                  top: 64,
+                  bottom: 64,
+                  width: 84,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) => setState(() => _isLeftArrowHovered = true),
+                    onExit: (_) => setState(() => _isLeftArrowHovered = false),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _goTo(_currentIndex - 1),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 20),
+                          child: _buildNavArrow(
+                            icon: Icons.chevron_left,
+                            tooltip: tr('上一张 (←)', 'Previous (←)'),
+                            onPressed: () => _goTo(_currentIndex - 1),
+                            highlighted: _isLeftArrowHovered,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              if (total > 1 && _currentIndex < total - 1)
+              if (_isDesktop && total > 1 && _currentIndex < total - 1)
                 Positioned(
-                  right: 20,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _buildNavArrow(
-                      icon: Icons.chevron_right,
-                      tooltip: tr('下一张 (→)', 'Next (→)'),
-                      onPressed: () => _goTo(_currentIndex + 1),
-                      visible: showArrows,
+                  right: 0,
+                  top: 64,
+                  bottom: 64,
+                  width: 84,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) => setState(() => _isRightArrowHovered = true),
+                    onExit: (_) => setState(() => _isRightArrowHovered = false),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _goTo(_currentIndex + 1),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 20),
+                          child: _buildNavArrow(
+                            icon: Icons.chevron_right,
+                            tooltip: tr('下一张 (→)', 'Next (→)'),
+                            onPressed: () => _goTo(_currentIndex + 1),
+                            highlighted: _isRightArrowHovered,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

@@ -1,0 +1,192 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/services/attachment_service.dart';
+import 'package:onschedule/services/database_service.dart';
+import 'package:onschedule/services/file_drag.dart';
+import 'package:onschedule/state/app_controller.dart';
+import 'package:onschedule/widgets/image_viewer_page.dart';
+import 'package:onschedule/widgets/task_detail_panel.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+// 1x1 transparent PNG
+final _tinyPng = Uint8List.fromList([
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+
+  test('normalizeWindowsDragPath converts forward slashes to backslashes', () {
+    expect(
+      normalizeWindowsDragPath('C:/Users/test/a/b.png'),
+      r'C:\Users\test\a\b.png',
+    );
+  });
+
+  testWidgets('TaskDetailPanel disables mouse swipe and supports side clicks',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    late Directory dir;
+    late File img1;
+    late File img2;
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('ons-img-test');
+      img1 = File('${dir.path}/img1.png');
+      img2 = File('${dir.path}/img2.png');
+      await img1.writeAsBytes(_tinyPng, flush: true);
+      await img2.writeAsBytes(_tinyPng, flush: true);
+    });
+    addTearDown(() async {
+      dragFileOverride = null;
+      AttachmentService.instance.setAttachmentsDirForTest(null);
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    AttachmentService.instance.setAttachmentsDirForTest(dir);
+
+    final handle = await tester.runAsync(
+      () => DatabaseService.openStore(databaseFactoryFfi, inMemoryDatabasePath),
+    );
+    addTearDown(() async => handle!.close());
+    final db = DatabaseService.withDatabase(handle!);
+    final ctrl = AppController(database: db);
+    addTearDown(ctrl.dispose);
+
+    await tester.runAsync(ctrl.initialize);
+    final task = await ctrl.createTask(title: 'Image task');
+    final now = DateTime.now().toUtc();
+    await db.upsertAttachment(
+      AttachmentItem(
+        id: 'att-1',
+        taskId: task.id,
+        remoteName: 'img1.png',
+        fileName: 'img1.png',
+        fileSize: _tinyPng.length,
+        isImage: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await db.upsertAttachment(
+      AttachmentItem(
+        id: 'att-2',
+        taskId: task.id,
+        remoteName: 'img2.png',
+        fileName: 'img2.png',
+        fileSize: _tinyPng.length,
+        isImage: true,
+        createdAt: now.add(const Duration(seconds: 1)),
+        updatedAt: now.add(const Duration(seconds: 1)),
+      ),
+    );
+    await tester.runAsync(ctrl.initialize);
+
+    String? draggedPath;
+    dragFileOverride = (path) => draggedPath = path;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 420,
+            height: 1000,
+            child: TaskDetailPanel(controller: ctrl, task: task),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final isDesktop =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+    final pageView = tester.widget<PageView>(find.byType(PageView));
+    if (isDesktop) {
+      expect(pageView.physics, isA<NeverScrollableScrollPhysics>());
+    }
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    if (isDesktop) {
+      final center = tester.getCenter(find.byType(PageView));
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.down(center);
+      await gesture.moveBy(const Offset(-160, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      // Mouse drag must NOT swipe pages.
+      expect(find.text('1 / 2'), findsOneWidget);
+      if (Platform.isWindows) {
+        expect(draggedPath, normalizeWindowsDragPath(img1.absolute.path));
+      }
+
+      // Clicking right side arrow advances to page 2.
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+
+      // Clicking left side arrow returns to page 1.
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+    }
+  });
+
+  testWidgets('ImageViewerDialog disables mouse swipe and supports side clicks',
+      (tester) async {
+    late Directory dir;
+    late File img1;
+    late File img2;
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('ons-viewer-test');
+      img1 = File('${dir.path}/v1.png');
+      img2 = File('${dir.path}/v2.png');
+      await img1.writeAsBytes(_tinyPng, flush: true);
+      await img2.writeAsBytes(_tinyPng, flush: true);
+    });
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ImageViewerDialog(
+            files: [img1, img2],
+            titles: const ['v1.png', 'v2.png'],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final isDesktop =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+    final pageView = tester.widget<PageView>(find.byType(PageView));
+    if (isDesktop) {
+      expect(pageView.physics, isA<NeverScrollableScrollPhysics>());
+    }
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    if (isDesktop) {
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+    }
+  });
+}

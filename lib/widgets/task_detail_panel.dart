@@ -8,7 +8,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'attachment_menu.dart';
 import 'package:flutter/services.dart';
@@ -50,7 +49,21 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
   int _currentImageIndex = 0;
   Timer? _saveDebounce;
   bool _isDraggingFile = false;
+  bool _isDraggingOut = false;
   bool _isPastingImage = false;
+
+  void _startDragOut(File file) {
+    if (!Platform.isWindows || _isDraggingOut) return;
+    if (!file.existsSync()) return;
+    _isDraggingOut = true;
+    try {
+      dragFile(file.absolute.path);
+    } finally {
+      Future<void>.delayed(const Duration(milliseconds: 250), () {
+        _isDraggingOut = false;
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -845,6 +858,9 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                 builder: (context) {
                   final safeIdx =
                       _currentImageIndex.clamp(0, images.length - 1);
+                  final isDesktop = Platform.isWindows ||
+                      Platform.isMacOS ||
+                      Platform.isLinux;
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -852,86 +868,110 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
                         height: 220,
                         child: Stack(
                           children: [
-                            ScrollConfiguration(
-                              behavior:
-                                  ScrollConfiguration.of(context).copyWith(
-                                dragDevices: {
-                                  PointerDeviceKind.touch,
-                                  PointerDeviceKind.mouse,
-                                  PointerDeviceKind.trackpad,
-                                },
-                              ),
-                              child: PageView.builder(
-                                controller: _imagePageCtrl,
-                                itemCount: images.length,
-                                onPageChanged: (i) =>
-                                    setState(() => _currentImageIndex = i),
-                                itemBuilder: (_, idx) {
-                                  final img = images[idx];
-                                  return Center(
-                                    child: FutureBuilder<File>(
-                                      future: AttachmentService.instance
-                                          .getLocalFile(img.remoteName),
-                                      builder: (_, snap) {
-                                        return _HoverableImageCard(
-                                          file: snap.data,
-                                          onTap: () => _openAttachment(
-                                            img,
-                                            allImages: images,
-                                          ),
-                                          onCopy: Platform.isWindows
-                                              ? () => _copyAttachment(img)
-                                              : null,
-                                          onSave: () => _saveAttachment(img),
-                                          onDelete: () =>
-                                              _removeAttachment(img),
-                                        );
-                                      },
-                                    ),
-                                  );
-                                },
-                              ),
+                            PageView.builder(
+                              controller: _imagePageCtrl,
+                              physics: isDesktop
+                                  ? const NeverScrollableScrollPhysics()
+                                  : const PageScrollPhysics(),
+                              itemCount: images.length,
+                              onPageChanged: (i) =>
+                                  setState(() => _currentImageIndex = i),
+                              itemBuilder: (_, idx) {
+                                final img = images[idx];
+                                return Center(
+                                  child: FutureBuilder<File>(
+                                    future: AttachmentService.instance
+                                        .getLocalFile(img.remoteName),
+                                    builder: (_, snap) {
+                                      return _HoverableImageCard(
+                                        file: snap.data,
+                                        onTap: () => _openAttachment(
+                                          img,
+                                          allImages: images,
+                                        ),
+                                        onDragOut: Platform.isWindows
+                                            ? _startDragOut
+                                            : null,
+                                        onCopy: Platform.isWindows
+                                            ? () => _copyAttachment(img)
+                                            : null,
+                                        onSave: () => _saveAttachment(img),
+                                        onDelete: () =>
+                                            _removeAttachment(img),
+                                      );
+                                    },
+                                  ),
+                                );
+                              },
                             ),
-                            if (images.length > 1 && safeIdx > 0)
+                            if (isDesktop && images.length > 1 && safeIdx > 0)
                               Positioned(
-                                left: 4,
-                                top: 0,
-                                bottom: 0,
-                                child: Center(
-                                  child: IconButton.filled(
-                                    style: IconButton.styleFrom(
-                                      backgroundColor: Colors.black45,
-                                      foregroundColor: Colors.white,
-                                      minimumSize: const Size(32, 32),
-                                      padding: EdgeInsets.zero,
-                                    ),
-                                    tooltip: tr('上一张', 'Previous'),
-                                    icon: const Icon(Icons.chevron_left,
-                                        size: 22),
-                                    onPressed: () => _goToImagePage(
+                                left: 0,
+                                top: 36,
+                                bottom: 36,
+                                width: 48,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _goToImagePage(
                                         safeIdx - 1, images.length),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(left: 4),
+                                        child: IconButton.filled(
+                                          style: IconButton.styleFrom(
+                                            backgroundColor: Colors.black45,
+                                            foregroundColor: Colors.white,
+                                            minimumSize: const Size(32, 32),
+                                            padding: EdgeInsets.zero,
+                                          ),
+                                          tooltip: tr('上一张', 'Previous'),
+                                          icon: const Icon(Icons.chevron_left,
+                                              size: 22),
+                                          onPressed: () => _goToImagePage(
+                                              safeIdx - 1, images.length),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            if (images.length > 1 &&
+                            if (isDesktop &&
+                                images.length > 1 &&
                                 safeIdx < images.length - 1)
                               Positioned(
-                                right: 4,
-                                top: 0,
-                                bottom: 0,
-                                child: Center(
-                                  child: IconButton.filled(
-                                    style: IconButton.styleFrom(
-                                      backgroundColor: Colors.black45,
-                                      foregroundColor: Colors.white,
-                                      minimumSize: const Size(32, 32),
-                                      padding: EdgeInsets.zero,
-                                    ),
-                                    tooltip: tr('下一张', 'Next'),
-                                    icon: const Icon(Icons.chevron_right,
-                                        size: 22),
-                                    onPressed: () => _goToImagePage(
+                                right: 0,
+                                top: 36,
+                                bottom: 36,
+                                width: 48,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _goToImagePage(
                                         safeIdx + 1, images.length),
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 4),
+                                        child: IconButton.filled(
+                                          style: IconButton.styleFrom(
+                                            backgroundColor: Colors.black45,
+                                            foregroundColor: Colors.white,
+                                            minimumSize: const Size(32, 32),
+                                            padding: EdgeInsets.zero,
+                                          ),
+                                          tooltip: tr('下一张', 'Next'),
+                                          icon: const Icon(Icons.chevron_right,
+                                              size: 22),
+                                          onPressed: () => _goToImagePage(
+                                              safeIdx + 1, images.length),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1027,9 +1067,22 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
           return KeyEventResult.ignored;
         },
         child: DropTarget(
-          onDragEntered: (_) => setState(() => _isDraggingFile = true),
-          onDragExited: (_) => setState(() => _isDraggingFile = false),
+          onDragEntered: (_) {
+            if (_isDraggingOut) return;
+            setState(() => _isDraggingFile = true);
+          },
+          onDragExited: (_) {
+            if (_isDraggingFile) {
+              setState(() => _isDraggingFile = false);
+            }
+          },
           onDragDone: (detail) async {
+            if (_isDraggingOut) {
+              if (_isDraggingFile) {
+                setState(() => _isDraggingFile = false);
+              }
+              return;
+            }
             setState(() => _isDraggingFile = false);
             final paths = detail.files
                 .map((f) => f.path)
@@ -1111,6 +1164,7 @@ class _TaskDetailPanelState extends State<TaskDetailPanel>
 class _HoverableImageCard extends StatefulWidget {
   final File? file;
   final VoidCallback onTap;
+  final void Function(File file)? onDragOut;
   final VoidCallback? onCopy;
   final VoidCallback? onSave;
   final VoidCallback onDelete;
@@ -1118,6 +1172,7 @@ class _HoverableImageCard extends StatefulWidget {
   const _HoverableImageCard({
     required this.file,
     required this.onTap,
+    this.onDragOut,
     this.onCopy,
     this.onSave,
     required this.onDelete,
@@ -1134,6 +1189,7 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final file = widget.file;
+    final fileExists = file != null && file.existsSync();
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -1144,31 +1200,36 @@ class _HoverableImageCardState extends State<_HoverableImageCard> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            GestureDetector(
-              onTap: widget.onTap,
-              onPanStart: Platform.isWindows && widget.file != null
-                  ? (_) => dragFile(widget.file!.absolute.path)
-                  : null,
-              onSecondaryTapUp: widget.onCopy == null
-                  ? null
-                  : (e) => attachmentMenu(
-                      context, e.globalPosition, widget.onCopy!,
-                      save: widget.onSave),
-              onLongPress: Platform.isWindows ? null : widget.onSave,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withAlpha(110),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: cs.outlineVariant.withAlpha(140),
+            MouseRegion(
+              cursor: widget.onDragOut != null && fileExists
+                  ? SystemMouseCursors.grab
+                  : SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: widget.onTap,
+                onPanStart: widget.onDragOut != null && fileExists
+                    ? (_) => widget.onDragOut!(file)
+                    : null,
+                onSecondaryTapUp: widget.onCopy == null
+                    ? null
+                    : (e) => attachmentMenu(
+                        context, e.globalPosition, widget.onCopy!,
+                        save: widget.onSave),
+                onLongPress: Platform.isWindows ? null : widget.onSave,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withAlpha(110),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: cs.outlineVariant.withAlpha(140),
+                    ),
                   ),
+                  clipBehavior: Clip.antiAlias,
+                  child: fileExists
+                      ? Image.file(file, fit: BoxFit.contain)
+                      : const Center(
+                          child: Icon(Icons.cloud_download_outlined),
+                        ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: file != null && file.existsSync()
-                    ? Image.file(file, fit: BoxFit.contain)
-                    : const Center(
-                        child: Icon(Icons.cloud_download_outlined),
-                      ),
               ),
             ),
             Positioned(
