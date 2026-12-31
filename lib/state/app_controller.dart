@@ -1313,10 +1313,20 @@ class AppController extends ChangeNotifier {
       if (_finished(a) != _finished(b)) {
         return _finished(a) ? 1 : -1;
       }
+      if (_finished(a) && _finished(b)) {
+        final aTime = a.completedAt ?? a.updatedAt;
+        final bTime = b.completedAt ?? b.updatedAt;
+        final byCompleted = bTime.compareTo(aTime);
+        if (byCompleted != 0) return byCompleted;
+        final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+        if (byUpdated != 0) return byUpdated;
+        final byCreated = b.createdAt.compareTo(a.createdAt);
+        return byCreated != 0 ? byCreated : a.id.compareTo(b.id);
+      }
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;
       }
-      if (sort == TaskSort.smart && !_finished(a)) {
+      if (sort == TaskSort.smart) {
         final group = urgency(a).compareTo(urgency(b));
         if (group != 0) return group;
       }

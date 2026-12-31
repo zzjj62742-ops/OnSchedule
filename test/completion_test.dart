@@ -552,6 +552,52 @@ void main() {
     expect(ctrl.visibleTasks[1].id, 'late');
     ctrl.dispose();
   });
+  testWidgets(
+      'completed view sorts tasks in reverse chronological order by completedAt',
+      (tester) async {
+    final ctrl = AppController(database: _MemoryDb());
+    ctrl.selectSmartFilter(SmartFilter.completed);
+    final base = DateTime.utc(2026, 12, 30, 12);
+    ctrl.allTasks.addAll([
+      TaskItem(
+        id: 'oldest_pinned',
+        title: 'oldest',
+        listId: 'inbox',
+        isCompleted: true,
+        isPinned: true,
+        dueDate: base.subtract(const Duration(days: 5)),
+        completedAt: base,
+        createdAt: base,
+        updatedAt: base,
+      ),
+      TaskItem(
+        id: 'middle_fallback',
+        title: 'middle',
+        listId: 'inbox',
+        isCompleted: true,
+        createdAt: base,
+        updatedAt: base.add(const Duration(hours: 2)),
+      ),
+      TaskItem(
+        id: 'newest',
+        title: 'newest',
+        listId: 'inbox',
+        isCompleted: true,
+        dueDate: base.add(const Duration(days: 5)),
+        completedAt: base.add(const Duration(hours: 4)),
+        createdAt: base,
+        updatedAt: base.add(const Duration(hours: 4)),
+      ),
+    ]);
+    for (final s in TaskSort.values) {
+      ctrl.setTaskSort(s);
+      expect(
+        ctrl.visibleTasks.map((t) => t.id).toList(),
+        ['newest', 'middle_fallback', 'oldest_pinned'],
+      );
+    }
+    ctrl.dispose();
+  });
   testWidgets('undo restores the repeat and removes its next occurrence',
       (tester) async {
     final db = _MemoryDb();
