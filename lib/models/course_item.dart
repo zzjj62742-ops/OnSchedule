@@ -418,6 +418,8 @@ class CourseItem {
 }
 
 class CourseTableSettings {
+  static const String prefsKey = 'course_table_settings_v1';
+
   final DateTime semesterStart; // local date (Monday of week 1)
   final int totalWeeks;
   final bool reminderEnabled;
@@ -437,6 +439,21 @@ class CourseTableSettings {
     this.dayOverrides = const {},
     required this.updatedAt,
   });
+
+  bool get isDefaultUntouched => updatedAt.millisecondsSinceEpoch == 0;
+
+  static CourseTableSettings loadFromRaw(String? raw) {
+    if (raw == null || raw.isEmpty) return CourseTableSettings.defaults();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return CourseTableSettings.fromJson(
+          Map<String, dynamic>.from(decoded),
+        );
+      }
+    } catch (_) {}
+    return CourseTableSettings.defaults();
+  }
 
   static String dateKey(DateTime date) {
     final d = date.toLocal();

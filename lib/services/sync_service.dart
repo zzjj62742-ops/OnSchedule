@@ -156,6 +156,9 @@ class SyncService {
     SyncedPrefs? userPrefs,
     List<NoteItem> notes = const [],
     List<NoteCategory> noteCategories = const [],
+    List<CourseItem> courses = const [],
+    CourseTableSettings? courseSettings,
+    List<CourseSemesterArchive> semesterArchives = const [],
   }) {
     final sortedLists = [...lists]..sort((a, b) => a.id.compareTo(b.id));
     final sortedTasks = [...tasks]..sort((a, b) => a.id.compareTo(b.id));
@@ -171,6 +174,9 @@ class SyncService {
       ..sort((a, b) => a.date.compareTo(b.date));
     final sortedNotes = [...notes]..sort((a, b) => a.id.compareTo(b.id));
     final sortedNoteCats = [...noteCategories]
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final sortedCourses = [...courses]..sort((a, b) => a.id.compareTo(b.id));
+    final sortedSemesterArchives = [...semesterArchives]
       ..sort((a, b) => a.id.compareTo(b.id));
 
     final rawJson = jsonEncode({
@@ -193,6 +199,13 @@ class SyncService {
         'notes': sortedNotes.map((e) => e.toJson()).toList(),
       if (sortedNoteCats.isNotEmpty)
         'noteCategories': sortedNoteCats.map((e) => e.toJson()).toList(),
+      if (sortedCourses.isNotEmpty)
+        'courses': sortedCourses.map((e) => e.toJson()).toList(),
+      if (courseSettings != null && !courseSettings.isDefaultUntouched)
+        'courseSettings': courseSettings.toJson(),
+      if (sortedSemesterArchives.isNotEmpty)
+        'semesterArchives':
+            sortedSemesterArchives.map((e) => e.toJson()).toList(),
     });
     return sha256.convert(utf8.encode(rawJson)).toString();
   }
@@ -258,6 +271,7 @@ class SyncService {
 
       // 1. Load local state (including soft-deleted rows)
 
+      final prefs = await SharedPreferences.getInstance();
       final localLists = await db.getAllLists(includeDeleted: true);
       final localTasks = await db.getAllTasks(includeDeleted: true);
       final localSubtasks = await db.getAllSubtasks(includeDeleted: true);
@@ -270,6 +284,11 @@ class SyncService {
       final localUserPrefs = await SyncedPrefsStore.load();
       final localNotes = await NoteStore.loadAllNotes();
       final localNoteCats = await NoteStore.loadAllCategories();
+      final localCourses = await db.getAllCourses(includeDeleted: true);
+      final localCourseSettings = CourseTableSettings.loadFromRaw(
+        prefs.getString(CourseTableSettings.prefsKey),
+      );
+      final localSemesterArchives = await CourseSemesterStore.loadAll();
 
       final localDigest = _canonicalDigest(
         lists: localLists,
@@ -284,9 +303,11 @@ class SyncService {
         userPrefs: localUserPrefs,
         notes: localNotes,
         noteCategories: localNoteCats,
+        courses: localCourses,
+        courseSettings: localCourseSettings,
+        semesterArchives: localSemesterArchives,
       );
 
-      final prefs = await SharedPreferences.getInstance();
       final history = SyncHistory(prefs, config);
       final auditKey = 'attachmentAudit_$scope';
       final audit = DateTime.now().millisecondsSinceEpoch -
@@ -369,6 +390,9 @@ class SyncService {
       SyncedPrefs? remoteUserPrefs;
       var remoteNotes = <NoteItem>[];
       var remoteNoteCats = <NoteCategory>[];
+      var remoteCourses = <CourseItem>[];
+      CourseTableSettings? remoteCourseSettings;
+      var remoteSemesterArchives = <CourseSemesterArchive>[];
       final retired = <String>{};
       final hashes = <String, String>{};
       var hashesChanged = false;
@@ -434,6 +458,22 @@ class SyncService {
             .map((e) => NoteCategory.fromJson(Map<String, dynamic>.from(e)))
             .where((c) => c.id.isNotEmpty)
             .toList();
+        remoteCourses = (decoded['courses'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => CourseItem.fromJson(Map<String, dynamic>.from(e)))
+            .where((c) => c.id.isNotEmpty)
+            .toList();
+        if (decoded['courseSettings'] is Map) {
+          remoteCourseSettings = CourseTableSettings.fromJson(
+            Map<String, dynamic>.from(decoded['courseSettings'] as Map),
+          );
+        }
+        remoteSemesterArchives = (decoded['semesterArchives'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) =>
+                CourseSemesterArchive.fromJson(Map<String, dynamic>.from(e)))
+            .where((a) => a.id.isNotEmpty)
+            .toList();
       }
 
       final remoteDigest = hasRemoteSnapshot
@@ -450,6 +490,9 @@ class SyncService {
               userPrefs: remoteUserPrefs,
               notes: remoteNotes,
               noteCategories: remoteNoteCats,
+              courses: remoteCourses,
+              courseSettings: remoteCourseSettings,
+              semesterArchives: remoteSemesterArchives,
             )
           : '';
 
@@ -494,6 +537,21 @@ class SyncService {
       final mergedNotes = NoteItem.merge(localNotes, remoteNotes);
       final mergedNoteCats =
           NoteCategory.merge(localNoteCats, remoteNoteCats);
+      final mergedCourses = mergeByUpdatedAt<CourseItem>(
+        local: localCourses,
+        remote: remoteCourses,
+        getId: (e) => e.id,
+        getUpdatedAt: (e) => e.updatedAt,
+      );
+      final mergedCourseSettings = (remoteCourseSettings != null &&
+              remoteCourseSettings.updatedAt
+                  .isAfter(localCourseSettings.updatedAt))
+          ? remoteCourseSettings
+          : localCourseSettings;
+      final mergedSemesterArchives = CourseSemesterStore.mergeArchives(
+        localSemesterArchives,
+        remoteSemesterArchives,
+      );
 
       final removed = <String, Set<String>>{};
       void exclude<T>(String table, List<T> rows, String Function(T) id,
@@ -656,6 +714,9 @@ class SyncService {
         userPrefs: mergedUserPrefs,
         notes: mergedNotes,
         noteCategories: mergedNoteCats,
+        courses: mergedCourses,
+        courseSettings: mergedCourseSettings,
+        semesterArchives: mergedSemesterArchives,
       );
 
       final localChanged = finalDigest != localDigest;
@@ -723,6 +784,13 @@ class SyncService {
               'notes': mergedNotes.map((e) => e.toJson()).toList(),
             if (mergedNoteCats.isNotEmpty)
               'noteCategories': mergedNoteCats.map((e) => e.toJson()).toList(),
+            if (mergedCourses.isNotEmpty)
+              'courses': mergedCourses.map((e) => e.toJson()).toList(),
+            if (!mergedCourseSettings.isDefaultUntouched)
+              'courseSettings': mergedCourseSettings.toJson(),
+            if (mergedSemesterArchives.isNotEmpty)
+              'semesterArchives':
+                  mergedSemesterArchives.map((e) => e.toJson()).toList(),
           };
           final jsonBytes =
               Uint8List.fromList(utf8.encode(jsonEncode(payload)));
@@ -769,6 +837,19 @@ class SyncService {
         }
         if (mergedNoteCats.isNotEmpty || remoteNoteCats.isNotEmpty) {
           await NoteStore.replaceAllCategories(mergedNoteCats);
+        }
+        if (mergedCourses.isNotEmpty) {
+          await db.upsertCourses(mergedCourses);
+        }
+        if (!mergedCourseSettings.isDefaultUntouched) {
+          await prefs.setString(
+            CourseTableSettings.prefsKey,
+            jsonEncode(mergedCourseSettings.toJson()),
+          );
+        }
+        if (mergedSemesterArchives.isNotEmpty ||
+            remoteSemesterArchives.isNotEmpty) {
+          await CourseSemesterStore.replaceAll(mergedSemesterArchives);
         }
         // Sync image files referenced by active notes
         final noteImages = <String>{
@@ -955,7 +1036,8 @@ class SyncService {
             password: config.password,
           );
     try {
-      final folder = config.remoteFolder.replaceAll(RegExp(r'^/+|/+$'), '');
+      final folder = WebDavConfig.folderOrDefault(
+          config.remoteFolder.trim().replaceAll(RegExp(r'^/+|/+$'), ''));
       final remotePath =
           folder.isEmpty ? 'courses.json' : '$folder/courses.json';
       if (folder.isNotEmpty) {

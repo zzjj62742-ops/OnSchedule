@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:onschedule/data/countdown_store.dart';
+import 'package:onschedule/data/course_semester_store.dart';
 import 'package:onschedule/models/attachment_item.dart';
 import 'package:onschedule/models/countdown_item.dart';
 import 'package:onschedule/models/course_item.dart';
@@ -582,6 +583,159 @@ void main() {
       final localById = {for (final c in localAfter) c.id: c};
       expect(localById['cd_local']?.title, '本地新版纪念日');
       expect(localById['cd_remote']?.title, '远端新增生日');
+    });
+
+    test(
+        'syncNow merges courses, courseSettings, and semesterArchives bidirectionally via sync_data.json',
+        () async {
+      final newer = now.add(const Duration(minutes: 10));
+      final localSettings = CourseTableSettings.defaults(now);
+      await db.upsertCourse(
+        CourseItem(
+          id: 'c_local',
+          name: '本地课程',
+          weekday: 1,
+          startSection: 1,
+          endSection: 2,
+          weeks: const [1, 2, 3],
+          updatedAt: now,
+        ),
+      );
+      await CourseSemesterStore.replaceAll([
+        CourseSemesterArchive(
+          id: 'sem_local',
+          name: '2026 春季',
+          settings: localSettings.copyWith(
+            semesterName: '2026 春季',
+            updatedAt: now,
+          ),
+          courses: const [],
+          archivedAt: now,
+        ),
+      ]);
+
+      final remoteSettings = CourseTableSettings(
+        semesterStart: DateTime(2026, 9, 7),
+        totalWeeks: 18,
+        semesterName: '2026 秋季',
+        updatedAt: newer,
+      );
+      final remoteCourse = CourseItem(
+        id: 'c_remote',
+        name: '云端课程',
+        weekday: 3,
+        startSection: 5,
+        endSection: 6,
+        weeks: const [1, 2, 3, 4],
+        updatedAt: newer,
+      );
+      final remoteArchive = CourseSemesterArchive(
+        id: 'sem_remote',
+        name: '2025 秋季',
+        settings: remoteSettings,
+        courses: [remoteCourse],
+        archivedAt: newer,
+      );
+
+      Map<String, dynamic>? uploadedPayload;
+      final sync = service((r) async {
+        if (r.method == 'GET' && r.url.path.endsWith('sync_data.json')) {
+          final remoteBody = jsonEncode({
+            'version': 1,
+            'syncedAt': newer.millisecondsSinceEpoch,
+            'retiredIds': const [],
+            'attachmentSha256': const {},
+            'lists': const [],
+            'tasks': const [],
+            'subtasks': const [],
+            'attachments': const [],
+            'countdowns': const [],
+            'courses': [remoteCourse.toJson()],
+            'courseSettings': remoteSettings.toJson(),
+            'semesterArchives': [remoteArchive.toJson()],
+          });
+          return http.Response.bytes(
+            utf8.encode(remoteBody),
+            200,
+            headers: {
+              'etag': '"course-v1"',
+              'content-type': 'application/json; charset=utf-8',
+            },
+          );
+        }
+        if (r.method == 'PUT' && r.url.path.endsWith('sync_data.json')) {
+          uploadedPayload =
+              jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          return http.Response('', 204, headers: {'etag': '"course-v2"'});
+        }
+        return http.Response('', 201);
+      });
+
+      final res = await sync.syncNow(config);
+      expect(res.success, isTrue, reason: res.message);
+      expect(res.dataChanged, isTrue);
+
+      final uploadedCourses = (uploadedPayload?['courses'] as List)
+          .map((e) => CourseItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      expect(uploadedCourses.map((c) => c.id).toSet(), {'c_local', 'c_remote'});
+      final uploadedSettings = CourseTableSettings.fromJson(
+        Map<String, dynamic>.from(uploadedPayload?['courseSettings'] as Map),
+      );
+      expect(uploadedSettings.semesterName, '2026 秋季');
+      expect(uploadedSettings.totalWeeks, 18);
+      final uploadedArchives = (uploadedPayload?['semesterArchives'] as List)
+          .map((e) => CourseSemesterArchive.fromJson(
+              Map<String, dynamic>.from(e as Map)))
+          .toList();
+      expect(
+        uploadedArchives.map((a) => a.id).toSet(),
+        {'sem_local', 'sem_remote'},
+      );
+
+      final localCoursesAfter = await db.getAllCourses();
+      expect(localCoursesAfter.map((c) => c.id).toSet(), {'c_local', 'c_remote'});
+      final prefs = await SharedPreferences.getInstance();
+      final savedSettings = CourseTableSettings.loadFromRaw(
+        prefs.getString(CourseTableSettings.prefsKey),
+      );
+      expect(savedSettings.semesterName, '2026 秋季');
+      expect(savedSettings.semesterStart, DateTime(2026, 9, 7));
+      final archivesAfter = await CourseSemesterStore.loadAll();
+      expect(
+        archivesAfter.map((a) => a.id).toSet(),
+        {'sem_local', 'sem_remote'},
+      );
+    });
+
+    test('syncCourses defaults blank remoteFolder to OnSchedule', () async {
+      final seenPaths = <String>[];
+      const blankFolderConfig = WebDavConfig(
+        serverUrl: 'https://example.com/',
+        remoteFolder: '   ',
+        username: 'test',
+        password: 'test',
+      );
+      final sync = service((r) async {
+        seenPaths.add(r.url.path);
+        if (r.method == 'GET') return http.Response('', 404);
+        return http.Response('', 201, headers: {'etag': '"c-1"'});
+      });
+
+      final res = await sync.syncCourses(
+        blankFolderConfig,
+        CourseTableSettings.defaults(now),
+      );
+      expect(res.success, isTrue, reason: res.message);
+      expect(seenPaths, isNotEmpty);
+      expect(
+        seenPaths.any((p) => p.endsWith('/OnSchedule/courses.json')),
+        isTrue,
+      );
+      expect(
+        seenPaths.any((p) => p == '/courses.json'),
+        isFalse,
+      );
     });
   });
 }

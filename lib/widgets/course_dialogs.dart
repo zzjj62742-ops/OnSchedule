@@ -874,6 +874,7 @@ class _SemesterManagerDialogState extends State<SemesterManagerDialog> {
           archivedAt: DateTime.now().toUtc(),
         ),
       );
+      widget.controller.scheduleCourseSync();
       await _reload();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1036,6 +1037,7 @@ class _SemesterManagerDialogState extends State<SemesterManagerDialog> {
                                     : () async {
                                         final next = await CourseSemesterStore
                                             .deleteArchive(a.id);
+                                        widget.controller.scheduleCourseSync();
                                         if (!mounted) return;
                                         setState(() => _archives = next);
                                       },

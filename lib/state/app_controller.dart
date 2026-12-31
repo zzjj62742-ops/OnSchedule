@@ -111,7 +111,6 @@ class AppController extends ChangeNotifier {
         windowEntries: _windowAlarms,
       );
 
-  static const _kCourseSettingsKey = 'course_table_settings_v1';
   List<CourseItem> _courses = [];
   CourseTableSettings _courseSettings = CourseTableSettings.defaults();
 
@@ -595,25 +594,14 @@ class AppController extends ChangeNotifier {
       _courseSettings.coursesForDate(date, _courses);
 
   void _loadCourseSettings() {
-    final raw = _prefs?.getString(_kCourseSettingsKey);
-    if (raw == null || raw.isEmpty) {
-      _courseSettings = CourseTableSettings.defaults();
-      return;
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        _courseSettings =
-            CourseTableSettings.fromJson(Map<String, dynamic>.from(decoded));
-      }
-    } catch (_) {
-      _courseSettings = CourseTableSettings.defaults();
-    }
+    _courseSettings = CourseTableSettings.loadFromRaw(
+      _prefs?.getString(CourseTableSettings.prefsKey),
+    );
   }
 
   Future<void> _saveCourseSettings() async {
     await _prefs?.setString(
-      _kCourseSettingsKey,
+      CourseTableSettings.prefsKey,
       jsonEncode(_courseSettings.toJson()),
     );
   }
@@ -623,6 +611,7 @@ class AppController extends ChangeNotifier {
     await _saveCourseSettings();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
+    _scheduleAutoSync();
   }
 
   Future<void> saveCourse(CourseItem course) async {
@@ -630,6 +619,7 @@ class AppController extends ChangeNotifier {
     _courses = await _db.getAllCourses();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
+    _scheduleAutoSync();
   }
 
   Future<void> importCourses(
@@ -644,6 +634,7 @@ class AppController extends ChangeNotifier {
     _courses = await _db.getAllCourses();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
+    _scheduleAutoSync();
   }
 
   Future<void> deleteCourse(String id) async {
@@ -661,24 +652,49 @@ class AppController extends ChangeNotifier {
     _courses = await _db.getAllCourses();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
+    _scheduleAutoSync();
   }
 
-  /// Manual-only WebDAV sync for courses (`courses.json`).
+  void scheduleCourseSync() => _scheduleAutoSync();
+
+  /// Syncs courses via main WebDAV snapshot (`sync_data.json`) and also
+  /// reconciles legacy `courses.json` for older builds.
   Future<({bool success, String message})> syncCoursesManually() async {
-    final res =
+    if (!_webDavConfig.isConfigured) {
+      return (
+        success: false,
+        message: tr('未配置 WebDAV 同步信息', 'WebDAV is not configured'),
+      );
+    }
+    final mainRes = await syncNow(silent: true);
+    final legacyRes =
         await SyncService.instance.syncCourses(_webDavConfig, _courseSettings);
-    if (res.success) {
-      if (res.settings != null) {
-        _courseSettings = res.settings!;
+    if (legacyRes.success) {
+      if (legacyRes.settings != null) {
+        _courseSettings = legacyRes.settings!;
         await _saveCourseSettings();
       }
-      if (res.dataChanged) {
+      if (legacyRes.dataChanged) {
         _courses = await _db.getAllCourses();
+        if (!_isSyncing) {
+          await syncNow(silent: true);
+        } else {
+          _scheduleAutoSync();
+        }
       }
-      unawaited(_persistAlarmSnapshots());
-      notifyListeners();
     }
-    return (success: res.success, message: res.message);
+    _courses = await _db.getAllCourses();
+    unawaited(_persistAlarmSnapshots());
+    notifyListeners();
+    final activeCount = _courses.where((c) => !c.isDeleted).length;
+    if (mainRes.success || legacyRes.success) {
+      return (
+        success: true,
+        message: tr('课表同步成功（共 $activeCount 门课）',
+            'Courses synced ($activeCount courses)'),
+      );
+    }
+    return (success: false, message: mainRes.message);
   }
 
   List<BuiltInAlarmEntry> _courseAlarmCandidates(DateTime refNow) {

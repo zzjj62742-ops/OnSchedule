@@ -165,6 +165,7 @@ class CourseTimetableView extends StatefulWidget {
 
 class _CourseTimetableViewState extends State<CourseTimetableView> {
   late int _displayWeek;
+  late String _lastSemesterStartKey;
   bool _syncingCourses = false;
 
   static const _dayNamesZh = ['一', '二', '三', '四', '五', '六', '日'];
@@ -175,9 +176,42 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
   @override
   void initState() {
     super.initState();
-    final cur = widget.controller.courseSettings.weekNumberForDate(DateTime.now());
-    _displayWeek =
-        cur.clamp(1, widget.controller.courseSettings.totalWeeks);
+    final s = widget.controller.courseSettings;
+    _lastSemesterStartKey = CourseTableSettings.dateKey(s.semesterStart);
+    final cur = s.weekNumberForDate(DateTime.now());
+    _displayWeek = cur.clamp(1, s.totalWeeks);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant CourseTimetableView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _onControllerChanged();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final s = widget.controller.courseSettings;
+    final key = CourseTableSettings.dateKey(s.semesterStart);
+    if (key != _lastSemesterStartKey) {
+      _lastSemesterStartKey = key;
+      final nextWeek = s.weekNumberForDate(DateTime.now()).clamp(1, s.totalWeeks);
+      if (nextWeek != _displayWeek) {
+        setState(() => _displayWeek = nextWeek);
+      }
+    } else if (_displayWeek > s.totalWeeks) {
+      setState(() => _displayWeek = s.totalWeeks);
+    }
   }
 
   Future<void> _syncCoursesManually() async {
@@ -723,7 +757,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
               ),
               const Spacer(),
               IconButton(
-                tooltip: tr('手动同步课表（WebDAV）', 'Sync timetable'),
+                tooltip: tr('立即同步课表（WebDAV）', 'Sync timetable now'),
                 onPressed: _syncingCourses ? null : _syncCoursesManually,
                 icon: _syncingCourses
                     ? const SizedBox(
