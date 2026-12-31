@@ -977,6 +977,104 @@ class SyncService {
     }
   }
 
+  /// Read-only pull from legacy `courses.json` so users upgrading from v5.6.2
+  /// or earlier automatically migrate courses into `sync_data.json` without
+  /// clicking the manual sync button. Never performs PUT or MKCOL.
+  Future<({bool imported, CourseTableSettings? settings})>
+      pullLegacyCoursesIfPresent(
+    WebDavConfig config,
+    CourseTableSettings localSettings,
+  ) async {
+    if (!config.isConfigured) {
+      return (imported: false, settings: null);
+    }
+    final client = createClient != null
+        ? createClient!()
+        : WebDavClient(
+            baseUrl: config.serverUrl,
+            username: config.username,
+            password: config.password,
+          );
+    try {
+      final folder = WebDavConfig.folderOrDefault(
+          config.remoteFolder.trim().replaceAll(RegExp(r'^/+|/+$'), ''));
+      final remotePath = '$folder/courses.json';
+      Uint8List? remoteBytes;
+      try {
+        final downloadRes = await client.downloadBytesConditional(remotePath);
+        remoteBytes = downloadRes.bytes;
+      } on WebDavException catch (e) {
+        if (e.statusCode == 404) {
+          return (imported: false, settings: null);
+        }
+        rethrow;
+      }
+      if (remoteBytes == null || remoteBytes.isEmpty) {
+        return (imported: false, settings: null);
+      }
+      final decoded = jsonDecode(utf8.decode(remoteBytes));
+      if (decoded is! Map<String, dynamic>) {
+        return (imported: false, settings: null);
+      }
+      final rawList = decoded['courses'];
+      final remoteCourses = rawList is List
+          ? rawList
+              .whereType<Map>()
+              .map((e) => CourseItem.fromJson(Map<String, dynamic>.from(e)))
+              .where((c) => c.id.isNotEmpty)
+              .toList()
+          : <CourseItem>[];
+      final remoteSettings = decoded['settings'] is Map
+          ? CourseTableSettings.fromJson(
+              Map<String, dynamic>.from(decoded['settings'] as Map),
+            )
+          : null;
+      final rawArchives = decoded['semesterArchives'];
+      final remoteArchives = rawArchives is List
+          ? rawArchives
+              .whereType<Map>()
+              .map((e) =>
+                  CourseSemesterArchive.fromJson(Map<String, dynamic>.from(e)))
+              .where((a) => a.id.isNotEmpty)
+              .toList()
+          : <CourseSemesterArchive>[];
+
+      if (remoteCourses.isEmpty &&
+          remoteArchives.isEmpty &&
+          (remoteSettings == null || remoteSettings.isDefaultUntouched)) {
+        return (imported: false, settings: null);
+      }
+
+      final localCourses = await db.getAllCourses(includeDeleted: true);
+      final localArchives = await CourseSemesterStore.loadAll();
+
+      final mergedCourses = mergeByUpdatedAt<CourseItem>(
+        local: localCourses,
+        remote: remoteCourses,
+        getId: (c) => c.id,
+        getUpdatedAt: (c) => c.updatedAt,
+      );
+      final mergedSettings = (remoteSettings != null &&
+              remoteSettings.updatedAt.isAfter(localSettings.updatedAt))
+          ? remoteSettings
+          : localSettings;
+      final mergedArchives =
+          CourseSemesterStore.mergeArchives(localArchives, remoteArchives);
+
+      if (mergedCourses.isNotEmpty) {
+        await db.upsertCourses(mergedCourses);
+      }
+      if (mergedArchives.isNotEmpty) {
+        await CourseSemesterStore.replaceAll(mergedArchives);
+      }
+      return (imported: true, settings: mergedSettings);
+    } catch (_) {
+      return (imported: false, settings: null);
+    } finally {
+      client.close();
+    }
+  }
+
   /// Manual-only WebDAV sync for courses & timetable settings (`courses.json`).
   /// Kept separate from tasks so courses never trigger background auto-sync
   /// traffic on free WebDAV plans.

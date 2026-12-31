@@ -737,5 +737,75 @@ void main() {
         isFalse,
       );
     });
+
+    test('pullLegacyCoursesIfPresent imports courses.json without PUT',
+        () async {
+      final newer = now.add(const Duration(minutes: 5));
+      final legacyCourse = CourseItem(
+        id: 'legacy_c1',
+        name: '旧版课表课程',
+        weekday: 4,
+        startSection: 1,
+        endSection: 2,
+        weeks: const [1, 2, 3],
+        updatedAt: newer,
+      );
+      final legacySettings = CourseTableSettings(
+        semesterStart: DateTime(2026, 9, 7),
+        totalWeeks: 18,
+        semesterName: '2026 秋季',
+        updatedAt: newer,
+      );
+      final legacyArchive = CourseSemesterArchive(
+        id: 'legacy_sem1',
+        name: '2025 秋季',
+        settings: legacySettings,
+        courses: [legacyCourse],
+        archivedAt: newer,
+      );
+
+      final sync = service((r) async {
+        expect(r.method, 'GET', reason: 'Must be strictly read-only');
+        expect(r.url.path.endsWith('/OnSchedule/courses.json'), isTrue);
+        final body = jsonEncode({
+          'version': 2,
+          'settings': legacySettings.toJson(),
+          'courses': [legacyCourse.toJson()],
+          'semesterArchives': [legacyArchive.toJson()],
+        });
+        return http.Response.bytes(
+          utf8.encode(body),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final res = await sync.pullLegacyCoursesIfPresent(
+        config,
+        CourseTableSettings.defaults(now),
+      );
+      expect(res.imported, isTrue);
+      expect(res.settings?.semesterName, '2026 秋季');
+      final coursesAfter = await db.getAllCourses();
+      expect(coursesAfter.map((c) => c.id).toSet(), {'legacy_c1'});
+      final archivesAfter = await CourseSemesterStore.loadAll();
+      expect(archivesAfter.map((a) => a.id).toSet(), {'legacy_sem1'});
+    });
+
+    test('pullLegacyCoursesIfPresent returns false on 404 without PUT',
+        () async {
+      var puts = 0;
+      final sync = service((r) async {
+        if (r.method == 'PUT') puts++;
+        return http.Response('', 404);
+      });
+
+      final res = await sync.pullLegacyCoursesIfPresent(
+        config,
+        CourseTableSettings.defaults(now),
+      );
+      expect(res.imported, isFalse);
+      expect(puts, 0);
+    });
   });
 }

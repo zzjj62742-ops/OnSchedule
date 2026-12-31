@@ -181,6 +181,7 @@ class _CourseTimetableViewState extends State<CourseTimetableView> {
     final cur = s.weekNumberForDate(DateTime.now());
     _displayWeek = cur.clamp(1, s.totalWeeks);
     widget.controller.addListener(_onControllerChanged);
+    widget.controller.syncIfDue(minInterval: const Duration(seconds: 5));
   }
 
   @override

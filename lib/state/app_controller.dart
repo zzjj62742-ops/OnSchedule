@@ -611,7 +611,7 @@ class AppController extends ChangeNotifier {
     await _saveCourseSettings();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
-    _scheduleAutoSync();
+    _scheduleAutoSync(immediate: true);
   }
 
   Future<void> saveCourse(CourseItem course) async {
@@ -619,7 +619,7 @@ class AppController extends ChangeNotifier {
     _courses = await _db.getAllCourses();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
-    _scheduleAutoSync();
+    _scheduleAutoSync(immediate: true);
   }
 
   Future<void> importCourses(
@@ -634,7 +634,7 @@ class AppController extends ChangeNotifier {
     _courses = await _db.getAllCourses();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
-    _scheduleAutoSync();
+    _scheduleAutoSync(immediate: true);
   }
 
   Future<void> deleteCourse(String id) async {
@@ -652,10 +652,10 @@ class AppController extends ChangeNotifier {
     _courses = await _db.getAllCourses();
     unawaited(_persistAlarmSnapshots());
     notifyListeners();
-    _scheduleAutoSync();
+    _scheduleAutoSync(immediate: true);
   }
 
-  void scheduleCourseSync() => _scheduleAutoSync();
+  void scheduleCourseSync() => _scheduleAutoSync(immediate: true);
 
   /// Syncs courses via main WebDAV snapshot (`sync_data.json`) and also
   /// reconciles legacy `courses.json` for older builds.
@@ -969,6 +969,8 @@ class AppController extends ChangeNotifier {
   bool _restoring = false;
   final syncChanges = ValueNotifier<int>(0);
   bool _isSyncing = false;
+  bool _syncQueued = false;
+  bool _legacyCoursesChecked = false;
   bool _lastSyncFailed = false;
   String? _syncStatusMessage;
   Timer? _autoSyncDebounce;
@@ -2155,17 +2157,41 @@ class AppController extends ChangeNotifier {
   Future<void> saveWebDavConfig(WebDavConfig config) async {
     await SettingsService.instance.saveWebDavConfig(config);
     _webDavConfig = config;
+    _legacyCoursesChecked = false;
     syncWarning = null;
     notifyListeners();
   }
 
-  void _scheduleAutoSync() {
+  void _scheduleAutoSync({bool immediate = false}) {
     unawaited(_persistAlarmSnapshots());
     if (!_webDavConfig.isConfigured || !_webDavConfig.autoSync) return;
     _autoSyncDebounce?.cancel();
+    if (immediate) {
+      if (_isSyncing) {
+        _syncQueued = true;
+      } else {
+        unawaited(syncNow(silent: true));
+      }
+      return;
+    }
     _autoSyncDebounce = Timer(const Duration(seconds: 4), () {
-      unawaited(syncNow(silent: true));
+      if (_isSyncing) {
+        _syncQueued = true;
+      } else {
+        unawaited(syncNow(silent: true));
+      }
     });
+  }
+
+  void flushPendingSync() {
+    if (_autoSyncDebounce?.isActive != true) return;
+    _autoSyncDebounce?.cancel();
+    if (!_webDavConfig.isConfigured || !_webDavConfig.autoSync) return;
+    if (_isSyncing) {
+      _syncQueued = true;
+    } else {
+      unawaited(syncNow(silent: true));
+    }
   }
 
   Future<SyncResult> syncNow(
@@ -2177,6 +2203,9 @@ class AppController extends ChangeNotifier {
           syncedAt: DateTime.now());
     }
     if (_isSyncing || _restoring) {
+      if (silent && !_restoring) {
+        _syncQueued = true;
+      }
       return SyncResult(
         success: false,
         message: tr('正在同步中，请稍候…', 'Sync in progress…'),
@@ -2214,6 +2243,21 @@ class AppController extends ChangeNotifier {
         await _reloadFromDb(rescheduleReminders: true);
         notifyListeners();
       }
+      if (result.success && _courses.isEmpty && !_legacyCoursesChecked) {
+        _legacyCoursesChecked = true;
+        final legacy = await SyncService.instance
+            .pullLegacyCoursesIfPresent(_webDavConfig, _courseSettings);
+        if (legacy.imported) {
+          if (legacy.settings != null) {
+            _courseSettings = legacy.settings!;
+            await _saveCourseSettings();
+          }
+          _courses = await _db.getAllCourses();
+          unawaited(_persistAlarmSnapshots());
+          notifyListeners();
+          _syncQueued = true;
+        }
+      }
       if (result.success && Platform.isAndroid) {
         unawaited(_persistAlarmSnapshots());
       }
@@ -2222,6 +2266,13 @@ class AppController extends ChangeNotifier {
     } finally {
       _isSyncing = false;
       syncChanges.value++;
+      if (_syncQueued &&
+          !_disposed &&
+          _webDavConfig.isConfigured &&
+          _webDavConfig.autoSync) {
+        _syncQueued = false;
+        unawaited(syncNow(silent: true));
+      }
     }
   }
 

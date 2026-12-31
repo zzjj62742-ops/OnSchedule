@@ -344,6 +344,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      widget.controller.flushPendingSync();
+      return;
+    }
     if (state == AppLifecycleState.resumed) {
       _clock.tick(DateTime.now());
       widget.controller.refreshDay();
