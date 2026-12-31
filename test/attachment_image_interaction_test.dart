@@ -116,8 +116,12 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(Image), findsWidgets);
 
     final isDesktop =
         Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -128,10 +132,14 @@ void main() {
     expect(find.text('1 / 2'), findsOneWidget);
 
     if (isDesktop) {
-      final center = tester.getCenter(find.byType(PageView));
+      final center = tester.getCenter(find.byType(Image).first);
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.down(center);
-      await gesture.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-120, 0));
+      await tester.pump();
       await gesture.up();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
