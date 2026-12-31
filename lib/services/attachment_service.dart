@@ -3,7 +3,6 @@ import 'windows_clipboard.dart';
 import 'storage_paths.dart';
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
