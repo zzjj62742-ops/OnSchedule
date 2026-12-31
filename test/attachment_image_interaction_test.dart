@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onschedule/models/attachment_item.dart';
+import 'package:onschedule/models/task_item.dart';
+import 'package:onschedule/models/task_list.dart';
 import 'package:onschedule/services/attachment_service.dart';
 import 'package:onschedule/services/database_service.dart';
 import 'package:onschedule/services/file_drag.dart';
@@ -41,57 +43,64 @@ void main() {
     late Directory dir;
     late File img1;
     late File img2;
+    late Database handle;
+    late AppController ctrl;
+    final now = DateTime.now().toUtc();
+    final task = TaskItem(
+      id: 'task-img-1',
+      listId: TaskList.inboxId,
+      title: 'Image task',
+      createdAt: now,
+      updatedAt: now,
+    );
+
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('ons-img-test');
       img1 = File('${dir.path}/img1.png');
       img2 = File('${dir.path}/img2.png');
       await img1.writeAsBytes(_tinyPng, flush: true);
       await img2.writeAsBytes(_tinyPng, flush: true);
+      AttachmentService.instance.setAttachmentsDirForTest(dir);
+
+      handle =
+          await DatabaseService.openStore(databaseFactoryFfi, inMemoryDatabasePath);
+      final db = DatabaseService.withDatabase(handle);
+      await db.upsertTask(task);
+      await db.upsertAttachment(
+        AttachmentItem(
+          id: 'att-1',
+          taskId: task.id,
+          remoteName: 'img1.png',
+          fileName: 'img1.png',
+          fileSize: _tinyPng.length,
+          isImage: true,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await db.upsertAttachment(
+        AttachmentItem(
+          id: 'att-2',
+          taskId: task.id,
+          remoteName: 'img2.png',
+          fileName: 'img2.png',
+          fileSize: _tinyPng.length,
+          isImage: true,
+          createdAt: now.add(const Duration(seconds: 1)),
+          updatedAt: now.add(const Duration(seconds: 1)),
+        ),
+      );
+      ctrl = AppController(database: db);
+      await ctrl.initialize();
     });
+
     addTearDown(() async {
       dragFileOverride = null;
       AttachmentService.instance.setAttachmentsDirForTest(null);
+      ctrl.dispose();
+      await handle.close();
       if (await dir.exists()) await dir.delete(recursive: true);
     });
-
-    AttachmentService.instance.setAttachmentsDirForTest(dir);
-
-    final handle = await tester.runAsync(
-      () => DatabaseService.openStore(databaseFactoryFfi, inMemoryDatabasePath),
-    );
-    addTearDown(() async => handle!.close());
-    final db = DatabaseService.withDatabase(handle!);
-    final ctrl = AppController(database: db);
-    addTearDown(ctrl.dispose);
-
-    await tester.runAsync(ctrl.initialize);
-    final task = await ctrl.createTask(title: 'Image task');
-    final now = DateTime.now().toUtc();
-    await db.upsertAttachment(
-      AttachmentItem(
-        id: 'att-1',
-        taskId: task.id,
-        remoteName: 'img1.png',
-        fileName: 'img1.png',
-        fileSize: _tinyPng.length,
-        isImage: true,
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
-    await db.upsertAttachment(
-      AttachmentItem(
-        id: 'att-2',
-        taskId: task.id,
-        remoteName: 'img2.png',
-        fileName: 'img2.png',
-        fileSize: _tinyPng.length,
-        isImage: true,
-        createdAt: now.add(const Duration(seconds: 1)),
-        updatedAt: now.add(const Duration(seconds: 1)),
-      ),
-    );
-    await tester.runAsync(ctrl.initialize);
 
     String? draggedPath;
     dragFileOverride = (path) => draggedPath = path;
@@ -107,7 +116,8 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final isDesktop =
         Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -123,7 +133,8 @@ void main() {
       await gesture.down(center);
       await gesture.moveBy(const Offset(-160, 0));
       await gesture.up();
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
       // Mouse drag must NOT swipe pages.
       expect(find.text('1 / 2'), findsOneWidget);
@@ -133,14 +144,19 @@ void main() {
 
       // Clicking right side arrow advances to page 2.
       await tester.tap(find.byIcon(Icons.chevron_right));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('2 / 2'), findsOneWidget);
 
       // Clicking left side arrow returns to page 1.
       await tester.tap(find.byIcon(Icons.chevron_left));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('1 / 2'), findsOneWidget);
     }
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 
   testWidgets('ImageViewerDialog disables mouse swipe and supports side clicks',
@@ -169,7 +185,8 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final isDesktop =
         Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -181,11 +198,13 @@ void main() {
 
     if (isDesktop) {
       await tester.tap(find.byIcon(Icons.chevron_right));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('2 / 2'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.chevron_left));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('1 / 2'), findsOneWidget);
     }
   });
